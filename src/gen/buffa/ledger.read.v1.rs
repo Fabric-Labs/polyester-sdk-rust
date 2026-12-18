@@ -8162,6 +8162,7 @@ pub struct StatementExport {
     >,
     /// Ledger movements, orders or fills written so far; the file's total when
     /// READY.
+    /// Omitted when `status` is `STATEMENT_EXPORT_STATUS_QUEUED`.
     ///
     /// Field 9: `movements`
     #[serde(
@@ -8171,6 +8172,7 @@ pub struct StatementExport {
     )]
     pub movements: u64,
     /// Bytes written to the file so far; the file's size when READY.
+    /// Omitted when `status` is `STATEMENT_EXPORT_STATUS_QUEUED`.
     ///
     /// Field 10: `bytes`
     #[serde(
@@ -8239,8 +8241,8 @@ pub struct StatementExport {
     )]
     pub r#type: ::buffa::EnumValue<StatementExportType>,
     /// Earliest instant whose balances the account history holds, which a
-    /// BALANCES or PDF export's period must start at or after. Set only when
-    /// failure_reason is STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE.
+    /// BALANCES or PDF export's period must start at or after.
+    /// Set only when `failure_reason` is `STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE`.
     ///
     /// Field 16: `history_available_from`
     #[serde(
@@ -8263,6 +8265,7 @@ pub struct StatementExport {
     )]
     pub reporting_currency: ::buffa::alloc::string::String,
     /// Trading symbol ID for a filtered history file, otherwise zero.
+    /// Set only when `type` is `ORDER_HISTORY` or `TRADE_HISTORY`.
     ///
     /// Field 19: `symbol_id`
     #[serde(
@@ -21984,10 +21987,12 @@ pub mod __buffa {
             >,
             /// Ledger movements, orders or fills written so far; the file's total when
             /// READY.
+            /// Omitted when `status` is `STATEMENT_EXPORT_STATUS_QUEUED`.
             ///
             /// Field 9: `movements`
             pub movements: u64,
             /// Bytes written to the file so far; the file's size when READY.
+            /// Omitted when `status` is `STATEMENT_EXPORT_STATUS_QUEUED`.
             ///
             /// Field 10: `bytes`
             pub bytes: u64,
@@ -22028,8 +22033,8 @@ pub mod __buffa {
             /// Field 15: `type`
             pub r#type: ::buffa::EnumValue<super::super::StatementExportType>,
             /// Earliest instant whose balances the account history holds, which a
-            /// BALANCES or PDF export's period must start at or after. Set only when
-            /// failure_reason is STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE.
+            /// BALANCES or PDF export's period must start at or after.
+            /// Set only when `failure_reason` is `STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE`.
             ///
             /// Field 16: `history_available_from`
             pub history_available_from: ::buffa::MessageFieldView<
@@ -22041,6 +22046,7 @@ pub mod __buffa {
             /// Field 17: `reporting_currency`
             pub reporting_currency: &'a str,
             /// Trading symbol ID for a filtered history file, otherwise zero.
+            /// Set only when `type` is `ORDER_HISTORY` or `TRADE_HISTORY`.
             ///
             /// Field 19: `symbol_id`
             pub symbol_id: u32,
@@ -23002,6 +23008,7 @@ pub mod __buffa {
             }
             /// Ledger movements, orders or fills written so far; the file's total when
             /// READY.
+            /// Omitted when `status` is `STATEMENT_EXPORT_STATUS_QUEUED`.
             ///
             /// Field 9: `movements`
             #[must_use]
@@ -23073,8 +23080,8 @@ pub mod __buffa {
                 self.0.reborrow().r#type
             }
             /// Earliest instant whose balances the account history holds, which a
-            /// BALANCES or PDF export's period must start at or after. Set only when
-            /// failure_reason is STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE.
+            /// BALANCES or PDF export's period must start at or after.
+            /// Set only when `failure_reason` is `STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE`.
             ///
             /// Field 16: `history_available_from`
             #[must_use]
@@ -23094,6 +23101,7 @@ pub mod __buffa {
                 self.0.reborrow().reporting_currency
             }
             /// Trading symbol ID for a filtered history file, otherwise zero.
+            /// Set only when `type` is `ORDER_HISTORY` or `TRADE_HISTORY`.
             ///
             /// Field 19: `symbol_id`
             #[must_use]

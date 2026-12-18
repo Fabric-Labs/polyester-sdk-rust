@@ -5750,7 +5750,8 @@ pub enum OrderListPhase {
     WAITING_WORKING = 1i32,
     /// Waiting for all working fills to settle.
     WAITING_SETTLEMENT = 2i32,
-    /// The pending order was submitted. Check its order status separately.
+    /// The pending order or OCO was submitted. Check its order or trigger
+    /// status separately.
     PENDING_SUBMITTED = 3i32,
     /// A member or its activation was refused. Completed trades stand.
     LIST_FAILED = 4i32,
@@ -16312,7 +16313,10 @@ pub struct ModifyOrderRequest {
     )]
     pub new_price_ticks: ::core::option::Option<i64>,
     /// Positive target total quantity after modify/replace, scaled by the
-    /// pair's base_quantity_scale from GetSpotConfig.
+    /// pair's base_quantity_scale from GetSpotConfig. Reducing an iceberg's
+    /// quantity in place to its display quantity or below makes all remaining
+    /// quantity visible. A replacement keeps the display only if the new total
+    /// exceeds it. Otherwise the replacement is a plain limit order with no display.
     ///
     /// Field 6: `new_qty_scaled`
     #[serde(
@@ -17360,7 +17364,10 @@ pub struct BatchReplaceOrderItem {
     )]
     pub new_price_ticks: ::core::option::Option<i64>,
     /// Positive target total quantity after modify/replace, scaled by the
-    /// pair's base_quantity_scale from GetSpotConfig.
+    /// pair's base_quantity_scale from GetSpotConfig. Reducing an iceberg's
+    /// quantity in place to its display quantity or below makes all remaining
+    /// quantity visible. A replacement keeps the display only if the new total
+    /// exceeds it. Otherwise the replacement is a plain limit order with no display.
     ///
     /// Field 4: `new_qty_scaled`
     #[serde(
@@ -20002,9 +20009,246 @@ pub const __ORDER_LIST_LIMIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
     from_json: ::buffa::type_registry::any_from_json::<OrderListLimit>,
     is_wkt: false,
 };
-/// CreateOrderListRequest places two limits on the same pair.
+/// OrderListOco is a take-profit and a stop-loss over one quantity, placed
+/// together once the working order fully executes and settles. They then
+/// behave as an OCO created with CreateOco: the first leg to reach its trigger
+/// price places its order for the remaining quantity; if that order fills only
+/// partly, the other leg keeps protecting the rest. When the whole quantity
+/// has traded, the leg whose order traded last ends COMPLETED and the other
+/// ends CANCELED. Cancelling either leg, the OCO with CancelOco, or the list
+/// cancels both. Both pay their fee in the quote asset.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct OrderListOco {
+    /// The side both exits trade: SELL sells base, BUY buys it back.
+    ///
+    /// Field 1: `side`
+    #[serde(
+        rename = "side",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub side: ::buffa::EnumValue<Side>,
+    /// Base quantity at the symbol's base quantity scale. At most the working
+    /// order's quantity.
+    ///
+    /// Field 2: `base_qty_scaled`
+    #[serde(
+        rename = "baseQtyScaled",
+        alias = "base_qty_scaled",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub base_qty_scaled: i64,
+    /// Required. For a SELL its trigger price is above the stop-loss's, for a
+    /// BUY below it.
+    ///
+    /// Field 3: `take_profit`
+    #[serde(
+        rename = "takeProfit",
+        alias = "take_profit",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub take_profit: ::buffa::MessageField<TakeProfitPolicy>,
+    /// Required.
+    ///
+    /// Field 4: `stop_loss`
+    #[serde(
+        rename = "stopLoss",
+        alias = "stop_loss",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub stop_loss: ::buffa::MessageField<StopLossPolicy>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for OrderListOco {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("OrderListOco")
+            .field("side", &self.side)
+            .field("base_qty_scaled", &self.base_qty_scaled)
+            .field("take_profit", &self.take_profit)
+            .field("stop_loss", &self.stop_loss)
+            .finish()
+    }
+}
+impl OrderListOco {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.OrderListOco";
+}
+::buffa::impl_default_instance!(OrderListOco);
+impl ::buffa::MessageName for OrderListOco {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "OrderListOco";
+    const FULL_NAME: &'static str = "orders.v1.OrderListOco";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.OrderListOco";
+}
+impl ::buffa::Message for OrderListOco {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.base_qty_scaled != 0i64 {
+            size
+                += 1u32 + ::buffa::types::int64_encoded_len(self.base_qty_scaled) as u32;
+        }
+        if self.take_profit.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.take_profit.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.stop_loss.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.stop_loss.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        if self.base_qty_scaled != 0i64 {
+            ::buffa::types::put_int64_field(2u32, self.base_qty_scaled, buf);
+        }
+        if self.take_profit.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.take_profit.write_to(__cache, buf);
+        }
+        if self.stop_loss.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.stop_loss.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.side = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.base_qty_scaled = ::buffa::types::decode_int64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.take_profit.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.stop_loss.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.side = ::buffa::EnumValue::from(0);
+        self.base_qty_scaled = 0i64;
+        self.take_profit = ::buffa::MessageField::none();
+        self.stop_loss = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for OrderListOco {
+    const PROTO_FQN: &'static str = "orders.v1.OrderListOco";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for OrderListOco {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __ORDER_LIST_OCO_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.OrderListOco",
+    to_json: ::buffa::type_registry::any_to_json::<OrderListOco>,
+    from_json: ::buffa::type_registry::any_from_json::<OrderListOco>,
+    is_wkt: false,
+};
+/// CreateOrderListRequest places a working limit and a pending limit or OCO
+/// on the same pair.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize)]
 #[serde(default)]
 pub struct CreateOrderListRequest {
     /// Defaults to the caller's trading account.
@@ -20038,7 +20282,8 @@ pub struct CreateOrderListRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub client_list_id: ::buffa::alloc::string::String,
-    /// Funded immediately.
+    /// Funded immediately. Pays its fee in the quote asset when the pending
+    /// member is an OCO.
     ///
     /// Field 4: `working`
     #[serde(
@@ -20046,15 +20291,6 @@ pub struct CreateOrderListRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub working: ::buffa::MessageField<OrderListLimit>,
-    /// Funded only at activation. A partial fill alone never activates it.
-    ///
-    /// Field 5: `pending_order`
-    #[serde(
-        rename = "pendingOrder",
-        alias = "pending_order",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
-    )]
-    pub pending_order: ::buffa::MessageField<OrderListLimit>,
     /// Shared by both members. Defaults to EXPIRE_MAKER. DECREMENT is unavailable.
     ///
     /// Field 6: `stp_mode`
@@ -20065,6 +20301,10 @@ pub struct CreateOrderListRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub stp_mode: ::buffa::EnumValue<SelfTradePreventionMode>,
+    #[serde(flatten)]
+    pub pending: ::core::option::Option<
+        __buffa::oneof::create_order_list_request::Pending,
+    >,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -20076,8 +20316,8 @@ impl ::core::fmt::Debug for CreateOrderListRequest {
             .field("symbol_id", &self.symbol_id)
             .field("client_list_id", &self.client_list_id)
             .field("working", &self.working)
-            .field("pending_order", &self.pending_order)
             .field("stp_mode", &self.stp_mode)
+            .field("pending", &self.pending)
             .finish()
     }
 }
@@ -20134,13 +20374,25 @@ impl ::buffa::Message for CreateOrderListRequest {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
-        if self.pending_order.is_set() {
-            let __slot = __cache.reserve();
-            let inner_size = self.pending_order.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
-                    + inner_size;
+        if let ::core::option::Option::Some(ref v) = self.pending {
+            match v {
+                __buffa::oneof::create_order_list_request::Pending::PendingOrder(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::create_order_list_request::Pending::PendingOco(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+            }
         }
         {
             let val = self.stp_mode.to_i32();
@@ -20171,9 +20423,25 @@ impl ::buffa::Message for CreateOrderListRequest {
             ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
             self.working.write_to(__cache, buf);
         }
-        if self.pending_order.is_set() {
-            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
-            self.pending_order.write_to(__cache, buf);
+        if let ::core::option::Option::Some(ref v) = self.pending {
+            match v {
+                __buffa::oneof::create_order_list_request::Pending::PendingOrder(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::create_order_list_request::Pending::PendingOco(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+            }
         }
         {
             let val = self.stp_mode.to_i32();
@@ -20233,11 +20501,44 @@ impl ::buffa::Message for CreateOrderListRequest {
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                ::buffa::Message::merge_length_delimited(
-                    self.pending_order.get_or_insert_default(),
-                    buf,
-                    ctx,
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::create_order_list_request::Pending::PendingOrder(
+                        ref mut existing,
+                    ),
+                ) = self.pending
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.pending = ::core::option::Option::Some(
+                        __buffa::oneof::create_order_list_request::Pending::PendingOrder(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
                 )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::create_order_list_request::Pending::PendingOco(
+                        ref mut existing,
+                    ),
+                ) = self.pending
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.pending = ::core::option::Option::Some(
+                        __buffa::oneof::create_order_list_request::Pending::PendingOco(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
             }
             6u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -20260,7 +20561,7 @@ impl ::buffa::Message for CreateOrderListRequest {
         self.symbol_id = 0u32;
         self.client_list_id.clear();
         self.working = ::buffa::MessageField::none();
-        self.pending_order = ::buffa::MessageField::none();
+        self.pending = ::core::option::Option::None;
         self.stp_mode = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
@@ -20272,6 +20573,189 @@ impl ::buffa::ExtensionSet for CreateOrderListRequest {
     }
     fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
         &mut self.__buffa_unknown_fields
+    }
+}
+impl<'de> serde::Deserialize<'de> for CreateOrderListRequest {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl<'de> serde::de::Visitor<'de> for _V {
+            type Value = CreateOrderListRequest;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("struct CreateOrderListRequest")
+            }
+            #[allow(clippy::field_reassign_with_default)]
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> ::core::result::Result<CreateOrderListRequest, A::Error> {
+                let mut __f_subaccount_id: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __f_symbol_id: ::core::option::Option<u32> = None;
+                let mut __f_client_list_id: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_working: ::core::option::Option<
+                    ::buffa::MessageField<OrderListLimit>,
+                > = None;
+                let mut __f_stp_mode: ::core::option::Option<
+                    ::buffa::EnumValue<SelfTradePreventionMode>,
+                > = None;
+                let mut __oneof_pending: ::core::option::Option<
+                    __buffa::oneof::create_order_list_request::Pending,
+                > = None;
+                while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                    match key.as_str() {
+                        "subaccountId" | "subaccount_id" => {
+                            __f_subaccount_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "symbolId" | "symbol_id" => {
+                            __f_symbol_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u32, D::Error> {
+                                        ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "clientListId" | "client_list_id" => {
+                            __f_client_list_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "working" => {
+                            __f_working = Some(
+                                map.next_value::<::buffa::MessageField<OrderListLimit>>()?,
+                            );
+                        }
+                        "stpMode" | "stp_mode" => {
+                            __f_stp_mode = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<SelfTradePreventionMode>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<SelfTradePreventionMode>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "pendingOrder" | "pending_order" => {
+                            let v: ::core::option::Option<OrderListLimit> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            OrderListLimit,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_pending.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'pending'",
+                                        ),
+                                    );
+                                }
+                                __oneof_pending = Some(
+                                    __buffa::oneof::create_order_list_request::Pending::PendingOrder(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "pendingOco" | "pending_oco" => {
+                            let v: ::core::option::Option<OrderListOco> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            OrderListOco,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_pending.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'pending'",
+                                        ),
+                                    );
+                                }
+                                __oneof_pending = Some(
+                                    __buffa::oneof::create_order_list_request::Pending::PendingOco(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut __r = <CreateOrderListRequest as ::core::default::Default>::default();
+                if let ::core::option::Option::Some(v) = __f_subaccount_id {
+                    __r.subaccount_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_symbol_id {
+                    __r.symbol_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_client_list_id {
+                    __r.client_list_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_working {
+                    __r.working = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_stp_mode {
+                    __r.stp_mode = v;
+                }
+                __r.pending = __oneof_pending;
+                Ok(__r)
+            }
+        }
+        d.deserialize_map(_V)
     }
 }
 impl ::buffa::json_helpers::ProtoElemJson for CreateOrderListRequest {
@@ -20294,6 +20778,14 @@ pub const __CREATE_ORDER_LIST_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyE
     from_json: ::buffa::type_registry::any_from_json::<CreateOrderListRequest>,
     is_wkt: false,
 };
+pub mod create_order_list_request {
+    #[allow(unused_imports)]
+    use super::*;
+    #[doc(inline)]
+    pub use super::__buffa::oneof::create_order_list_request::Pending;
+    #[doc(inline)]
+    pub use super::__buffa::view::oneof::create_order_list_request::Pending as PendingView;
+}
 /// CreateOrderListResponse confirms admission of the list.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -22634,9 +23126,10 @@ pub enum OrderListFailureStage {
     LIST_FAILURE_UNSPECIFIED = 0i32,
     /// The working limit was refused after admission.
     LIST_WORKING_REFUSED = 1i32,
-    /// Admission of the second limit failed before submission.
+    /// Admission of the pending limit or OCO failed before submission.
     LIST_ACTIVATION_REFUSED = 2i32,
-    /// The submitted second limit was refused.
+    /// The submitted pending limit or OCO was refused, for example an OCO
+    /// whose trigger price the market had already reached.
     LIST_PENDING_REFUSED = 3i32,
 }
 impl OrderListFailureStage {
@@ -31624,7 +32117,7 @@ pub const __GET_BATCH_REPLACE_STATUS_RESPONSE_JSON_ANY: ::buffa::type_registry::
 /// OrderList is the most recent committed list revision. Member executions
 /// have their own revisions. Use GetOrder with each assigned ID for fills.
 #[derive(Clone, PartialEq, Default)]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[derive(::serde::Serialize)]
 #[serde(default)]
 pub struct OrderList {
     /// Permanent list ID.
@@ -31712,15 +32205,6 @@ pub struct OrderList {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub working: ::buffa::MessageField<OrderListLimit>,
-    /// Independent limit terms. Funds are reserved at activation only.
-    ///
-    /// Field 10: `pending_order`
-    #[serde(
-        rename = "pendingOrder",
-        alias = "pending_order",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
-    )]
-    pub pending_order: ::buffa::MessageField<OrderListLimit>,
     /// Working order assigned at admission.
     ///
     /// Field 11: `working_order_id`
@@ -31731,7 +32215,7 @@ pub struct OrderList {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub working_order_id: u64,
-    /// Assigned only when the pending member is submitted.
+    /// Assigned only when the pending limit is submitted.
     ///
     /// Field 12: `pending_order_id`
     #[serde(
@@ -31741,6 +32225,27 @@ pub struct OrderList {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub pending_order_id: ::core::option::Option<u64>,
+    /// Assigned only when the pending OCO is submitted. Use GetTrigger for its
+    /// status.
+    ///
+    /// Field 19: `take_profit_trigger_id`
+    #[serde(
+        rename = "takeProfitTriggerId",
+        alias = "take_profit_trigger_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub take_profit_trigger_id: ::core::option::Option<u64>,
+    /// Assigned with take_profit_trigger_id.
+    ///
+    /// Field 20: `stop_loss_trigger_id`
+    #[serde(
+        rename = "stopLossTriggerId",
+        alias = "stop_loss_trigger_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub stop_loss_trigger_id: ::core::option::Option<u64>,
     /// Shared self-trade prevention mode.
     ///
     /// Field 13: `stp_mode`
@@ -31790,6 +32295,8 @@ pub struct OrderList {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub failure_stage: ::core::option::Option<::buffa::EnumValue<OrderListFailureStage>>,
+    #[serde(flatten)]
+    pub pending: ::core::option::Option<__buffa::oneof::order_list::Pending>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -31806,14 +32313,16 @@ impl ::core::fmt::Debug for OrderList {
             .field("phase", &self.phase)
             .field("drained", &self.drained)
             .field("working", &self.working)
-            .field("pending_order", &self.pending_order)
             .field("working_order_id", &self.working_order_id)
             .field("pending_order_id", &self.pending_order_id)
+            .field("take_profit_trigger_id", &self.take_profit_trigger_id)
+            .field("stop_loss_trigger_id", &self.stop_loss_trigger_id)
             .field("stp_mode", &self.stp_mode)
             .field("failure", &self.failure)
             .field("canceled_by_cancel_all", &self.canceled_by_cancel_all)
             .field("funding_policy", &self.funding_policy)
             .field("failure_stage", &self.failure_stage)
+            .field("pending", &self.pending)
             .finish()
     }
 }
@@ -31830,6 +32339,20 @@ impl OrderList {
     ///Sets [`Self::pending_order_id`] to `Some(value)`, consuming and returning `self`.
     pub fn with_pending_order_id(mut self, value: u64) -> Self {
         self.pending_order_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::take_profit_trigger_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_take_profit_trigger_id(mut self, value: u64) -> Self {
+        self.take_profit_trigger_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::stop_loss_trigger_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_stop_loss_trigger_id(mut self, value: u64) -> Self {
+        self.stop_loss_trigger_id = Some(value);
         self
     }
     #[must_use = "with_* setters return `self` by value; assign or chain the result"]
@@ -31912,13 +32435,25 @@ impl ::buffa::Message for OrderList {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
-        if self.pending_order.is_set() {
-            let __slot = __cache.reserve();
-            let inner_size = self.pending_order.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
-                    + inner_size;
+        if let ::core::option::Option::Some(ref v) = self.pending {
+            match v {
+                __buffa::oneof::order_list::Pending::PendingOrder(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::order_list::Pending::PendingOco(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+            }
         }
         if self.working_order_id != 0u64 {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
@@ -31946,6 +32481,12 @@ impl ::buffa::Message for OrderList {
         }
         if let Some(ref v) = self.failure_stage {
             size += 2u32 + ::buffa::types::int32_encoded_len(v.to_i32()) as u32;
+        }
+        if self.take_profit_trigger_id.is_some() {
+            size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.stop_loss_trigger_id.is_some() {
+            size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
@@ -31988,9 +32529,25 @@ impl ::buffa::Message for OrderList {
             ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
             self.working.write_to(__cache, buf);
         }
-        if self.pending_order.is_set() {
-            ::buffa::types::put_len_delimited_header(10u32, __cache.consume_next(), buf);
-            self.pending_order.write_to(__cache, buf);
+        if let ::core::option::Option::Some(ref v) = self.pending {
+            match v {
+                __buffa::oneof::order_list::Pending::PendingOrder(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        10u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::order_list::Pending::PendingOco(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        18u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+            }
         }
         if self.working_order_id != 0u64 {
             ::buffa::types::put_fixed64_field(11u32, self.working_order_id, buf);
@@ -32018,6 +32575,12 @@ impl ::buffa::Message for OrderList {
         }
         if let Some(ref v) = self.failure_stage {
             ::buffa::types::put_int32_field(17u32, v.to_i32(), buf);
+        }
+        if let Some(v) = self.take_profit_trigger_id {
+            ::buffa::types::put_fixed64_field(19u32, v, buf);
+        }
+        if let Some(v) = self.stop_loss_trigger_id {
+            ::buffa::types::put_fixed64_field(20u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -32106,11 +32669,40 @@ impl ::buffa::Message for OrderList {
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                ::buffa::Message::merge_length_delimited(
-                    self.pending_order.get_or_insert_default(),
-                    buf,
-                    ctx,
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::order_list::Pending::PendingOrder(ref mut existing),
+                ) = self.pending
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.pending = ::core::option::Option::Some(
+                        __buffa::oneof::order_list::Pending::PendingOrder(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            18u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
                 )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::order_list::Pending::PendingOco(ref mut existing),
+                ) = self.pending
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.pending = ::core::option::Option::Some(
+                        __buffa::oneof::order_list::Pending::PendingOco(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
             }
             11u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -32171,6 +32763,24 @@ impl ::buffa::Message for OrderList {
                     ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
                 );
             }
+            19u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.take_profit_trigger_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            20u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.stop_loss_trigger_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -32188,7 +32798,7 @@ impl ::buffa::Message for OrderList {
         self.phase = ::buffa::EnumValue::from(0);
         self.drained = false;
         self.working = ::buffa::MessageField::none();
-        self.pending_order = ::buffa::MessageField::none();
+        self.pending = ::core::option::Option::None;
         self.working_order_id = 0u64;
         self.pending_order_id = ::core::option::Option::None;
         self.stp_mode = ::buffa::EnumValue::from(0);
@@ -32196,6 +32806,8 @@ impl ::buffa::Message for OrderList {
         self.canceled_by_cancel_all = false;
         self.funding_policy = ::buffa::EnumValue::from(0);
         self.failure_stage = ::core::option::Option::None;
+        self.take_profit_trigger_id = ::core::option::Option::None;
+        self.stop_loss_trigger_id = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -32206,6 +32818,472 @@ impl ::buffa::ExtensionSet for OrderList {
     }
     fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
         &mut self.__buffa_unknown_fields
+    }
+}
+impl<'de> serde::Deserialize<'de> for OrderList {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl<'de> serde::de::Visitor<'de> for _V {
+            type Value = OrderList;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("struct OrderList")
+            }
+            #[allow(clippy::field_reassign_with_default)]
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> ::core::result::Result<OrderList, A::Error> {
+                let mut __f_order_list_id: ::core::option::Option<u64> = None;
+                let mut __f_client_list_id: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_symbol_id: ::core::option::Option<u32> = None;
+                let mut __f_created_at_ts_ns: ::core::option::Option<u64> = None;
+                let mut __f_updated_at_ts_ns: ::core::option::Option<u64> = None;
+                let mut __f_revision: ::core::option::Option<u32> = None;
+                let mut __f_phase: ::core::option::Option<
+                    ::buffa::EnumValue<OrderListPhase>,
+                > = None;
+                let mut __f_drained: ::core::option::Option<bool> = None;
+                let mut __f_working: ::core::option::Option<
+                    ::buffa::MessageField<OrderListLimit>,
+                > = None;
+                let mut __f_working_order_id: ::core::option::Option<u64> = None;
+                let mut __f_pending_order_id: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __f_take_profit_trigger_id: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __f_stop_loss_trigger_id: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __f_stp_mode: ::core::option::Option<
+                    ::buffa::EnumValue<SelfTradePreventionMode>,
+                > = None;
+                let mut __f_failure: ::core::option::Option<
+                    ::core::option::Option<::buffa::EnumValue<ErrorCode>>,
+                > = None;
+                let mut __f_canceled_by_cancel_all: ::core::option::Option<bool> = None;
+                let mut __f_funding_policy: ::core::option::Option<
+                    ::buffa::EnumValue<OrderListFundingPolicy>,
+                > = None;
+                let mut __f_failure_stage: ::core::option::Option<
+                    ::core::option::Option<::buffa::EnumValue<OrderListFailureStage>>,
+                > = None;
+                let mut __oneof_pending: ::core::option::Option<
+                    __buffa::oneof::order_list::Pending,
+                > = None;
+                while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                    match key.as_str() {
+                        "orderListId" | "order_list_id" => {
+                            __f_order_list_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "clientListId" | "client_list_id" => {
+                            __f_client_list_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "symbolId" | "symbol_id" => {
+                            __f_symbol_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u32, D::Error> {
+                                        ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "createdAtTsNs" | "created_at_ts_ns" => {
+                            __f_created_at_ts_ns = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "updatedAtTsNs" | "updated_at_ts_ns" => {
+                            __f_updated_at_ts_ns = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "revision" => {
+                            __f_revision = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u32, D::Error> {
+                                        ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "phase" => {
+                            __f_phase = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<OrderListPhase>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<OrderListPhase>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "drained" => {
+                            __f_drained = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "working" => {
+                            __f_working = Some(
+                                map.next_value::<::buffa::MessageField<OrderListLimit>>()?,
+                            );
+                        }
+                        "workingOrderId" | "working_order_id" => {
+                            __f_working_order_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "pendingOrderId" | "pending_order_id" => {
+                            __f_pending_order_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "takeProfitTriggerId" | "take_profit_trigger_id" => {
+                            __f_take_profit_trigger_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "stopLossTriggerId" | "stop_loss_trigger_id" => {
+                            __f_stop_loss_trigger_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "stpMode" | "stp_mode" => {
+                            __f_stp_mode = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<SelfTradePreventionMode>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<SelfTradePreventionMode>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "failure" => {
+                            __f_failure = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<
+                                        ::buffa::EnumValue<ErrorCode>,
+                                    >;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<::buffa::EnumValue<ErrorCode>>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "canceledByCancelAll" | "canceled_by_cancel_all" => {
+                            __f_canceled_by_cancel_all = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "fundingPolicy" | "funding_policy" => {
+                            __f_funding_policy = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<OrderListFundingPolicy>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<OrderListFundingPolicy>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "failureStage" | "failure_stage" => {
+                            __f_failure_stage = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<
+                                        ::buffa::EnumValue<OrderListFailureStage>,
+                                    >;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<
+                                            ::buffa::EnumValue<OrderListFailureStage>,
+                                        >,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "pendingOrder" | "pending_order" => {
+                            let v: ::core::option::Option<OrderListLimit> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            OrderListLimit,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_pending.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'pending'",
+                                        ),
+                                    );
+                                }
+                                __oneof_pending = Some(
+                                    __buffa::oneof::order_list::Pending::PendingOrder(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "pendingOco" | "pending_oco" => {
+                            let v: ::core::option::Option<OrderListOco> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            OrderListOco,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_pending.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'pending'",
+                                        ),
+                                    );
+                                }
+                                __oneof_pending = Some(
+                                    __buffa::oneof::order_list::Pending::PendingOco(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut __r = <OrderList as ::core::default::Default>::default();
+                if let ::core::option::Option::Some(v) = __f_order_list_id {
+                    __r.order_list_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_client_list_id {
+                    __r.client_list_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_symbol_id {
+                    __r.symbol_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_created_at_ts_ns {
+                    __r.created_at_ts_ns = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_updated_at_ts_ns {
+                    __r.updated_at_ts_ns = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_revision {
+                    __r.revision = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_phase {
+                    __r.phase = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_drained {
+                    __r.drained = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_working {
+                    __r.working = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_working_order_id {
+                    __r.working_order_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_pending_order_id {
+                    __r.pending_order_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_take_profit_trigger_id {
+                    __r.take_profit_trigger_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_stop_loss_trigger_id {
+                    __r.stop_loss_trigger_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_stp_mode {
+                    __r.stp_mode = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_failure {
+                    __r.failure = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_canceled_by_cancel_all {
+                    __r.canceled_by_cancel_all = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_funding_policy {
+                    __r.funding_policy = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_failure_stage {
+                    __r.failure_stage = v;
+                }
+                __r.pending = __oneof_pending;
+                Ok(__r)
+            }
+        }
+        d.deserialize_map(_V)
     }
 }
 impl ::buffa::json_helpers::ProtoElemJson for OrderList {
@@ -32228,6 +33306,14 @@ pub const __ORDER_LIST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa:
     from_json: ::buffa::type_registry::any_from_json::<OrderList>,
     is_wkt: false,
 };
+pub mod order_list {
+    #[allow(unused_imports)]
+    use super::*;
+    #[doc(inline)]
+    pub use super::__buffa::oneof::order_list::Pending;
+    #[doc(inline)]
+    pub use super::__buffa::view::oneof::order_list::Pending as PendingView;
+}
 /// GetOrderListRequest selects one list in the account.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize)]
@@ -32729,7 +33815,7 @@ pub struct ListOrderListsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub end_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// Page size. Zero selects 100. Maximum 500.
+    /// Page size from 0 to 500 inclusive. Zero selects the default of 100.
     ///
     /// Field 6: `limit`
     #[serde(
@@ -48934,7 +50020,10 @@ pub mod __buffa {
             /// Field 5: `new_price_ticks`
             pub new_price_ticks: ::core::option::Option<i64>,
             /// Positive target total quantity after modify/replace, scaled by the
-            /// pair's base_quantity_scale from GetSpotConfig.
+            /// pair's base_quantity_scale from GetSpotConfig. Reducing an iceberg's
+            /// quantity in place to its display quantity or below makes all remaining
+            /// quantity visible. A replacement keeps the display only if the new total
+            /// exceeds it. Otherwise the replacement is a plain limit order with no display.
             ///
             /// Field 6: `new_qty_scaled`
             pub new_qty_scaled: ::core::option::Option<i64>,
@@ -49523,7 +50612,10 @@ pub mod __buffa {
                 self.0.reborrow().new_price_ticks
             }
             /// Positive target total quantity after modify/replace, scaled by the
-            /// pair's base_quantity_scale from GetSpotConfig.
+            /// pair's base_quantity_scale from GetSpotConfig. Reducing an iceberg's
+            /// quantity in place to its display quantity or below makes all remaining
+            /// quantity visible. A replacement keeps the display only if the new total
+            /// exceeds it. Otherwise the replacement is a plain limit order with no display.
             ///
             /// Field 6: `new_qty_scaled`
             #[must_use]
@@ -50219,7 +51311,10 @@ pub mod __buffa {
             /// Field 3: `new_price_ticks`
             pub new_price_ticks: ::core::option::Option<i64>,
             /// Positive target total quantity after modify/replace, scaled by the
-            /// pair's base_quantity_scale from GetSpotConfig.
+            /// pair's base_quantity_scale from GetSpotConfig. Reducing an iceberg's
+            /// quantity in place to its display quantity or below makes all remaining
+            /// quantity visible. A replacement keeps the display only if the new total
+            /// exceeds it. Otherwise the replacement is a plain limit order with no display.
             ///
             /// Field 4: `new_qty_scaled`
             pub new_qty_scaled: ::core::option::Option<i64>,
@@ -50677,7 +51772,10 @@ pub mod __buffa {
                 self.0.reborrow().new_price_ticks
             }
             /// Positive target total quantity after modify/replace, scaled by the
-            /// pair's base_quantity_scale from GetSpotConfig.
+            /// pair's base_quantity_scale from GetSpotConfig. Reducing an iceberg's
+            /// quantity in place to its display quantity or below makes all remaining
+            /// quantity visible. A replacement keeps the display only if the new total
+            /// exceeds it. Otherwise the replacement is a plain limit order with no display.
             ///
             /// Field 4: `new_qty_scaled`
             #[must_use]
@@ -54430,7 +55528,472 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// CreateOrderListRequest places two limits on the same pair.
+        /// OrderListOco is a take-profit and a stop-loss over one quantity, placed
+        /// together once the working order fully executes and settles. They then
+        /// behave as an OCO created with CreateOco: the first leg to reach its trigger
+        /// price places its order for the remaining quantity; if that order fills only
+        /// partly, the other leg keeps protecting the rest. When the whole quantity
+        /// has traded, the leg whose order traded last ends COMPLETED and the other
+        /// ends CANCELED. Cancelling either leg, the OCO with CancelOco, or the list
+        /// cancels both. Both pay their fee in the quote asset.
+        #[derive(Clone, Debug, Default)]
+        pub struct OrderListOcoView<'a> {
+            /// The side both exits trade: SELL sells base, BUY buys it back.
+            ///
+            /// Field 1: `side`
+            pub side: ::buffa::EnumValue<super::super::Side>,
+            /// Base quantity at the symbol's base quantity scale. At most the working
+            /// order's quantity.
+            ///
+            /// Field 2: `base_qty_scaled`
+            pub base_qty_scaled: i64,
+            /// Required. For a SELL its trigger price is above the stop-loss's, for a
+            /// BUY below it.
+            ///
+            /// Field 3: `take_profit`
+            pub take_profit: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TakeProfitPolicyView<'a>,
+            >,
+            /// Required.
+            ///
+            /// Field 4: `stop_loss`
+            pub stop_loss: ::buffa::MessageFieldView<
+                super::super::__buffa::view::StopLossPolicyView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for OrderListOcoView<'a> {
+            type Owned = super::super::OrderListOco;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.side = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.base_qty_scaled = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.take_profit.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.take_profit = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TakeProfitPolicyView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.stop_loss.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.stop_loss = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::StopLossPolicyView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::OrderListOco,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::OrderListOco,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::OrderListOco {
+                    side: self.side,
+                    base_qty_scaled: self.base_qty_scaled,
+                    take_profit: match self.take_profit.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TakeProfitPolicy,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    stop_loss: match self.stop_loss.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::StopLossPolicy,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for OrderListOcoView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.base_qty_scaled != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.base_qty_scaled)
+                                as u32;
+                }
+                if self.take_profit.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.take_profit.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.stop_loss.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.stop_loss.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                if self.base_qty_scaled != 0i64 {
+                    ::buffa::types::put_int64_field(2u32, self.base_qty_scaled, buf);
+                }
+                if self.take_profit.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.take_profit.write_to(__cache, buf);
+                }
+                if self.stop_loss.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.stop_loss.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for OrderListOcoView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.side) {
+                    __map.serialize_entry("side", &self.side)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.base_qty_scaled) {
+                    __map
+                        .serialize_entry(
+                            "baseQtyScaled",
+                            &::buffa::json_helpers::ProtoJson(&self.base_qty_scaled),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .take_profit
+                        .as_option()
+                    {
+                        __map.serialize_entry("takeProfit", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.stop_loss.as_option()
+                    {
+                        __map.serialize_entry("stopLoss", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for OrderListOcoView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "OrderListOco";
+            const FULL_NAME: &'static str = "orders.v1.OrderListOco";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.OrderListOco";
+        }
+        ::buffa::impl_default_view_instance!(OrderListOcoView);
+        ::buffa::impl_view_reborrow!(OrderListOcoView);
+        /** Self-contained, `'static` owned view of a `OrderListOco` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`OrderListOcoView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`OrderListOcoView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct OrderListOcoOwnedView(::buffa::OwnedView<OrderListOcoView<'static>>);
+        impl OrderListOcoOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    OrderListOcoOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    OrderListOcoOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::OrderListOco,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    OrderListOcoOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`OrderListOcoView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &OrderListOcoView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::OrderListOco,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The side both exits trade: SELL sells base, BUY buys it back.
+            ///
+            /// Field 1: `side`
+            #[must_use]
+            pub fn side(&self) -> ::buffa::EnumValue<super::super::Side> {
+                self.0.reborrow().side
+            }
+            /// Base quantity at the symbol's base quantity scale. At most the working
+            /// order's quantity.
+            ///
+            /// Field 2: `base_qty_scaled`
+            #[must_use]
+            pub fn base_qty_scaled(&self) -> i64 {
+                self.0.reborrow().base_qty_scaled
+            }
+            /// Required. For a SELL its trigger price is above the stop-loss's, for a
+            /// BUY below it.
+            ///
+            /// Field 3: `take_profit`
+            #[must_use]
+            pub fn take_profit(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TakeProfitPolicyView<'_>,
+            > {
+                &self.0.reborrow().take_profit
+            }
+            /// Required.
+            ///
+            /// Field 4: `stop_loss`
+            #[must_use]
+            pub fn stop_loss(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::StopLossPolicyView<'_>,
+            > {
+                &self.0.reborrow().stop_loss
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<OrderListOcoView<'static>>>
+        for OrderListOcoOwnedView {
+            fn from(inner: ::buffa::OwnedView<OrderListOcoView<'static>>) -> Self {
+                OrderListOcoOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<OrderListOcoOwnedView>
+        for ::buffa::OwnedView<OrderListOcoView<'static>> {
+            fn from(wrapper: OrderListOcoOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<OrderListOcoView<'static>>>
+        for OrderListOcoOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<OrderListOcoView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::OrderListOco {
+            type View<'a> = OrderListOcoView<'a>;
+            type ViewHandle = OrderListOcoOwnedView;
+        }
+        impl ::serde::Serialize for OrderListOcoOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// CreateOrderListRequest places a working limit and a pending limit or OCO
+        /// on the same pair.
         #[derive(Clone, Debug, Default)]
         pub struct CreateOrderListRequestView<'a> {
             /// Defaults to the caller's trading account.
@@ -54446,22 +56009,22 @@ pub mod __buffa {
             ///
             /// Field 3: `client_list_id`
             pub client_list_id: &'a str,
-            /// Funded immediately.
+            /// Funded immediately. Pays its fee in the quote asset when the pending
+            /// member is an OCO.
             ///
             /// Field 4: `working`
             pub working: ::buffa::MessageFieldView<
-                super::super::__buffa::view::OrderListLimitView<'a>,
-            >,
-            /// Funded only at activation. A partial fill alone never activates it.
-            ///
-            /// Field 5: `pending_order`
-            pub pending_order: ::buffa::MessageFieldView<
                 super::super::__buffa::view::OrderListLimitView<'a>,
             >,
             /// Shared by both members. Defaults to EXPIRE_MAKER. DECREMENT is unavailable.
             ///
             /// Field 6: `stp_mode`
             pub stp_mode: ::buffa::EnumValue<super::super::SelfTradePreventionMode>,
+            pub pending: ::core::option::Option<
+                super::super::__buffa::view::oneof::create_order_list_request::Pending<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CreateOrderListRequestView<'a> {
@@ -54543,31 +56106,6 @@ pub mod __buffa {
                             }
                         }
                     }
-                    5u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
-                        )?;
-                        let __sub_ctx = ctx.descend()?;
-                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        match view.pending_order.as_mut() {
-                            Some(existing) => {
-                                ::buffa::MessageView::merge_into_view(
-                                    existing,
-                                    sub,
-                                    __sub_ctx,
-                                )?
-                            }
-                            None => {
-                                view.pending_order = ::buffa::MessageFieldView::set(
-                                    <super::super::__buffa::view::OrderListLimitView as ::buffa::MessageView>::decode_view_ctx(
-                                        sub,
-                                        __sub_ctx,
-                                    )?,
-                                );
-                            }
-                        }
-                    }
                     6u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -54576,6 +56114,68 @@ pub mod __buffa {
                         view.stp_mode = ::buffa::EnumValue::from(
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOrder(
+                                ref mut existing,
+                            ),
+                        ) = view.pending
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.pending = Some(
+                                super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOrder(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::OrderListLimitView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOco(
+                                ref mut existing,
+                            ),
+                        ) = view.pending
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.pending = Some(
+                                super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOco(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::OrderListOcoView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -54617,15 +56217,34 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
-                    pending_order: match self.pending_order.as_option() {
-                        Some(v) => {
-                            ::buffa::MessageField::<
-                                super::super::OrderListLimit,
-                            >::some(v.to_owned_from_source(__buffa_src)?)
-                        }
-                        None => ::buffa::MessageField::none(),
-                    },
                     stp_mode: self.stp_mode,
+                    pending: match self.pending.as_ref() {
+                        ::core::option::Option::Some(v) => {
+                            ::core::option::Option::Some(
+                                match v {
+                                    super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOrder(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::create_order_list_request::Pending::PendingOrder(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOco(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::create_order_list_request::Pending::PendingOco(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        ::core::option::Option::None => ::core::option::Option::None,
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -54662,13 +56281,29 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
-                if self.pending_order.is_set() {
-                    let __slot = __cache.reserve();
-                    let inner_size = self.pending_order.compute_size(__cache);
-                    __cache.set(__slot, inner_size);
-                    size
-                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
-                            + inner_size;
+                if let ::core::option::Option::Some(ref v) = self.pending {
+                    match v {
+                        super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOrder(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOco(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                    }
                 }
                 {
                     let val = self.stp_mode.to_i32();
@@ -54704,13 +56339,29 @@ pub mod __buffa {
                     );
                     self.working.write_to(__cache, buf);
                 }
-                if self.pending_order.is_set() {
-                    ::buffa::types::put_len_delimited_header(
-                        5u32,
-                        __cache.consume_next(),
-                        buf,
-                    );
-                    self.pending_order.write_to(__cache, buf);
+                if let ::core::option::Option::Some(ref v) = self.pending {
+                    match v {
+                        super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOrder(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                5u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOco(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                7u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                    }
                 }
                 {
                     let val = self.stp_mode.to_i32();
@@ -54761,18 +56412,24 @@ pub mod __buffa {
                         __map.serialize_entry("working", __v)?;
                     }
                 }
-                {
-                    if let ::core::option::Option::Some(__v) = self
-                        .pending_order
-                        .as_option()
-                    {
-                        __map.serialize_entry("pendingOrder", __v)?;
-                    }
-                }
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(
                     &self.stp_mode,
                 ) {
                     __map.serialize_entry("stpMode", &self.stp_mode)?;
+                }
+                if let ::core::option::Option::Some(ref __ov) = self.pending {
+                    match __ov {
+                        super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOrder(
+                            v,
+                        ) => {
+                            __map.serialize_entry("pendingOrder", v)?;
+                        }
+                        super::super::__buffa::view::oneof::create_order_list_request::Pending::PendingOco(
+                            v,
+                        ) => {
+                            __map.serialize_entry("pendingOco", v)?;
+                        }
+                    }
                 }
                 __map.end()
             }
@@ -54892,7 +56549,8 @@ pub mod __buffa {
             pub fn client_list_id(&self) -> &'_ str {
                 self.0.reborrow().client_list_id
             }
-            /// Funded immediately.
+            /// Funded immediately. Pays its fee in the quote asset when the pending
+            /// member is an OCO.
             ///
             /// Field 4: `working`
             #[must_use]
@@ -54903,17 +56561,6 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().working
             }
-            /// Funded only at activation. A partial fill alone never activates it.
-            ///
-            /// Field 5: `pending_order`
-            #[must_use]
-            pub fn pending_order(
-                &self,
-            ) -> &::buffa::MessageFieldView<
-                super::super::__buffa::view::OrderListLimitView<'_>,
-            > {
-                &self.0.reborrow().pending_order
-            }
             /// Shared by both members. Defaults to EXPIRE_MAKER. DECREMENT is unavailable.
             ///
             /// Field 6: `stp_mode`
@@ -54922,6 +56569,17 @@ pub mod __buffa {
                 &self,
             ) -> ::buffa::EnumValue<super::super::SelfTradePreventionMode> {
                 self.0.reborrow().stp_mode
+            }
+            /// Oneof `pending`.
+            #[must_use]
+            pub fn pending(
+                &self,
+            ) -> ::core::option::Option<
+                &super::super::__buffa::view::oneof::create_order_list_request::Pending<
+                    '_,
+                >,
+            > {
+                self.0.reborrow().pending.as_ref()
             }
         }
         impl ::core::convert::From<
@@ -70192,20 +71850,23 @@ pub mod __buffa {
             pub working: ::buffa::MessageFieldView<
                 super::super::__buffa::view::OrderListLimitView<'a>,
             >,
-            /// Independent limit terms. Funds are reserved at activation only.
-            ///
-            /// Field 10: `pending_order`
-            pub pending_order: ::buffa::MessageFieldView<
-                super::super::__buffa::view::OrderListLimitView<'a>,
-            >,
             /// Working order assigned at admission.
             ///
             /// Field 11: `working_order_id`
             pub working_order_id: u64,
-            /// Assigned only when the pending member is submitted.
+            /// Assigned only when the pending limit is submitted.
             ///
             /// Field 12: `pending_order_id`
             pub pending_order_id: ::core::option::Option<u64>,
+            /// Assigned only when the pending OCO is submitted. Use GetTrigger for its
+            /// status.
+            ///
+            /// Field 19: `take_profit_trigger_id`
+            pub take_profit_trigger_id: ::core::option::Option<u64>,
+            /// Assigned with take_profit_trigger_id.
+            ///
+            /// Field 20: `stop_loss_trigger_id`
+            pub stop_loss_trigger_id: ::core::option::Option<u64>,
             /// Shared self-trade prevention mode.
             ///
             /// Field 13: `stp_mode`
@@ -70229,6 +71890,9 @@ pub mod __buffa {
             /// Field 17: `failure_stage`
             pub failure_stage: ::core::option::Option<
                 ::buffa::EnumValue<super::super::OrderListFailureStage>,
+            >,
+            pub pending: ::core::option::Option<
+                super::super::__buffa::view::oneof::order_list::Pending<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
@@ -70346,31 +72010,6 @@ pub mod __buffa {
                             }
                         }
                     }
-                    10u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
-                        )?;
-                        let __sub_ctx = ctx.descend()?;
-                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        match view.pending_order.as_mut() {
-                            Some(existing) => {
-                                ::buffa::MessageView::merge_into_view(
-                                    existing,
-                                    sub,
-                                    __sub_ctx,
-                                )?
-                            }
-                            None => {
-                                view.pending_order = ::buffa::MessageFieldView::set(
-                                    <super::super::__buffa::view::OrderListLimitView as ::buffa::MessageView>::decode_view_ctx(
-                                        sub,
-                                        __sub_ctx,
-                                    )?,
-                                );
-                            }
-                        }
-                    }
                     11u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -70386,6 +72025,24 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Fixed64,
                         )?;
                         view.pending_order_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    19u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.take_profit_trigger_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    20u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.stop_loss_trigger_id = Some(
                             ::buffa::types::decode_fixed64(&mut cur)?,
                         );
                     }
@@ -70438,6 +72095,68 @@ pub mod __buffa {
                             ),
                         );
                     }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::order_list::Pending::PendingOrder(
+                                ref mut existing,
+                            ),
+                        ) = view.pending
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.pending = Some(
+                                super::super::__buffa::view::oneof::order_list::Pending::PendingOrder(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::OrderListLimitView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    18u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::order_list::Pending::PendingOco(
+                                ref mut existing,
+                            ),
+                        ) = view.pending
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.pending = Some(
+                                super::super::__buffa::view::oneof::order_list::Pending::PendingOco(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::OrderListOcoView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -70477,21 +72196,42 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
-                    pending_order: match self.pending_order.as_option() {
-                        Some(v) => {
-                            ::buffa::MessageField::<
-                                super::super::OrderListLimit,
-                            >::some(v.to_owned_from_source(__buffa_src)?)
-                        }
-                        None => ::buffa::MessageField::none(),
-                    },
                     working_order_id: self.working_order_id,
                     pending_order_id: self.pending_order_id,
+                    take_profit_trigger_id: self.take_profit_trigger_id,
+                    stop_loss_trigger_id: self.stop_loss_trigger_id,
                     stp_mode: self.stp_mode,
                     failure: self.failure,
                     canceled_by_cancel_all: self.canceled_by_cancel_all,
                     funding_policy: self.funding_policy,
                     failure_stage: self.failure_stage,
+                    pending: match self.pending.as_ref() {
+                        ::core::option::Option::Some(v) => {
+                            ::core::option::Option::Some(
+                                match v {
+                                    super::super::__buffa::view::oneof::order_list::Pending::PendingOrder(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::order_list::Pending::PendingOrder(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::order_list::Pending::PendingOco(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::order_list::Pending::PendingOco(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        ::core::option::Option::None => ::core::option::Option::None,
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -70554,13 +72294,29 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
-                if self.pending_order.is_set() {
-                    let __slot = __cache.reserve();
-                    let inner_size = self.pending_order.compute_size(__cache);
-                    __cache.set(__slot, inner_size);
-                    size
-                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
-                            + inner_size;
+                if let ::core::option::Option::Some(ref v) = self.pending {
+                    match v {
+                        super::super::__buffa::view::oneof::order_list::Pending::PendingOrder(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::order_list::Pending::PendingOco(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                    }
                 }
                 if self.working_order_id != 0u64 {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
@@ -70588,6 +72344,12 @@ pub mod __buffa {
                 }
                 if let Some(ref v) = self.failure_stage {
                     size += 2u32 + ::buffa::types::int32_encoded_len(v.to_i32()) as u32;
+                }
+                if self.take_profit_trigger_id.is_some() {
+                    size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.stop_loss_trigger_id.is_some() {
+                    size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -70635,13 +72397,29 @@ pub mod __buffa {
                     );
                     self.working.write_to(__cache, buf);
                 }
-                if self.pending_order.is_set() {
-                    ::buffa::types::put_len_delimited_header(
-                        10u32,
-                        __cache.consume_next(),
-                        buf,
-                    );
-                    self.pending_order.write_to(__cache, buf);
+                if let ::core::option::Option::Some(ref v) = self.pending {
+                    match v {
+                        super::super::__buffa::view::oneof::order_list::Pending::PendingOrder(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                10u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::order_list::Pending::PendingOco(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                18u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                    }
                 }
                 if self.working_order_id != 0u64 {
                     ::buffa::types::put_fixed64_field(11u32, self.working_order_id, buf);
@@ -70673,6 +72451,12 @@ pub mod __buffa {
                 }
                 if let Some(ref v) = self.failure_stage {
                     ::buffa::types::put_int32_field(17u32, v.to_i32(), buf);
+                }
+                if let Some(v) = self.take_profit_trigger_id {
+                    ::buffa::types::put_fixed64_field(19u32, v, buf);
+                }
+                if let Some(v) = self.stop_loss_trigger_id {
+                    ::buffa::types::put_fixed64_field(20u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -70744,14 +72528,6 @@ pub mod __buffa {
                         __map.serialize_entry("working", __v)?;
                     }
                 }
-                {
-                    if let ::core::option::Option::Some(__v) = self
-                        .pending_order
-                        .as_option()
-                    {
-                        __map.serialize_entry("pendingOrder", __v)?;
-                    }
-                }
                 if !::buffa::json_helpers::skip_if::is_zero_u64(&self.working_order_id) {
                     __map
                         .serialize_entry(
@@ -70763,6 +72539,20 @@ pub mod __buffa {
                     __map
                         .serialize_entry(
                             "pendingOrderId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.take_profit_trigger_id {
+                    __map
+                        .serialize_entry(
+                            "takeProfitTriggerId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.stop_loss_trigger_id {
+                    __map
+                        .serialize_entry(
+                            "stopLossTriggerId",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
@@ -70788,6 +72578,20 @@ pub mod __buffa {
                 }
                 if let ::core::option::Option::Some(ref __v) = self.failure_stage {
                     __map.serialize_entry("failureStage", __v)?;
+                }
+                if let ::core::option::Option::Some(ref __ov) = self.pending {
+                    match __ov {
+                        super::super::__buffa::view::oneof::order_list::Pending::PendingOrder(
+                            v,
+                        ) => {
+                            __map.serialize_entry("pendingOrder", v)?;
+                        }
+                        super::super::__buffa::view::oneof::order_list::Pending::PendingOco(
+                            v,
+                        ) => {
+                            __map.serialize_entry("pendingOco", v)?;
+                        }
+                    }
                 }
                 __map.end()
             }
@@ -70947,17 +72751,6 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().working
             }
-            /// Independent limit terms. Funds are reserved at activation only.
-            ///
-            /// Field 10: `pending_order`
-            #[must_use]
-            pub fn pending_order(
-                &self,
-            ) -> &::buffa::MessageFieldView<
-                super::super::__buffa::view::OrderListLimitView<'_>,
-            > {
-                &self.0.reborrow().pending_order
-            }
             /// Working order assigned at admission.
             ///
             /// Field 11: `working_order_id`
@@ -70965,12 +72758,27 @@ pub mod __buffa {
             pub fn working_order_id(&self) -> u64 {
                 self.0.reborrow().working_order_id
             }
-            /// Assigned only when the pending member is submitted.
+            /// Assigned only when the pending limit is submitted.
             ///
             /// Field 12: `pending_order_id`
             #[must_use]
             pub fn pending_order_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().pending_order_id
+            }
+            /// Assigned only when the pending OCO is submitted. Use GetTrigger for its
+            /// status.
+            ///
+            /// Field 19: `take_profit_trigger_id`
+            #[must_use]
+            pub fn take_profit_trigger_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().take_profit_trigger_id
+            }
+            /// Assigned with take_profit_trigger_id.
+            ///
+            /// Field 20: `stop_loss_trigger_id`
+            #[must_use]
+            pub fn stop_loss_trigger_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().stop_loss_trigger_id
             }
             /// Shared self-trade prevention mode.
             ///
@@ -71016,6 +72824,15 @@ pub mod __buffa {
                 ::buffa::EnumValue<super::super::OrderListFailureStage>,
             > {
                 self.0.reborrow().failure_stage
+            }
+            /// Oneof `pending`.
+            #[must_use]
+            pub fn pending(
+                &self,
+            ) -> ::core::option::Option<
+                &super::super::__buffa::view::oneof::order_list::Pending<'_>,
+            > {
+                self.0.reborrow().pending.as_ref()
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<OrderListView<'static>>>
@@ -71767,7 +73584,7 @@ pub mod __buffa {
             pub end_time: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// Page size. Zero selects 100. Maximum 500.
+            /// Page size from 0 to 500 inclusive. Zero selects the default of 100.
             ///
             /// Field 6: `limit`
             pub limit: u32,
@@ -72272,7 +74089,7 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().end_time
             }
-            /// Page size. Zero selects 100. Maximum 500.
+            /// Page size from 0 to 500 inclusive. Zero selects the default of 100.
             ///
             /// Field 6: `limit`
             #[must_use]
@@ -72816,6 +74633,27 @@ pub mod __buffa {
                     ClientOrderId(&'a str),
                 }
             }
+            pub mod create_order_list_request {
+                #[allow(unused_imports)]
+                use super::*;
+                #[derive(Clone, Debug)]
+                pub enum Pending<'a> {
+                    PendingOrder(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::OrderListLimitView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    PendingOco(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::OrderListOcoView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                }
+            }
             pub mod get_user_trades_request {
                 #[allow(unused_imports)]
                 use super::*;
@@ -72832,6 +74670,27 @@ pub mod __buffa {
                 pub enum Key<'a> {
                     OrderId(u64),
                     ClientOrderId(&'a str),
+                }
+            }
+            pub mod order_list {
+                #[allow(unused_imports)]
+                use super::*;
+                #[derive(Clone, Debug)]
+                pub enum Pending<'a> {
+                    PendingOrder(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::OrderListLimitView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    PendingOco(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::OrderListOcoView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
             pub mod get_order_list_request {
@@ -73347,6 +75206,62 @@ pub mod __buffa {
                 }
             }
         }
+        pub mod create_order_list_request {
+            #[allow(unused_imports)]
+            use super::*;
+            /// What full execution and settlement of the working order place, funded
+            /// only then. A partial fill alone never places it.
+            #[derive(Clone, PartialEq, Debug)]
+            pub enum Pending {
+                PendingOrder(
+                    ::buffa::alloc::boxed::Box<super::super::super::OrderListLimit>,
+                ),
+                PendingOco(
+                    ::buffa::alloc::boxed::Box<super::super::super::OrderListOco>,
+                ),
+            }
+            impl ::buffa::Oneof for Pending {}
+            impl From<super::super::super::OrderListLimit> for Pending {
+                fn from(v: super::super::super::OrderListLimit) -> Self {
+                    Self::PendingOrder(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::OrderListLimit>
+            for ::core::option::Option<Pending> {
+                fn from(v: super::super::super::OrderListLimit) -> Self {
+                    Self::Some(Pending::from(v))
+                }
+            }
+            impl From<super::super::super::OrderListOco> for Pending {
+                fn from(v: super::super::super::OrderListOco) -> Self {
+                    Self::PendingOco(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::OrderListOco>
+            for ::core::option::Option<Pending> {
+                fn from(v: super::super::super::OrderListOco) -> Self {
+                    Self::Some(Pending::from(v))
+                }
+            }
+            impl serde::Serialize for Pending {
+                fn serialize<S: serde::Serializer>(
+                    &self,
+                    s: S,
+                ) -> ::core::result::Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(1))?;
+                    match self {
+                        Self::PendingOrder(v) => {
+                            map.serialize_entry("pendingOrder", v)?;
+                        }
+                        Self::PendingOco(v) => {
+                            map.serialize_entry("pendingOco", v)?;
+                        }
+                    }
+                    map.end()
+                }
+            }
+        }
         pub mod get_user_trades_request {
             #[allow(unused_imports)]
             use super::*;
@@ -73409,6 +75324,61 @@ pub mod __buffa {
                         }
                         Self::ClientOrderId(v) => {
                             map.serialize_entry("clientOrderId", v)?;
+                        }
+                    }
+                    map.end()
+                }
+            }
+        }
+        pub mod order_list {
+            #[allow(unused_imports)]
+            use super::*;
+            /// Pending terms, as created. Funds are reserved at activation only.
+            #[derive(Clone, PartialEq, Debug)]
+            pub enum Pending {
+                PendingOrder(
+                    ::buffa::alloc::boxed::Box<super::super::super::OrderListLimit>,
+                ),
+                PendingOco(
+                    ::buffa::alloc::boxed::Box<super::super::super::OrderListOco>,
+                ),
+            }
+            impl ::buffa::Oneof for Pending {}
+            impl From<super::super::super::OrderListLimit> for Pending {
+                fn from(v: super::super::super::OrderListLimit) -> Self {
+                    Self::PendingOrder(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::OrderListLimit>
+            for ::core::option::Option<Pending> {
+                fn from(v: super::super::super::OrderListLimit) -> Self {
+                    Self::Some(Pending::from(v))
+                }
+            }
+            impl From<super::super::super::OrderListOco> for Pending {
+                fn from(v: super::super::super::OrderListOco) -> Self {
+                    Self::PendingOco(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::OrderListOco>
+            for ::core::option::Option<Pending> {
+                fn from(v: super::super::super::OrderListOco) -> Self {
+                    Self::Some(Pending::from(v))
+                }
+            }
+            impl serde::Serialize for Pending {
+                fn serialize<S: serde::Serializer>(
+                    &self,
+                    s: S,
+                ) -> ::core::result::Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(1))?;
+                    match self {
+                        Self::PendingOrder(v) => {
+                            map.serialize_entry("pendingOrder", v)?;
+                        }
+                        Self::PendingOco(v) => {
+                            map.serialize_entry("pendingOco", v)?;
                         }
                     }
                     map.end()
@@ -73496,6 +75466,7 @@ pub mod __buffa {
         reg.register_json_any(super::__BATCH_CANCEL_ORDERS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__BATCH_CANCEL_ORDERS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__ORDER_LIST_LIMIT_JSON_ANY);
+        reg.register_json_any(super::__ORDER_LIST_OCO_JSON_ANY);
         reg.register_json_any(super::__CREATE_ORDER_LIST_REQUEST_JSON_ANY);
         reg.register_json_any(super::__CREATE_ORDER_LIST_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__CANCEL_ORDER_LIST_REQUEST_JSON_ANY);
@@ -73717,6 +75688,10 @@ pub use self::__buffa::view::BatchCancelOrdersResponseOwnedView;
 pub use self::__buffa::view::OrderListLimitView;
 #[doc(inline)]
 pub use self::__buffa::view::OrderListLimitOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::OrderListOcoView;
+#[doc(inline)]
+pub use self::__buffa::view::OrderListOcoOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::CreateOrderListRequestView;
 #[doc(inline)]

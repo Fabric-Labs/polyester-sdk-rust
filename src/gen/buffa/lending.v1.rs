@@ -13194,6 +13194,9 @@ pub enum PoolRefusal {
     /// or as many supplies waiting to be priced, as it takes. Nothing moved;
     /// send the intent again later, as a new request.
     POOL_QUEUE_FULL = 15i32,
+    /// The full withdrawal could not be paid. The funds are supplied again
+    /// and available to withdraw. To try again, send a new request.
+    WITHDRAWAL_RESUPPLIED = 16i32,
 }
 impl PoolRefusal {
     ///Idiomatic alias for [`Self::POOL_REFUSAL_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -13244,6 +13247,9 @@ impl PoolRefusal {
     ///Idiomatic alias for [`Self::POOL_QUEUE_FULL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PoolQueueFull: Self = Self::POOL_QUEUE_FULL;
+    ///Idiomatic alias for [`Self::WITHDRAWAL_RESUPPLIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawalResupplied: Self = Self::WITHDRAWAL_RESUPPLIED;
 }
 impl ::core::default::Default for PoolRefusal {
     fn default() -> Self {
@@ -13355,6 +13361,7 @@ impl ::buffa::Enumeration for PoolRefusal {
             13i32 => ::core::option::Option::Some(Self::POSITION_OUTDATED),
             14i32 => ::core::option::Option::Some(Self::NOT_PROCESSED),
             15i32 => ::core::option::Option::Some(Self::POOL_QUEUE_FULL),
+            16i32 => ::core::option::Option::Some(Self::WITHDRAWAL_RESUPPLIED),
             _ => ::core::option::Option::None,
         }
     }
@@ -13379,6 +13386,7 @@ impl ::buffa::Enumeration for PoolRefusal {
             Self::POSITION_OUTDATED => "POSITION_OUTDATED",
             Self::NOT_PROCESSED => "NOT_PROCESSED",
             Self::POOL_QUEUE_FULL => "POOL_QUEUE_FULL",
+            Self::WITHDRAWAL_RESUPPLIED => "WITHDRAWAL_RESUPPLIED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -13417,6 +13425,9 @@ impl ::buffa::Enumeration for PoolRefusal {
             "POSITION_OUTDATED" => ::core::option::Option::Some(Self::POSITION_OUTDATED),
             "NOT_PROCESSED" => ::core::option::Option::Some(Self::NOT_PROCESSED),
             "POOL_QUEUE_FULL" => ::core::option::Option::Some(Self::POOL_QUEUE_FULL),
+            "WITHDRAWAL_RESUPPLIED" => {
+                ::core::option::Option::Some(Self::WITHDRAWAL_RESUPPLIED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -13438,6 +13449,7 @@ impl ::buffa::Enumeration for PoolRefusal {
             Self::POSITION_OUTDATED,
             Self::NOT_PROCESSED,
             Self::POOL_QUEUE_FULL,
+            Self::WITHDRAWAL_RESUPPLIED,
         ]
     }
 }

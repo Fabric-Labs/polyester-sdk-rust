@@ -1541,8 +1541,8 @@ impl ::buffa::Enumeration for WithdrawalRole {
 }
 /// WithdrawalState is the progress of one withdrawal. FINALIZED and NOT_SENT
 /// are final: they never change. FAILED is not final. While a withdrawal of
-/// the consuming deposit's funds (a DESTINATION or REFUND, or a RETURN whose
-/// deposit_index is the consuming deposit's) is FAILED, the QuickSwap is HELD
+/// the consuming deposit's funds (a DESTINATION, REFUND or RETURN for that
+/// deposit) is FAILED, the QuickSwap is HELD
 /// with reason WITHDRAWAL_FAILED and the funds stay attributed to it until
 /// support resolves it; when support sends it again, it moves back to QUEUED
 /// and progresses from there, or becomes NOT_SENT when what is left to pay is
@@ -3572,7 +3572,7 @@ pub struct TwapExecution {
     pub duration_ms: u64,
     /// Interval between slices in milliseconds, from 10000 (10 seconds) up to
     /// duration_ms. The slice count is duration_ms / slice_interval_ms, rounded
-    /// up.
+    /// down. The last slice also covers any remaining time.
     ///
     /// Field 2: `slice_interval_ms`
     #[serde(
@@ -6663,9 +6663,10 @@ pub const __DEPOSIT_RETURN_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
 /// Source reconciliation. It applies to a terminal QuickSwap that has an
 /// execution and a deposit whose disposition is ELIGIBLE, with deposits and
 /// withdrawals not truncated. At most one deposit is ever ELIGIBLE: the
-/// consuming deposit, which funded input_amount. Its RETURN withdrawals are
-/// those whose deposit_index is that deposit's index in the same response;
-/// there is at most one. Except for a return that had to be sent again (see
+/// consuming deposit, which funded input_amount. Its RETURN withdrawal matches
+/// deposit_tx_hash and deposit_tx_occurrence_index to that deposit's tx_hash
+/// and tx_occurrence_index. There is at most one such withdrawal.
+/// Except for a return that had to be sent again (see
 /// below), every source base unit of input_amount is then accounted for as
 ///
 ///   input_amount = executed_input
@@ -6703,7 +6704,7 @@ pub const __DEPOSIT_RETURN_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
 /// within it. So a difference within the bound is consistent with rounding,
 /// and a larger one is not rounding.
 ///
-/// A RETURN withdrawal whose deposit_index names another deposit returns that
+/// A RETURN withdrawal that identifies another deposit returns that
 /// deposit on its own, for example a deposit that confirmed after another
 /// deposit consumed the QuickSwap. Its funds were never part of input_amount,
 /// so it is left out. It pays that deposit's own credit, rounded down to the
@@ -6777,7 +6778,7 @@ pub struct ExecutionProgress {
     )]
     pub completed_slices: u32,
     /// Planned slices: a market execution has one once it is planned; a TWAP
-    /// has its slice count, duration_ms over slice_interval_ms rounded up. Zero
+    /// has its slice count, duration_ms over slice_interval_ms rounded down. Zero
     /// until then, and for a bridge, which trades nothing.
     ///
     /// Field 6: `total_slices`
@@ -8538,21 +8539,12 @@ pub mod execution_slice {
 }
 /// Withdrawal is one outgoing payment. A QuickSwap can end with several, for
 /// example a partial refund plus the destination payout; the best case is a
-/// single destination withdrawal.
+/// single destination withdrawal. Use flow_id to identify a sent withdrawal.
+/// Several withdrawals can share a source deposit.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct Withdrawal {
-    /// Zero-based position in the withdrawals list. Not stable: a withdrawal's
-    /// position can change between reads, so do not use it as an identifier.
-    ///
-    /// Field 1: `index`
-    #[serde(
-        rename = "index",
-        with = "::buffa::json_helpers::uint32",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
-    )]
-    pub index: u32,
     /// Why this withdrawal pays its recipient.
     ///
     /// Field 2: `role`
@@ -8562,18 +8554,6 @@ pub struct Withdrawal {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub role: ::buffa::EnumValue<WithdrawalRole>,
-    /// Index (Deposit.index) of the deposit whose funds this withdrawal moves.
-    /// When deposits_truncated is true it can be 50 or more, a deposit not
-    /// listed. Not stable across reads, like Deposit.index.
-    ///
-    /// Field 3: `deposit_index`
-    #[serde(
-        rename = "depositIndex",
-        alias = "deposit_index",
-        with = "::buffa::json_helpers::uint32",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
-    )]
-    pub deposit_index: u32,
     /// Asset and network paid, as a zipped_asset_id.
     ///
     /// Field 4: `zipped_asset_id`
@@ -8647,7 +8627,7 @@ pub struct Withdrawal {
     /// corrected for 24 hours after the completion of the QuickSwap was
     /// recorded, never less than 24 hours after terminal_at, and is not updated
     /// after that. The RETURN of a deposit other than the one that
-    /// funded the QuickSwap (deposit_index) can become final after the QuickSwap
+    /// funded the QuickSwap can become final after the QuickSwap
     /// ended: its tx_hash, amount and network_fee are not tied to terminal_at
     /// and can be corrected only until that return is settled, shortly after it
     /// becomes final. For the authoritative, latest state of the transfer, read
@@ -8710,6 +8690,32 @@ pub struct Withdrawal {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub unsent_amount: ::buffa::MessageField<TokenAmount>,
+    /// Source deposit's tx_hash in the source network's native text form.
+    /// Together with deposit_tx_occurrence_index this identifies the deposit
+    /// even when it falls outside the first 50 deposits. A payout names the
+    /// deposit that funded the QuickSwap. A separate return names the deposit
+    /// it returns. Both fields are unset when the withdrawal cannot be
+    /// attributed to a single deposit or its source transaction is unknown.
+    ///
+    /// Field 15: `deposit_tx_hash`
+    #[serde(
+        rename = "depositTxHash",
+        alias = "deposit_tx_hash",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub deposit_tx_hash: ::buffa::alloc::string::String,
+    /// Source deposit's tx_occurrence_index, the output or log index within
+    /// deposit_tx_hash. When the hash is present, an omitted index means zero.
+    ///
+    /// Field 16: `deposit_tx_occurrence_index`
+    #[serde(
+        rename = "depositTxOccurrenceIndex",
+        alias = "deposit_tx_occurrence_index",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub deposit_tx_occurrence_index: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -8717,9 +8723,7 @@ pub struct Withdrawal {
 impl ::core::fmt::Debug for Withdrawal {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("Withdrawal")
-            .field("index", &self.index)
             .field("role", &self.role)
-            .field("deposit_index", &self.deposit_index)
             .field("zipped_asset_id", &self.zipped_asset_id)
             .field("address", &self.address)
             .field("memo", &self.memo)
@@ -8731,6 +8735,8 @@ impl ::core::fmt::Debug for Withdrawal {
             .field("finalized_at", &self.finalized_at)
             .field("flow_id", &self.flow_id)
             .field("unsent_amount", &self.unsent_amount)
+            .field("deposit_tx_hash", &self.deposit_tx_hash)
+            .field("deposit_tx_occurrence_index", &self.deposit_tx_occurrence_index)
             .finish()
     }
 }
@@ -8759,17 +8765,11 @@ impl ::buffa::Message for Withdrawal {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
-        if self.index != 0u32 {
-            size += 1u32 + ::buffa::types::uint32_encoded_len(self.index) as u32;
-        }
         {
             let val = self.role.to_i32();
             if val != 0 {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
-        }
-        if self.deposit_index != 0u32 {
-            size += 1u32 + ::buffa::types::uint32_encoded_len(self.deposit_index) as u32;
         }
         if self.zipped_asset_id != 0u32 {
             size
@@ -8834,6 +8834,18 @@ impl ::buffa::Message for Withdrawal {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.deposit_tx_hash.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.deposit_tx_hash) as u32;
+        }
+        if self.deposit_tx_occurrence_index != 0u64 {
+            size
+                += 2u32
+                    + ::buffa::types::uint64_encoded_len(
+                        self.deposit_tx_occurrence_index,
+                    ) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -8844,17 +8856,11 @@ impl ::buffa::Message for Withdrawal {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if self.index != 0u32 {
-            ::buffa::types::put_uint32_field(1u32, self.index, buf);
-        }
         {
             let val = self.role.to_i32();
             if val != 0 {
                 ::buffa::types::put_int32_field(2u32, val, buf);
             }
-        }
-        if self.deposit_index != 0u32 {
-            ::buffa::types::put_uint32_field(3u32, self.deposit_index, buf);
         }
         if self.zipped_asset_id != 0u32 {
             ::buffa::types::put_uint32_field(4u32, self.zipped_asset_id, buf);
@@ -8897,6 +8903,16 @@ impl ::buffa::Message for Withdrawal {
             ::buffa::types::put_len_delimited_header(14u32, __cache.consume_next(), buf);
             self.unsent_amount.write_to(__cache, buf);
         }
+        if !self.deposit_tx_hash.is_empty() {
+            ::buffa::types::put_string_field(15u32, &self.deposit_tx_hash, buf);
+        }
+        if self.deposit_tx_occurrence_index != 0u64 {
+            ::buffa::types::put_uint64_field(
+                16u32,
+                self.deposit_tx_occurrence_index,
+                buf,
+            );
+        }
         self.__buffa_unknown_fields.write_to(buf);
     }
     fn merge_field(
@@ -8910,26 +8926,12 @@ impl ::buffa::Message for Withdrawal {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.index = ::buffa::types::decode_uint32(buf)?;
-            }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
                 self.role = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
-            }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.deposit_index = ::buffa::types::decode_uint32(buf)?;
             }
             4u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -9030,6 +9032,20 @@ impl ::buffa::Message for Withdrawal {
                     ctx,
                 )?;
             }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.deposit_tx_hash, buf)?;
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.deposit_tx_occurrence_index = ::buffa::types::decode_uint64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -9038,9 +9054,7 @@ impl ::buffa::Message for Withdrawal {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.index = 0u32;
         self.role = ::buffa::EnumValue::from(0);
-        self.deposit_index = 0u32;
         self.zipped_asset_id = 0u32;
         self.address.clear();
         self.memo.clear();
@@ -9052,6 +9066,8 @@ impl ::buffa::Message for Withdrawal {
         self.finalized_at = ::buffa::MessageField::none();
         self.flow_id.clear();
         self.unsent_amount = ::buffa::MessageField::none();
+        self.deposit_tx_hash.clear();
+        self.deposit_tx_occurrence_index = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -9310,7 +9326,7 @@ pub struct QuickSwap {
     pub execution: ::buffa::MessageField<ExecutionProgress>,
     /// Withdrawals, at most 50, oldest first by when each was created.
     /// Withdrawals created at the same time are ordered by role (WithdrawalRole
-    /// value), then by deposit_index.
+    /// value), then by the order of their source deposits, oldest first.
     /// Example: Empty when `status` is `AWAITING_DEPOSIT`.
     ///
     /// Field 21: `withdrawals`
@@ -9361,7 +9377,7 @@ pub struct QuickSwap {
     /// after the others were paid. So a QuickSwap that ends with nothing sent
     /// ends when its execution finished, or at that later decision. The RETURN
     /// of a deposit other than the one that funded the QuickSwap
-    /// (deposit_index) does not end it and can become final after terminal_at.
+    /// does not end it and can become final after terminal_at.
     /// With FUNDING_WINDOW_ENDED it is funding_expires_at (see EXPIRED).
     /// Set only when `is_terminal` is true.
     ///
@@ -30974,12 +30990,15 @@ pub struct PayoutConversion {
     /// it into the payout asset), below_minimum, above_maximum,
     /// source_below_reserve (nothing above the source reserve), source_cap_zero
     /// (the per-run limit is zero), dust (rounding left nothing to sell),
-    /// conversion_unavailable (the route's depth cannot meet the conversion's
-    /// slippage protection now), price_unavailable (no current price valued
+    /// conversion_unavailable (the conversion could not be quoted or placed
+    /// within its window, for example because the market lacked enough
+    /// depth to meet the slippage protection), price_unavailable (no current price valued
     /// it), conversion_refused, conversion_not_planned, source_cap_exceeded,
     /// reserve_input_mismatch, rule_superseded or policy_denied (the rule's
     /// author may no longer convert or withdraw from the vault). Empty
-    /// otherwise. Its balance stays in the vault.
+    /// otherwise. Its balance stays in the vault. The placement window starts
+    /// when the run sizes the conversion and lasts for the rule's TWAP duration
+    /// (five minutes by default), even for a market conversion.
     /// New values may be added. Treat any unknown value as a generic reason.
     ///
     /// Field 12: `skip_reason`
@@ -33482,9 +33501,10 @@ pub struct UpcomingPayoutConversion {
     pub execution: ::buffa::MessageField<super::super::v1::Execution>,
     /// Why the asset would not be converted now: route_unsupported (no route
     /// converts it into the payout asset), below_minimum, above_maximum,
-    /// conversion_unavailable (the route's depth cannot meet the conversion's
-    /// slippage protection now), price_unavailable (no current price values
-    /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
+    /// conversion_unavailable (the conversion cannot be quoted now, for example
+    /// because the market lacks enough depth to meet the slippage protection),
+    /// price_unavailable (no current price values it), source_below_reserve,
+    /// source_cap_zero or dust; empty when it would. Its balance stays in the vault.
     /// New values may be added.
     /// Clients must treat any unknown value as a generic reason.
     ///
@@ -54307,7 +54327,7 @@ pub mod __buffa {
             pub duration_ms: u64,
             /// Interval between slices in milliseconds, from 10000 (10 seconds) up to
             /// duration_ms. The slice count is duration_ms / slice_interval_ms, rounded
-            /// up.
+            /// down. The last slice also covers any remaining time.
             ///
             /// Field 2: `slice_interval_ms`
             pub slice_interval_ms: u64,
@@ -54578,7 +54598,7 @@ pub mod __buffa {
             }
             /// Interval between slices in milliseconds, from 10000 (10 seconds) up to
             /// duration_ms. The slice count is duration_ms / slice_interval_ms, rounded
-            /// up.
+            /// down. The last slice also covers any remaining time.
             ///
             /// Field 2: `slice_interval_ms`
             #[must_use]
@@ -60067,9 +60087,10 @@ pub mod __buffa {
         /// Source reconciliation. It applies to a terminal QuickSwap that has an
         /// execution and a deposit whose disposition is ELIGIBLE, with deposits and
         /// withdrawals not truncated. At most one deposit is ever ELIGIBLE: the
-        /// consuming deposit, which funded input_amount. Its RETURN withdrawals are
-        /// those whose deposit_index is that deposit's index in the same response;
-        /// there is at most one. Except for a return that had to be sent again (see
+        /// consuming deposit, which funded input_amount. Its RETURN withdrawal matches
+        /// deposit_tx_hash and deposit_tx_occurrence_index to that deposit's tx_hash
+        /// and tx_occurrence_index. There is at most one such withdrawal.
+        /// Except for a return that had to be sent again (see
         /// below), every source base unit of input_amount is then accounted for as
         ///
         ///   input_amount = executed_input
@@ -60107,7 +60128,7 @@ pub mod __buffa {
         /// within it. So a difference within the bound is consistent with rounding,
         /// and a larger one is not rounding.
         ///
-        /// A RETURN withdrawal whose deposit_index names another deposit returns that
+        /// A RETURN withdrawal that identifies another deposit returns that
         /// deposit on its own, for example a deposit that confirmed after another
         /// deposit consumed the QuickSwap. Its funds were never part of input_amount,
         /// so it is left out. It pays that deposit's own credit, rounded down to the
@@ -60161,7 +60182,7 @@ pub mod __buffa {
             /// Field 5: `completed_slices`
             pub completed_slices: u32,
             /// Planned slices: a market execution has one once it is planned; a TWAP
-            /// has its slice count, duration_ms over slice_interval_ms rounded up. Zero
+            /// has its slice count, duration_ms over slice_interval_ms rounded down. Zero
             /// until then, and for a bridge, which trades nothing.
             ///
             /// Field 6: `total_slices`
@@ -61015,7 +61036,7 @@ pub mod __buffa {
                 self.0.reborrow().completed_slices
             }
             /// Planned slices: a market execution has one once it is planned; a TWAP
-            /// has its slice count, duration_ms over slice_interval_ms rounded up. Zero
+            /// has its slice count, duration_ms over slice_interval_ms rounded down. Zero
             /// until then, and for a bridge, which trades nothing.
             ///
             /// Field 6: `total_slices`
@@ -62548,24 +62569,14 @@ pub mod __buffa {
         }
         /// Withdrawal is one outgoing payment. A QuickSwap can end with several, for
         /// example a partial refund plus the destination payout; the best case is a
-        /// single destination withdrawal.
+        /// single destination withdrawal. Use flow_id to identify a sent withdrawal.
+        /// Several withdrawals can share a source deposit.
         #[derive(Clone, Debug, Default)]
         pub struct WithdrawalView<'a> {
-            /// Zero-based position in the withdrawals list. Not stable: a withdrawal's
-            /// position can change between reads, so do not use it as an identifier.
-            ///
-            /// Field 1: `index`
-            pub index: u32,
             /// Why this withdrawal pays its recipient.
             ///
             /// Field 2: `role`
             pub role: ::buffa::EnumValue<super::super::WithdrawalRole>,
-            /// Index (Deposit.index) of the deposit whose funds this withdrawal moves.
-            /// When deposits_truncated is true it can be 50 or more, a deposit not
-            /// listed. Not stable across reads, like Deposit.index.
-            ///
-            /// Field 3: `deposit_index`
-            pub deposit_index: u32,
             /// Asset and network paid, as a zipped_asset_id.
             ///
             /// Field 4: `zipped_asset_id`
@@ -62613,7 +62624,7 @@ pub mod __buffa {
             /// corrected for 24 hours after the completion of the QuickSwap was
             /// recorded, never less than 24 hours after terminal_at, and is not updated
             /// after that. The RETURN of a deposit other than the one that
-            /// funded the QuickSwap (deposit_index) can become final after the QuickSwap
+            /// funded the QuickSwap can become final after the QuickSwap
             /// ended: its tx_hash, amount and network_fee are not tied to terminal_at
             /// and can be corrected only until that return is settled, shortly after it
             /// becomes final. For the authoritative, latest state of the transfer, read
@@ -62655,6 +62666,20 @@ pub mod __buffa {
             pub unsent_amount: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
+            /// Source deposit's tx_hash in the source network's native text form.
+            /// Together with deposit_tx_occurrence_index this identifies the deposit
+            /// even when it falls outside the first 50 deposits. A payout names the
+            /// deposit that funded the QuickSwap. A separate return names the deposit
+            /// it returns. Both fields are unset when the withdrawal cannot be
+            /// attributed to a single deposit or its source transaction is unknown.
+            ///
+            /// Field 15: `deposit_tx_hash`
+            pub deposit_tx_hash: &'a str,
+            /// Source deposit's tx_occurrence_index, the output or log index within
+            /// deposit_tx_hash. When the hash is present, an omitted index means zero.
+            ///
+            /// Field 16: `deposit_tx_occurrence_index`
+            pub deposit_tx_occurrence_index: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for WithdrawalView<'a> {
@@ -62688,13 +62713,6 @@ pub mod __buffa {
                 let view = self;
                 let mut cur = cur;
                 match tag.field_number() {
-                    1u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.index = ::buffa::types::decode_uint32(&mut cur)?;
-                    }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -62703,13 +62721,6 @@ pub mod __buffa {
                         view.role = ::buffa::EnumValue::from(
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
-                    }
-                    3u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.deposit_index = ::buffa::types::decode_uint32(&mut cur)?;
                     }
                     4u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -62880,6 +62891,22 @@ pub mod __buffa {
                             }
                         }
                     }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.deposit_tx_hash = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.deposit_tx_occurrence_index = ::buffa::types::decode_uint64(
+                            &mut cur,
+                        )?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -62903,9 +62930,7 @@ pub mod __buffa {
                 use ::buffa::alloc::string::ToString as _;
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::Withdrawal {
-                    index: self.index,
                     role: self.role,
-                    deposit_index: self.deposit_index,
                     zipped_asset_id: self.zipped_asset_id,
                     address: self.address.to_string(),
                     memo: self.memo.to_string(),
@@ -62952,6 +62977,8 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    deposit_tx_hash: self.deposit_tx_hash.to_string(),
+                    deposit_tx_occurrence_index: self.deposit_tx_occurrence_index,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -62966,20 +62993,11 @@ pub mod __buffa {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
-                if self.index != 0u32 {
-                    size += 1u32 + ::buffa::types::uint32_encoded_len(self.index) as u32;
-                }
                 {
                     let val = self.role.to_i32();
                     if val != 0 {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
-                }
-                if self.deposit_index != 0u32 {
-                    size
-                        += 1u32
-                            + ::buffa::types::uint32_encoded_len(self.deposit_index)
-                                as u32;
                 }
                 if self.zipped_asset_id != 0u32 {
                     size
@@ -63051,6 +63069,19 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.deposit_tx_hash.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.deposit_tx_hash)
+                                as u32;
+                }
+                if self.deposit_tx_occurrence_index != 0u64 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint64_encoded_len(
+                                self.deposit_tx_occurrence_index,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -63062,17 +63093,11 @@ pub mod __buffa {
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
-                if self.index != 0u32 {
-                    ::buffa::types::put_uint32_field(1u32, self.index, buf);
-                }
                 {
                     let val = self.role.to_i32();
                     if val != 0 {
                         ::buffa::types::put_int32_field(2u32, val, buf);
                     }
-                }
-                if self.deposit_index != 0u32 {
-                    ::buffa::types::put_uint32_field(3u32, self.deposit_index, buf);
                 }
                 if self.zipped_asset_id != 0u32 {
                     ::buffa::types::put_uint32_field(4u32, self.zipped_asset_id, buf);
@@ -63135,6 +63160,16 @@ pub mod __buffa {
                     );
                     self.unsent_amount.write_to(__cache, buf);
                 }
+                if !self.deposit_tx_hash.is_empty() {
+                    ::buffa::types::put_string_field(15u32, &self.deposit_tx_hash, buf);
+                }
+                if self.deposit_tx_occurrence_index != 0u64 {
+                    ::buffa::types::put_uint64_field(
+                        16u32,
+                        self.deposit_tx_occurrence_index,
+                        buf,
+                    );
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -63156,22 +63191,8 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.index) {
-                    __map
-                        .serialize_entry(
-                            "index",
-                            &::buffa::json_helpers::ProtoJson(&self.index),
-                        )?;
-                }
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.role) {
                     __map.serialize_entry("role", &self.role)?;
-                }
-                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.deposit_index) {
-                    __map
-                        .serialize_entry(
-                            "depositIndex",
-                            &::buffa::json_helpers::ProtoJson(&self.deposit_index),
-                        )?;
                 }
                 if !::buffa::json_helpers::skip_if::is_zero_u32(&self.zipped_asset_id) {
                     __map
@@ -63231,6 +63252,20 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("unsentAmount", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.deposit_tx_hash) {
+                    __map.serialize_entry("depositTxHash", self.deposit_tx_hash)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.deposit_tx_occurrence_index,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "depositTxOccurrenceIndex",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.deposit_tx_occurrence_index,
+                            ),
+                        )?;
                 }
                 __map.end()
             }
@@ -63323,29 +63358,12 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Zero-based position in the withdrawals list. Not stable: a withdrawal's
-            /// position can change between reads, so do not use it as an identifier.
-            ///
-            /// Field 1: `index`
-            #[must_use]
-            pub fn index(&self) -> u32 {
-                self.0.reborrow().index
-            }
             /// Why this withdrawal pays its recipient.
             ///
             /// Field 2: `role`
             #[must_use]
             pub fn role(&self) -> ::buffa::EnumValue<super::super::WithdrawalRole> {
                 self.0.reborrow().role
-            }
-            /// Index (Deposit.index) of the deposit whose funds this withdrawal moves.
-            /// When deposits_truncated is true it can be 50 or more, a deposit not
-            /// listed. Not stable across reads, like Deposit.index.
-            ///
-            /// Field 3: `deposit_index`
-            #[must_use]
-            pub fn deposit_index(&self) -> u32 {
-                self.0.reborrow().deposit_index
             }
             /// Asset and network paid, as a zipped_asset_id.
             ///
@@ -63416,7 +63434,7 @@ pub mod __buffa {
             /// corrected for 24 hours after the completion of the QuickSwap was
             /// recorded, never less than 24 hours after terminal_at, and is not updated
             /// after that. The RETURN of a deposit other than the one that
-            /// funded the QuickSwap (deposit_index) can become final after the QuickSwap
+            /// funded the QuickSwap can become final after the QuickSwap
             /// ended: its tx_hash, amount and network_fee are not tied to terminal_at
             /// and can be corrected only until that return is settled, shortly after it
             /// becomes final. For the authoritative, latest state of the transfer, read
@@ -63478,6 +63496,26 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'_>,
             > {
                 &self.0.reborrow().unsent_amount
+            }
+            /// Source deposit's tx_hash in the source network's native text form.
+            /// Together with deposit_tx_occurrence_index this identifies the deposit
+            /// even when it falls outside the first 50 deposits. A payout names the
+            /// deposit that funded the QuickSwap. A separate return names the deposit
+            /// it returns. Both fields are unset when the withdrawal cannot be
+            /// attributed to a single deposit or its source transaction is unknown.
+            ///
+            /// Field 15: `deposit_tx_hash`
+            #[must_use]
+            pub fn deposit_tx_hash(&self) -> &'_ str {
+                self.0.reborrow().deposit_tx_hash
+            }
+            /// Source deposit's tx_occurrence_index, the output or log index within
+            /// deposit_tx_hash. When the hash is present, an omitted index means zero.
+            ///
+            /// Field 16: `deposit_tx_occurrence_index`
+            #[must_use]
+            pub fn deposit_tx_occurrence_index(&self) -> u64 {
+                self.0.reborrow().deposit_tx_occurrence_index
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<WithdrawalView<'static>>>
@@ -63645,7 +63683,7 @@ pub mod __buffa {
             >,
             /// Withdrawals, at most 50, oldest first by when each was created.
             /// Withdrawals created at the same time are ordered by role (WithdrawalRole
-            /// value), then by deposit_index.
+            /// value), then by the order of their source deposits, oldest first.
             /// Example: Empty when `status` is `AWAITING_DEPOSIT`.
             ///
             /// Field 21: `withdrawals`
@@ -63682,7 +63720,7 @@ pub mod __buffa {
             /// after the others were paid. So a QuickSwap that ends with nothing sent
             /// ends when its execution finished, or at that later decision. The RETURN
             /// of a deposit other than the one that funded the QuickSwap
-            /// (deposit_index) does not end it and can become final after terminal_at.
+            /// does not end it and can become final after terminal_at.
             /// With FUNDING_WINDOW_ENDED it is funding_expires_at (see EXPIRED).
             /// Set only when `is_terminal` is true.
             ///
@@ -65259,7 +65297,7 @@ pub mod __buffa {
             }
             /// Withdrawals, at most 50, oldest first by when each was created.
             /// Withdrawals created at the same time are ordered by role (WithdrawalRole
-            /// value), then by deposit_index.
+            /// value), then by the order of their source deposits, oldest first.
             /// Example: Empty when `status` is `AWAITING_DEPOSIT`.
             ///
             /// Field 21: `withdrawals`
@@ -65314,7 +65352,7 @@ pub mod __buffa {
             /// after the others were paid. So a QuickSwap that ends with nothing sent
             /// ends when its execution finished, or at that later decision. The RETURN
             /// of a deposit other than the one that funded the QuickSwap
-            /// (deposit_index) does not end it and can become final after terminal_at.
+            /// does not end it and can become final after terminal_at.
             /// With FUNDING_WINDOW_ENDED it is funding_expires_at (see EXPIRED).
             /// Set only when `is_terminal` is true.
             ///
@@ -97446,12 +97484,15 @@ pub mod __buffa {
             /// it into the payout asset), below_minimum, above_maximum,
             /// source_below_reserve (nothing above the source reserve), source_cap_zero
             /// (the per-run limit is zero), dust (rounding left nothing to sell),
-            /// conversion_unavailable (the route's depth cannot meet the conversion's
-            /// slippage protection now), price_unavailable (no current price valued
+            /// conversion_unavailable (the conversion could not be quoted or placed
+            /// within its window, for example because the market lacked enough
+            /// depth to meet the slippage protection), price_unavailable (no current price valued
             /// it), conversion_refused, conversion_not_planned, source_cap_exceeded,
             /// reserve_input_mismatch, rule_superseded or policy_denied (the rule's
             /// author may no longer convert or withdraw from the vault). Empty
-            /// otherwise. Its balance stays in the vault.
+            /// otherwise. Its balance stays in the vault. The placement window starts
+            /// when the run sizes the conversion and lasts for the rule's TWAP duration
+            /// (five minutes by default), even for a market conversion.
             /// New values may be added. Treat any unknown value as a generic reason.
             ///
             /// Field 12: `skip_reason`
@@ -98205,12 +98246,15 @@ pub mod __buffa {
             /// it into the payout asset), below_minimum, above_maximum,
             /// source_below_reserve (nothing above the source reserve), source_cap_zero
             /// (the per-run limit is zero), dust (rounding left nothing to sell),
-            /// conversion_unavailable (the route's depth cannot meet the conversion's
-            /// slippage protection now), price_unavailable (no current price valued
+            /// conversion_unavailable (the conversion could not be quoted or placed
+            /// within its window, for example because the market lacked enough
+            /// depth to meet the slippage protection), price_unavailable (no current price valued
             /// it), conversion_refused, conversion_not_planned, source_cap_exceeded,
             /// reserve_input_mismatch, rule_superseded or policy_denied (the rule's
             /// author may no longer convert or withdraw from the vault). Empty
-            /// otherwise. Its balance stays in the vault.
+            /// otherwise. Its balance stays in the vault. The placement window starts
+            /// when the run sizes the conversion and lasts for the rule's TWAP duration
+            /// (five minutes by default), even for a market conversion.
             /// New values may be added. Treat any unknown value as a generic reason.
             ///
             /// Field 12: `skip_reason`
@@ -102280,9 +102324,10 @@ pub mod __buffa {
             >,
             /// Why the asset would not be converted now: route_unsupported (no route
             /// converts it into the payout asset), below_minimum, above_maximum,
-            /// conversion_unavailable (the route's depth cannot meet the conversion's
-            /// slippage protection now), price_unavailable (no current price values
-            /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
+            /// conversion_unavailable (the conversion cannot be quoted now, for example
+            /// because the market lacks enough depth to meet the slippage protection),
+            /// price_unavailable (no current price values it), source_below_reserve,
+            /// source_cap_zero or dust; empty when it would. Its balance stays in the vault.
             /// New values may be added.
             /// Clients must treat any unknown value as a generic reason.
             ///
@@ -102853,9 +102898,10 @@ pub mod __buffa {
             }
             /// Why the asset would not be converted now: route_unsupported (no route
             /// converts it into the payout asset), below_minimum, above_maximum,
-            /// conversion_unavailable (the route's depth cannot meet the conversion's
-            /// slippage protection now), price_unavailable (no current price values
-            /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
+            /// conversion_unavailable (the conversion cannot be quoted now, for example
+            /// because the market lacks enough depth to meet the slippage protection),
+            /// price_unavailable (no current price values it), source_below_reserve,
+            /// source_cap_zero or dust; empty when it would. Its balance stays in the vault.
             /// New values may be added.
             /// Clients must treat any unknown value as a generic reason.
             ///

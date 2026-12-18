@@ -230,6 +230,32 @@ pub type OwnedListBotLogsRequestView = ::buffa::view::OwnedView<
 pub type OwnedListBotLogsResponseView = ::buffa::view::OwnedView<
     crate::proto::strategies::v1::__buffa::view::ListBotLogsResponseView<'static>,
 >;
+///Shorthand for `OwnedView<ListBotDecisionsRequestView<'static>>`.
+pub type OwnedListBotDecisionsRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotDecisionsRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ListBotDecisionsResponseView<'static>>`.
+pub type OwnedListBotDecisionsResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotDecisionsResponseView<'static>,
+>;
+///Shorthand for `OwnedView<GetBotOrderDecisionRequestView<'static>>`.
+pub type OwnedGetBotOrderDecisionRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetBotOrderDecisionRequestView<'static>,
+>;
+///Shorthand for `OwnedView<GetBotOrderDecisionResponseView<'static>>`.
+pub type OwnedGetBotOrderDecisionResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetBotOrderDecisionResponseView<'static>,
+>;
+///Shorthand for `OwnedView<ListBotActivityHoursRequestView<'static>>`.
+pub type OwnedListBotActivityHoursRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotActivityHoursRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ListBotActivityHoursResponseView<'static>>`.
+pub type OwnedListBotActivityHoursResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotActivityHoursResponseView<
+        'static,
+    >,
+>;
 ///Shorthand for `OwnedView<ReturnBotFundsRequestView<'static>>`.
 pub type OwnedReturnBotFundsRequestView = ::buffa::view::OwnedView<
     crate::proto::strategies::v1::__buffa::view::ReturnBotFundsRequestView<'static>,
@@ -938,6 +964,68 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::ListBotDecisionsResponse>
+for crate::proto::strategies::v1::__buffa::view::ListBotDecisionsResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::ListBotDecisionsResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotDecisionsResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::GetBotOrderDecisionResponse>
+for crate::proto::strategies::v1::__buffa::view::GetBotOrderDecisionResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::GetBotOrderDecisionResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetBotOrderDecisionResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::ListBotActivityHoursResponse>
+for crate::proto::strategies::v1::__buffa::view::ListBotActivityHoursResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::ListBotActivityHoursResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotActivityHoursResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 impl ::connectrpc::Encodable<crate::proto::strategies::v1::ReturnBotFundsResponse>
 for crate::proto::strategies::v1::__buffa::view::ReturnBotFundsResponseView<'_> {
     fn encode(
@@ -1542,6 +1630,33 @@ pub const STRATEGIES_SERVICE_GET_STRATEGY_VERSION_SPEC: ::connectrpc::Spec = ::c
 /// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
 pub const STRATEGIES_SERVICE_LIST_BOT_LOGS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/strategies.v1.StrategiesService/ListBotLogs",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListBotDecisions` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_LIST_BOT_DECISIONS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/ListBotDecisions",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetBotOrderDecision` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_GET_BOT_ORDER_DECISION_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/GetBotOrderDecision",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListBotActivityHours` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_LIST_BOT_ACTIVITY_HOURS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/ListBotActivityHours",
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
@@ -2743,6 +2858,122 @@ pub trait StrategiesService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
+    /// ListBotDecisions pages the decisions of one bot of the caller that did
+    /// something, newest first: each call that placed, cancelled or refused
+    /// orders or triggers, paused the bot, or failed. Calls that decided to do
+    /// nothing are not listed: ListBotActivityHours counts them. A decision is
+    /// listed a few seconds after GetBot first shows it; merge the two by
+    /// call_seq. The bot's oldest decisions, past about 32 MiB of them or 365
+    /// days, are archived and no longer listed: archived says from where. Only
+    /// the caller's main account reads its bots.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request or page token, or start_time not
+    /// before end_time.
+    /// - NOT_FOUND: BOT_NOT_FOUND, for another account's bot as for an unknown
+    /// one.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry. Also while the bot's history
+    /// is not served yet.
+    /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
+    /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_bot_decisions<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::ListBotDecisionsRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::ListBotDecisionsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// GetBotOrderDecision finds the decision behind one of a bot's orders, by
+    /// the order's client order ID: the call that placed it and the bot's own
+    /// calls that cancelled it. Read the order itself, its status and fills,
+    /// from the exchange by the same client order ID. Only the caller's main
+    /// account reads its bots.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request, or a client order ID that isn't
+    /// one this bot's code places (field_path client_order_id): another
+    /// bot's, a trigger's child order's, or one placed by hand.
+    /// - NOT_FOUND: BOT_NOT_FOUND, for another account's bot as for an unknown
+    /// one.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry. Also while the bot's history
+    /// is not served yet.
+    /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
+    /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_bot_order_decision<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::GetBotOrderDecisionRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::GetBotOrderDecisionResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// ListBotActivityHours reads what one bot of the caller did in each UTC
+    /// hour that starts in a window of at most 744 whole hours (31 days): its
+    /// decisions, by whether they
+    /// acted, failed or did nothing, its fills, and the events it skipped.
+    /// Hours are kept for 400 days. Counts lag the bot by up to about a
+    /// minute. Only the caller's main account reads its bots.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request, start_time not before end_time,
+    /// or WINDOW_TOO_LONG for a window of more than 744 whole hours.
+    /// - NOT_FOUND: BOT_NOT_FOUND, for another account's bot as for an unknown
+    /// one.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry. Also while the bot's history
+    /// is not served yet.
+    /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
+    /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_bot_activity_hours<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::ListBotActivityHoursRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::ListBotActivityHoursResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
     /// ReturnBotFunds returns every spendable balance of a stopped bot's
     /// subaccount to the caller's main account, its owner's: the only
     /// destination, so it needs no MFA. Only the bot's owner calls it, on its own
@@ -2867,7 +3098,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// AUTH_SESSION_KIND_NOT_ALLOWED for an API key or a session a connected
     /// app holds on the user's behalf.
     /// - NOT_FOUND: BOT_NOT_FOUND when the caller has no such bot.
-    /// - FAILED_PRECONDITION: BOT_NOT_RUNNING when the bot never started, or is
+    /// - FAILED_PRECONDITION: MARKET_NOT_ALLOWED, with markets, when a market
+    /// the bot trades is no longer open to bots, so funds added to it could
+    /// not be returned; BOT_NOT_RUNNING when the bot never started, or is
     /// stopping or stopped; BOT_FUNDING_CLOSED when it can't take added funds;
     /// FUNDING_CHANGE_IN_PROGRESS while another change of the bot is open, or
     /// completed with its delivery pending;
@@ -4226,6 +4459,93 @@ impl<S: StrategiesService> StrategiesServiceExt for S {
                 },
             )
             .with_spec(STRATEGIES_SERVICE_LIST_BOT_LOGS_SPEC)
+            .route_view_idempotent(
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "ListBotDecisions",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::ListBotDecisionsRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::ListBotDecisionsRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_bot_decisions(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::ListBotDecisionsResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_LIST_BOT_DECISIONS_SPEC)
+            .route_view_idempotent(
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetBotOrderDecision",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::GetBotOrderDecisionRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::GetBotOrderDecisionRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_bot_order_decision(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::GetBotOrderDecisionResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_GET_BOT_ORDER_DECISION_SPEC)
+            .route_view_idempotent(
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "ListBotActivityHours",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::ListBotActivityHoursRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::ListBotActivityHoursRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_bot_activity_hours(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::ListBotActivityHoursResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_LIST_BOT_ACTIVITY_HOURS_SPEC)
             .route_view(
                 STRATEGIES_SERVICE_SERVICE_NAME,
                 "ReturnBotFunds",
@@ -4906,6 +5226,24 @@ impl<T: StrategiesService> ::connectrpc::Dispatcher for StrategiesServiceServer<
                         .with_spec(STRATEGIES_SERVICE_LIST_BOT_LOGS_SPEC),
                 )
             }
+            "ListBotDecisions" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STRATEGIES_SERVICE_LIST_BOT_DECISIONS_SPEC),
+                )
+            }
+            "GetBotOrderDecision" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STRATEGIES_SERVICE_GET_BOT_ORDER_DECISION_SPEC),
+                )
+            }
+            "ListBotActivityHours" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STRATEGIES_SERVICE_LIST_BOT_ACTIVITY_HOURS_SPEC),
+                )
+            }
             "ReturnBotFunds" => {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
@@ -5577,6 +5915,69 @@ impl<T: StrategiesService> ::connectrpc::Dispatcher for StrategiesServiceServer<
                         .await?
                         .encode::<
                             crate::proto::strategies::v1::ListBotLogsResponse,
+                        >(format)
+                })
+            }
+            "ListBotDecisions" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::ListBotDecisionsRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::ListBotDecisionsRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::ListBotDecisionsRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_bot_decisions(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::ListBotDecisionsResponse,
+                        >(format)
+                })
+            }
+            "GetBotOrderDecision" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::GetBotOrderDecisionRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::GetBotOrderDecisionRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::GetBotOrderDecisionRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_bot_order_decision(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::GetBotOrderDecisionResponse,
+                        >(format)
+                })
+            }
+            "ListBotActivityHours" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::ListBotActivityHoursRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::ListBotActivityHoursRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::ListBotActivityHoursRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_bot_activity_hours(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::ListBotActivityHoursResponse,
                         >(format)
                 })
             }
@@ -7219,6 +7620,141 @@ where
                 &self.config,
                 STRATEGIES_SERVICE_SERVICE_NAME,
                 "ListBotLogs",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListBotDecisions RPC. Sends a request to /strategies.v1.StrategiesService/ListBotDecisions.
+    pub async fn list_bot_decisions(
+        &self,
+        request: crate::proto::strategies::v1::ListBotDecisionsRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::ListBotDecisionsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_bot_decisions_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListBotDecisions RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_bot_decisions_with_options(
+        &self,
+        request: crate::proto::strategies::v1::ListBotDecisionsRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::ListBotDecisionsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "ListBotDecisions",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetBotOrderDecision RPC. Sends a request to /strategies.v1.StrategiesService/GetBotOrderDecision.
+    pub async fn get_bot_order_decision(
+        &self,
+        request: crate::proto::strategies::v1::GetBotOrderDecisionRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetBotOrderDecisionResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_bot_order_decision_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetBotOrderDecision RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_bot_order_decision_with_options(
+        &self,
+        request: crate::proto::strategies::v1::GetBotOrderDecisionRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetBotOrderDecisionResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetBotOrderDecision",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListBotActivityHours RPC. Sends a request to /strategies.v1.StrategiesService/ListBotActivityHours.
+    pub async fn list_bot_activity_hours(
+        &self,
+        request: crate::proto::strategies::v1::ListBotActivityHoursRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::ListBotActivityHoursResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_bot_activity_hours_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListBotActivityHours RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_bot_activity_hours_with_options(
+        &self,
+        request: crate::proto::strategies::v1::ListBotActivityHoursRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::ListBotActivityHoursResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "ListBotActivityHours",
                 request,
                 options,
             )

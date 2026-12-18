@@ -460,8 +460,8 @@ pub const ORDERS_SERVICE_BATCH_CANCEL_ORDERS_SPEC: ::connectrpc::Spec = ::connec
 /// example` doc.
 #[allow(clippy::type_complexity)]
 pub trait OrdersService: Send + Sync + 'static {
-    /// Place two GTC limits. Full execution and settlement of the working order
-    /// submit the second order, subject to available funds and current trading rules.
+    /// Place a GTC limit, then, once it fully executes and settles, a second GTC
+    /// limit or an OCO, subject to available funds and current trading rules.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

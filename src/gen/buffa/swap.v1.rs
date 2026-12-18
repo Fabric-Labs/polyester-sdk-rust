@@ -397,6 +397,9 @@ pub enum SwapReason {
     /// does not include it. SWAP alone does not allow a Swap's orders: enable
     /// TRADE_SPOT on the sub-account's policy for every market of the route.
     SPOT_TRADING_NOT_PERMITTED = 12i32,
+    /// The market's price band prevented the order from trading. The band
+    /// can change between the quote and order placement.
+    PRICE_BAND_VIOLATION = 13i32,
 }
 impl SwapReason {
     ///Idiomatic alias for [`Self::REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -438,6 +441,9 @@ impl SwapReason {
     ///Idiomatic alias for [`Self::SPOT_TRADING_NOT_PERMITTED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SpotTradingNotPermitted: Self = Self::SPOT_TRADING_NOT_PERMITTED;
+    ///Idiomatic alias for [`Self::PRICE_BAND_VIOLATION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PriceBandViolation: Self = Self::PRICE_BAND_VIOLATION;
 }
 impl ::core::default::Default for SwapReason {
     fn default() -> Self {
@@ -546,6 +552,7 @@ impl ::buffa::Enumeration for SwapReason {
             10i32 => ::core::option::Option::Some(Self::INTERMEDIATE_BELOW_MINIMUM),
             11i32 => ::core::option::Option::Some(Self::USER_CANCELED),
             12i32 => ::core::option::Option::Some(Self::SPOT_TRADING_NOT_PERMITTED),
+            13i32 => ::core::option::Option::Some(Self::PRICE_BAND_VIOLATION),
             _ => ::core::option::Option::None,
         }
     }
@@ -567,6 +574,7 @@ impl ::buffa::Enumeration for SwapReason {
             Self::INTERMEDIATE_BELOW_MINIMUM => "INTERMEDIATE_BELOW_MINIMUM",
             Self::USER_CANCELED => "USER_CANCELED",
             Self::SPOT_TRADING_NOT_PERMITTED => "SPOT_TRADING_NOT_PERMITTED",
+            Self::PRICE_BAND_VIOLATION => "PRICE_BAND_VIOLATION",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -598,6 +606,9 @@ impl ::buffa::Enumeration for SwapReason {
             "SPOT_TRADING_NOT_PERMITTED" => {
                 ::core::option::Option::Some(Self::SPOT_TRADING_NOT_PERMITTED)
             }
+            "PRICE_BAND_VIOLATION" => {
+                ::core::option::Option::Some(Self::PRICE_BAND_VIOLATION)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -616,6 +627,7 @@ impl ::buffa::Enumeration for SwapReason {
             Self::INTERMEDIATE_BELOW_MINIMUM,
             Self::USER_CANCELED,
             Self::SPOT_TRADING_NOT_PERMITTED,
+            Self::PRICE_BAND_VIOLATION,
         ]
     }
 }
@@ -1772,7 +1784,7 @@ pub struct TwapExecution {
     pub duration_ms: u64,
     /// Interval between slices in milliseconds, from 10000 (10 seconds) up to
     /// duration_ms. The slice count is duration_ms / slice_interval_ms, rounded
-    /// up.
+    /// down. The last slice also covers any remaining time.
     ///
     /// Field 2: `slice_interval_ms`
     #[serde(
@@ -2613,7 +2625,7 @@ pub struct SwapQuote {
     )]
     pub price_impact_bps: u32,
     /// Slices the Swap executes in: 1 at market; for a TWAP, duration_ms over
-    /// slice_interval_ms, rounded up. A TWAP is quoted as the whole amount at
+    /// slice_interval_ms, rounded down. A TWAP is quoted as the whole amount at
     /// current depth, an estimate of every slice.
     ///
     /// Field 9: `total_slices`
@@ -2974,8 +2986,9 @@ pub struct SwapOrder {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub status: ::buffa::EnumValue<SwapOrderStatus>,
-    /// Limit price in quote-asset price ticks (1e-9 quote units per base unit):
-    /// the worst price at which the order nets the Swap's minimum rate after fees.
+    /// Limit price in quote-asset price ticks (1e-9 quote units per base unit).
+    /// The limit protects the Swap's minimum rate after fees and may be
+    /// tightened to fit the market's price band when the order is placed.
     ///
     /// Field 6: `limit_price_ticks`
     #[serde(
@@ -4598,7 +4611,7 @@ pub struct SwapProgress {
     )]
     pub completed_slices: u32,
     /// Slices of the schedule: 1 at market, duration_ms over slice_interval_ms
-    /// rounded up for a TWAP; zero until execution is planned.
+    /// rounded down for a TWAP. Zero until execution is planned.
     ///
     /// Field 2: `total_slices`
     #[serde(
@@ -8983,7 +8996,7 @@ pub mod __buffa {
             pub duration_ms: u64,
             /// Interval between slices in milliseconds, from 10000 (10 seconds) up to
             /// duration_ms. The slice count is duration_ms / slice_interval_ms, rounded
-            /// up.
+            /// down. The last slice also covers any remaining time.
             ///
             /// Field 2: `slice_interval_ms`
             pub slice_interval_ms: u64,
@@ -9275,7 +9288,7 @@ pub mod __buffa {
             }
             /// Interval between slices in milliseconds, from 10000 (10 seconds) up to
             /// duration_ms. The slice count is duration_ms / slice_interval_ms, rounded
-            /// up.
+            /// down. The last slice also covers any remaining time.
             ///
             /// Field 2: `slice_interval_ms`
             #[must_use]
@@ -10315,7 +10328,7 @@ pub mod __buffa {
             /// Field 8: `price_impact_bps`
             pub price_impact_bps: u32,
             /// Slices the Swap executes in: 1 at market; for a TWAP, duration_ms over
-            /// slice_interval_ms, rounded up. A TWAP is quoted as the whole amount at
+            /// slice_interval_ms, rounded down. A TWAP is quoted as the whole amount at
             /// current depth, an estimate of every slice.
             ///
             /// Field 9: `total_slices`
@@ -11017,7 +11030,7 @@ pub mod __buffa {
                 self.0.reborrow().price_impact_bps
             }
             /// Slices the Swap executes in: 1 at market; for a TWAP, duration_ms over
-            /// slice_interval_ms, rounded up. A TWAP is quoted as the whole amount at
+            /// slice_interval_ms, rounded down. A TWAP is quoted as the whole amount at
             /// current depth, an estimate of every slice.
             ///
             /// Field 9: `total_slices`
@@ -11081,8 +11094,9 @@ pub mod __buffa {
             ///
             /// Field 5: `status`
             pub status: ::buffa::EnumValue<super::super::SwapOrderStatus>,
-            /// Limit price in quote-asset price ticks (1e-9 quote units per base unit):
-            /// the worst price at which the order nets the Swap's minimum rate after fees.
+            /// Limit price in quote-asset price ticks (1e-9 quote units per base unit).
+            /// The limit protects the Swap's minimum rate after fees and may be
+            /// tightened to fit the market's price band when the order is placed.
             ///
             /// Field 6: `limit_price_ticks`
             pub limit_price_ticks: i64,
@@ -11698,8 +11712,9 @@ pub mod __buffa {
             pub fn status(&self) -> ::buffa::EnumValue<super::super::SwapOrderStatus> {
                 self.0.reborrow().status
             }
-            /// Limit price in quote-asset price ticks (1e-9 quote units per base unit):
-            /// the worst price at which the order nets the Swap's minimum rate after fees.
+            /// Limit price in quote-asset price ticks (1e-9 quote units per base unit).
+            /// The limit protects the Swap's minimum rate after fees and may be
+            /// tightened to fit the market's price band when the order is placed.
             ///
             /// Field 6: `limit_price_ticks`
             #[must_use]
@@ -13360,7 +13375,7 @@ pub mod __buffa {
             /// Field 1: `completed_slices`
             pub completed_slices: u32,
             /// Slices of the schedule: 1 at market, duration_ms over slice_interval_ms
-            /// rounded up for a TWAP; zero until execution is planned.
+            /// rounded down for a TWAP. Zero until execution is planned.
             ///
             /// Field 2: `total_slices`
             pub total_slices: u32,
@@ -13824,7 +13839,7 @@ pub mod __buffa {
                 self.0.reborrow().completed_slices
             }
             /// Slices of the schedule: 1 at market, duration_ms over slice_interval_ms
-            /// rounded up for a TWAP; zero until execution is planned.
+            /// rounded down for a TWAP. Zero until execution is planned.
             ///
             /// Field 2: `total_slices`
             #[must_use]

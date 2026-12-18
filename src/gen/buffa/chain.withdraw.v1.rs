@@ -795,8 +795,10 @@ impl ::buffa::Enumeration for AutoWithdrawStepState {
 pub enum AutoWithdrawConversionWaitReason {
     /// No wait reason is reported.
     WAIT_REASON_UNSPECIFIED = 0i32,
-    /// The funding account has reached its open Swap limit. Conversion retries
-    /// automatically as capacity becomes available.
+    /// The funding account has reached its open Swap limit. The conversion
+    /// retries until a slot opens or its placement window closes. The window
+    /// starts when the run sizes the conversion and lasts for the rule's TWAP
+    /// duration (five minutes by default), even for a market conversion.
     OPEN_SWAP_LIMIT = 1i32,
 }
 impl AutoWithdrawConversionWaitReason {
@@ -6364,6 +6366,7 @@ pub struct AutoWithdrawRun {
     /// (the available balance fell below a payable amount) or
     /// conversion_credit_pending (the balance read had yet to include all credits); for a failed run that paid nothing because a
     /// conversion failed, conversion_failed; empty otherwise.
+    /// Empty when `state` is `RUN_PLANNED`.
     ///
     /// Field 5: `reason`
     #[serde(
@@ -6373,7 +6376,7 @@ pub struct AutoWithdrawRun {
     )]
     pub reason: ::buffa::alloc::string::String,
     /// One step per destination of the rule version, ordered by asset_id.
-    /// Empty while the run is planned.
+    /// Empty when `state` is `RUN_PLANNED`.
     ///
     /// Field 6: `steps`
     #[serde(
@@ -6391,7 +6394,8 @@ pub struct AutoWithdrawRun {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub created_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// When the run ended; unset while it is in progress.
+    /// When the run ended.
+    /// Omitted when `state` is `RUN_PLANNED` or `RUN_CONVERTING` or `RUN_PAYING`.
     ///
     /// Field 8: `finished_at`
     #[serde(
@@ -6401,6 +6405,7 @@ pub struct AutoWithdrawRun {
     )]
     pub finished_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Conversions into the rule's payout asset, ordered by source_asset_id; empty for an in-kind rule.
+    /// Empty when `state` is `RUN_PLANNED`.
     ///
     /// Field 9: `conversions`
     #[serde(
@@ -6894,7 +6899,11 @@ pub struct AutoWithdrawConversion {
     /// above_maximum, source_below_reserve, source_cap_zero, dust, conversion_unavailable,
     /// price_unavailable, conversion_not_planned, source_cap_exceeded, reserve_input_mismatch,
     /// conversion_refused, rule_superseded or policy_denied); empty otherwise.
-    /// Its balance stays on the account.
+    /// conversion_unavailable means the conversion could not be quoted or
+    /// placed within its window, for example because the market lacked enough
+    /// depth to meet the slippage protection. The window starts when the run
+    /// sizes the conversion and lasts for the rule's TWAP duration (five minutes
+    /// by default), even for a market conversion. Its balance stays on the account.
     ///
     /// Field 12: `skip_reason`
     #[serde(
@@ -10562,7 +10571,12 @@ pub struct AutoWithdrawPreviewConversion {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub execution: ::buffa::MessageField<super::super::super::swap::v1::Execution>,
-    /// Why the asset would not be converted now (source_below_reserve, source_cap_zero, dust, route_unsupported, below_minimum, above_maximum, conversion_unavailable, price_unavailable); empty when it would. Its balance stays on the account.
+    /// Why the asset would not be converted now (source_below_reserve,
+    /// source_cap_zero, dust, route_unsupported, below_minimum, above_maximum,
+    /// conversion_unavailable, price_unavailable). Empty when it would.
+    /// conversion_unavailable means the conversion cannot be quoted now, for
+    /// example because the market lacks enough depth to meet the slippage
+    /// protection. Its balance stays on the account.
     ///
     /// Field 6: `skip_reason`
     #[serde(
@@ -26158,11 +26172,12 @@ pub mod __buffa {
             /// (the available balance fell below a payable amount) or
             /// conversion_credit_pending (the balance read had yet to include all credits); for a failed run that paid nothing because a
             /// conversion failed, conversion_failed; empty otherwise.
+            /// Empty when `state` is `RUN_PLANNED`.
             ///
             /// Field 5: `reason`
             pub reason: &'a str,
             /// One step per destination of the rule version, ordered by asset_id.
-            /// Empty while the run is planned.
+            /// Empty when `state` is `RUN_PLANNED`.
             ///
             /// Field 6: `steps`
             pub steps: ::buffa::RepeatedView<
@@ -26175,13 +26190,15 @@ pub mod __buffa {
             pub created_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// When the run ended; unset while it is in progress.
+            /// When the run ended.
+            /// Omitted when `state` is `RUN_PLANNED` or `RUN_CONVERTING` or `RUN_PAYING`.
             ///
             /// Field 8: `finished_at`
             pub finished_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// Conversions into the rule's payout asset, ordered by source_asset_id; empty for an in-kind rule.
+            /// Empty when `state` is `RUN_PLANNED`.
             ///
             /// Field 9: `conversions`
             pub conversions: ::buffa::RepeatedView<
@@ -26848,6 +26865,7 @@ pub mod __buffa {
             /// (the available balance fell below a payable amount) or
             /// conversion_credit_pending (the balance read had yet to include all credits); for a failed run that paid nothing because a
             /// conversion failed, conversion_failed; empty otherwise.
+            /// Empty when `state` is `RUN_PLANNED`.
             ///
             /// Field 5: `reason`
             #[must_use]
@@ -26855,7 +26873,7 @@ pub mod __buffa {
                 self.0.reborrow().reason
             }
             /// One step per destination of the rule version, ordered by asset_id.
-            /// Empty while the run is planned.
+            /// Empty when `state` is `RUN_PLANNED`.
             ///
             /// Field 6: `steps`
             #[must_use]
@@ -26878,7 +26896,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().created_at
             }
-            /// When the run ended; unset while it is in progress.
+            /// When the run ended.
+            /// Omitted when `state` is `RUN_PLANNED` or `RUN_CONVERTING` or `RUN_PAYING`.
             ///
             /// Field 8: `finished_at`
             #[must_use]
@@ -26890,6 +26909,7 @@ pub mod __buffa {
                 &self.0.reborrow().finished_at
             }
             /// Conversions into the rule's payout asset, ordered by source_asset_id; empty for an in-kind rule.
+            /// Empty when `state` is `RUN_PLANNED`.
             ///
             /// Field 9: `conversions`
             #[must_use]
@@ -27038,7 +27058,11 @@ pub mod __buffa {
             /// above_maximum, source_below_reserve, source_cap_zero, dust, conversion_unavailable,
             /// price_unavailable, conversion_not_planned, source_cap_exceeded, reserve_input_mismatch,
             /// conversion_refused, rule_superseded or policy_denied); empty otherwise.
-            /// Its balance stays on the account.
+            /// conversion_unavailable means the conversion could not be quoted or
+            /// placed within its window, for example because the market lacked enough
+            /// depth to meet the slippage protection. The window starts when the run
+            /// sizes the conversion and lasts for the rule's TWAP duration (five minutes
+            /// by default), even for a market conversion. Its balance stays on the account.
             ///
             /// Field 12: `skip_reason`
             pub skip_reason: &'a str,
@@ -27890,7 +27914,11 @@ pub mod __buffa {
             /// above_maximum, source_below_reserve, source_cap_zero, dust, conversion_unavailable,
             /// price_unavailable, conversion_not_planned, source_cap_exceeded, reserve_input_mismatch,
             /// conversion_refused, rule_superseded or policy_denied); empty otherwise.
-            /// Its balance stays on the account.
+            /// conversion_unavailable means the conversion could not be quoted or
+            /// placed within its window, for example because the market lacked enough
+            /// depth to meet the slippage protection. The window starts when the run
+            /// sizes the conversion and lasts for the rule's TWAP duration (five minutes
+            /// by default), even for a market conversion. Its balance stays on the account.
             ///
             /// Field 12: `skip_reason`
             #[must_use]
@@ -34075,7 +34103,12 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// Why the asset would not be converted now (source_below_reserve, source_cap_zero, dust, route_unsupported, below_minimum, above_maximum, conversion_unavailable, price_unavailable); empty when it would. Its balance stays on the account.
+            /// Why the asset would not be converted now (source_below_reserve,
+            /// source_cap_zero, dust, route_unsupported, below_minimum, above_maximum,
+            /// conversion_unavailable, price_unavailable). Empty when it would.
+            /// conversion_unavailable means the conversion cannot be quoted now, for
+            /// example because the market lacks enough depth to meet the slippage
+            /// protection. Its balance stays on the account.
             ///
             /// Field 6: `skip_reason`
             pub skip_reason: &'a str,
@@ -34652,7 +34685,12 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().execution
             }
-            /// Why the asset would not be converted now (source_below_reserve, source_cap_zero, dust, route_unsupported, below_minimum, above_maximum, conversion_unavailable, price_unavailable); empty when it would. Its balance stays on the account.
+            /// Why the asset would not be converted now (source_below_reserve,
+            /// source_cap_zero, dust, route_unsupported, below_minimum, above_maximum,
+            /// conversion_unavailable, price_unavailable). Empty when it would.
+            /// conversion_unavailable means the conversion cannot be quoted now, for
+            /// example because the market lacks enough depth to meet the slippage
+            /// protection. Its balance stays on the account.
             ///
             /// Field 6: `skip_reason`
             #[must_use]
