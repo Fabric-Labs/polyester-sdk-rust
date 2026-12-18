@@ -860,7 +860,8 @@ impl Client {
     /// Needs no API key and is never signed; answers can be up to 10 seconds
     /// old. With no `states` the server returns current and upcoming events.
     /// To keep a banner current, poll at most every 10 seconds and compare
-    /// `updated_at` per `id`.
+    /// both `updated_at` and `state` per `id`: `state` moving only with the
+    /// clock, at `start_time` or `end_time`, does not move `updated_at`.
     pub async fn list_status_events(
         &self,
         opts: crate::services::ListStatusEventsOptions,
