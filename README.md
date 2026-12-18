@@ -103,9 +103,11 @@ scoped to a sub-account reads only that sub-account's), `READ_SUBACCOUNT_MEMBERS
 `sub_accounts.get`, which leaves out an expansion the key may not read rather
 than failing), `READ_GUARD_SIGNER_STATUS` for `guard_signer.get_status`, and
 `READ_BALANCES` for `withdraw.get_wallet_balances` and `dust.list_balances`,
-`READ_STATEMENTS` for the statement exports (`statements.create_export`,
-`get_export`, `list_exports`, `cancel_export` and `get_export_download_url`;
-`READ_BALANCES` does not grant it), `CONVERT_DUST` for
+`READ_STATEMENTS` for the account statement, ledger and balances exports
+(`statements.create_export`, `get_export`, `list_exports`, `cancel_export`
+and `get_export_download_url`; `READ_BALANCES` does not grant it), `READ_SPOT`
+with `EXPORT_ORDER_HISTORY` or `EXPORT_TRADE_HISTORY` for the order and trade
+history exports (to create, read, download or cancel each), `CONVERT_DUST` for
 `dust.quote`, `dust.quote_selected`, `dust.convert`, `dust.get_conversion` and
 `dust.list_conversions`,
 and `READ_FUNDING_FLOWS` for `lifecycle.list_account_flows` and
