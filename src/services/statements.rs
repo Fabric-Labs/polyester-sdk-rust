@@ -135,8 +135,12 @@ impl StatementsService {
     /// `ready`, or ends `failed`, `expired` or `canceled`; then download the
     /// file (see [`StatementExport`] and [`Self::get_export_download_url`]).
     ///
-    /// Signed: an API key needs `READ_STATEMENTS` on its policy
-    /// (`READ_BALANCES` does not grant it).
+    /// Signed: an API key's policy needs `READ_STATEMENTS` for
+    /// [`StatementExportType::AccountStatement`],
+    /// [`StatementExportType::Ledger`] and [`StatementExportType::Balances`]
+    /// (`READ_BALANCES` does not grant it), and `READ_SPOT` with
+    /// `EXPORT_ORDER_HISTORY` for [`StatementExportType::OrderHistory`] or with
+    /// `EXPORT_TRADE_HISTORY` for [`StatementExportType::TradeHistory`].
     /// A main account has at most 5 exports `queued` or `processing`;
     /// another create is refused with `ERROR_CODE_STATEMENT_EXPORT_LIMIT_REACHED`
     /// (not retryable: wait for one to finish). Refused before sending: a
@@ -293,7 +297,8 @@ impl StatementsService {
     }
 
     /// One statement export by its public ID: its status, progress and
-    /// expiry.
+    /// expiry. An API key needs the permissions of the export's type, as
+    /// for [`Self::create_export`].
     pub async fn get_export(&self, export_id: &str) -> Result<StatementExport> {
         let req = GetStatementExportRequest {
             export_id: pid::parse_input(
@@ -335,7 +340,8 @@ impl StatementsService {
     /// `STATEMENT_EXPORT_CANCELED` for an export without a file, and
     /// `STATEMENT_EXPORT_EXPIRED` once the file expired or has less than 5
     /// seconds left. A reply without a URL is an
-    /// [`Error::ResponseContract`].
+    /// [`Error::ResponseContract`]. An API key needs the permissions of the
+    /// export's type, as for [`Self::create_export`].
     pub async fn get_export_download_url(
         &self,
         export_id: &str,
@@ -366,7 +372,9 @@ impl StatementsService {
     /// partial file is deleted. Canceling a `canceled` export returns it as
     /// it is; a finished one (`ready`, `failed` or `expired`) is refused with
     /// `failed_precondition` and
-    /// [`crate::errors::ledger_codes::STATEMENT_EXPORT_NOT_CANCELABLE`].
+    /// [`crate::errors::ledger_codes::STATEMENT_EXPORT_NOT_CANCELABLE`]. An API
+    /// key needs the permissions of the export's type, as for
+    /// [`Self::create_export`].
     pub async fn cancel_export(&self, export_id: &str) -> Result<StatementExport> {
         let req = CancelStatementExportRequest {
             export_id: pid::parse_input(
