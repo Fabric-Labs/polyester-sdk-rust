@@ -3964,6 +3964,22 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             answer: None,
         };
     }
+    // Any other request error code this SDK names, such as
+    // SDK_VERSION_UNSUPPORTED, is the refusal's code, as REST's problem code
+    // is. A code it does not name reads as the plain refusal.
+    if let Some(code) = err.details.iter().find_map(|detail| {
+        decode_request_error_detail(detail)
+            .and_then(|d| d.code.as_known())
+            .filter(|code| *code != RequestErrorCode::CODE_UNSPECIFIED)
+    }) {
+        return Error::Api {
+            message: fallback_message,
+            code: code.proto_name().to_owned(),
+            metadata: Vec::new(),
+            violations: Vec::new(),
+            answer: None,
+        };
+    }
     // 5. The details, in the order sent.
     let details: Vec<_> = err.details.iter().collect();
     // A detail with no code says nothing about the outcome, but its field
