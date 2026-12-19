@@ -133,17 +133,11 @@ impl std::fmt::Debug for Config {
             )
             .field(
                 "api_url",
-                &self
-                    .api_url
-                    .as_deref()
-                    .map(crate::transport::url_without_userinfo),
+                &self.api_url.as_deref().map(crate::transport::url_for_error),
             )
             .field(
                 "ws_url",
-                &self
-                    .ws_url
-                    .as_deref()
-                    .map(crate::transport::url_without_userinfo),
+                &self.ws_url.as_deref().map(crate::transport::url_for_error),
             )
             .field("default_sub_account_id", &self.default_sub_account_id)
             .field("default_account_id", &self.default_account_id)

@@ -472,7 +472,7 @@ mod userinfo_tests {
 
     /// Both token paths refuse with 401 and 403. Neither the error text nor a
     /// structured endpoint may carry the password from the API URL's userinfo,
-    /// and the endpoint keeps the URL without it, its query or its fragment.
+    /// and the endpoint keeps only the URL's scheme, host and port.
     #[tokio::test]
     async fn token_errors_redact_url_userinfo() {
         for status in [401u16, 403] {
@@ -484,10 +484,12 @@ mod userinfo_tests {
                     format!("http://{host}")
                 };
                 let creds = credentials();
+                // The endpoint keeps only the API's scheme, host and port: an
+                // endpoint URL's path can carry a key. The context names the
+                // channel.
                 for (path, endpoint) in [
-                    ("connection", format!("http://{host}/v1/rt/token")),
-                    // The endpoint keeps no query: the context names the channel.
-                    ("subscription", format!("http://{host}/v1/rt/subscribe")),
+                    ("connection", format!("http://{host}")),
+                    ("subscription", format!("http://{host}")),
                 ] {
                     let timeout = Duration::from_secs(5);
                     let err = if path == "connection" {

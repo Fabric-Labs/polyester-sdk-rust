@@ -637,7 +637,12 @@ error mapped from a Connect call is redacted where it is mapped, so each URL an
 answer or a transport quotes loses its userinfo, query and fragment, and a
 proxy URL from the environment reads `[proxy]`, in `Display`, `Debug` and every
 `source()`, problem details and a rate limit's `detail` included. A URL that
-does not parse is dropped whole. The client's own secrets read `[REDACTED]`
+does not parse is dropped whole. Every endpoint URL the SDK prints itself (the
+API, WebSocket, chain RPC, bundler and paymaster URLs), in an error, a `Debug`
+rendering or a log line, keeps only its scheme, host and port: its userinfo,
+path, query and fragment are dropped, since a hosted RPC provider's key is
+often in the path. A printed `PolyesterEnvironment`, `JsonRpcClient` or
+`Config` shows its URLs that way too. The client's own secrets read `[REDACTED]`
 however an answer quotes them: the userinfo and password of its `api_url` and
 `ws_url` and of a proxy the environment sets (raw and percent-decoded), and
 its API private key. Limitations: a password shorter than 4 characters is not

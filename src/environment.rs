@@ -32,7 +32,7 @@ pub struct SafeDeploymentConfig {
 }
 
 /// Bundler / paymaster / EntryPoint / Safe deployment settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AccountAbstractionEnvironment {
     pub bundler_url: String,
     pub paymaster_url: String,
@@ -50,7 +50,7 @@ pub struct ContractsEnvironment {
 }
 
 /// Complete SDK environment: API, realtime, RPC, AA, and contract pins.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PolyesterEnvironment {
     pub name: String,
     pub api_url: String,
@@ -72,7 +72,7 @@ pub struct PolyesterEnvironment {
 pub type PolyesterChainEnvironment = PolyesterEnvironment;
 
 /// Input to [`create_polyester_environment`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CreatePolyesterEnvironmentParams {
     pub name: String,
     pub api_url: String,
@@ -87,6 +87,56 @@ pub struct CreatePolyesterEnvironmentParams {
     /// private endpoint whose TLS terminates elsewhere. The environment keeps
     /// the opt-in.
     pub allow_insecure: bool,
+}
+
+// An endpoint URL can carry a credential: a hosted RPC provider's key in its
+// path, a query key, userinfo. `Debug` shows each endpoint URL with its
+// scheme, host and port only. The values themselves are kept as given.
+use crate::transport::url_for_error;
+
+impl std::fmt::Debug for AccountAbstractionEnvironment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountAbstractionEnvironment")
+            .field("bundler_url", &url_for_error(&self.bundler_url))
+            .field("paymaster_url", &url_for_error(&self.paymaster_url))
+            .field("entry_point", &self.entry_point)
+            .field("safe", &self.safe)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for PolyesterEnvironment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PolyesterEnvironment")
+            .field("name", &self.name)
+            .field("api_url", &url_for_error(&self.api_url))
+            .field("websocket_url", &url_for_error(&self.websocket_url))
+            .field("rpc_url", &url_for_error(&self.rpc_url))
+            .field("chain_id", &self.chain_id)
+            .field("chain_name", &self.chain_name)
+            .field("explorer_url", &self.explorer_url)
+            .field("account_abstraction", &self.account_abstraction)
+            .field("contracts", &self.contracts)
+            .field("allow_insecure", &self.allow_insecure)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for CreatePolyesterEnvironmentParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatePolyesterEnvironmentParams")
+            .field("name", &self.name)
+            .field("api_url", &url_for_error(&self.api_url))
+            .field("websocket_url", &url_for_error(&self.websocket_url))
+            .field("rpc_url", &url_for_error(&self.rpc_url))
+            .field("chain_id", &self.chain_id)
+            .field("chain_name", &self.chain_name)
+            .field("explorer_url", &self.explorer_url)
+            .field("account_abstraction", &self.account_abstraction)
+            .field("contracts", &self.contracts)
+            .field("allow_insecure", &self.allow_insecure)
+            .finish()
+    }
 }
 
 fn strip_trailing_slashes(value: &str) -> String {

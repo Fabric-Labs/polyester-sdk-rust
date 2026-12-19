@@ -52,6 +52,8 @@ mod contract_page_limits;
 mod contract_request_ranges;
 #[path = "daily_claims/mod.rs"]
 mod daily_claims;
+#[path = "endpoint_url_redaction/mod.rs"]
+mod endpoint_url_redaction;
 #[path = "enum_input_validation/mod.rs"]
 mod enum_input_validation;
 #[path = "error_chain_redaction/mod.rs"]
@@ -1586,8 +1588,10 @@ async fn l2_token_http_403_maps_to_structured_permission_denied() {
             assert_eq!(status, 403);
             assert_eq!(code, "permission_denied");
             assert!(context.contains("private:auth:transfers:acct:proto"));
-            // The endpoint keeps no query; the context names the channel.
-            assert!(endpoint.ends_with("/v1/rt/subscribe"), "{endpoint}");
+            // Only the API's scheme, host and port: an endpoint URL's path can
+            // carry a key. The context names the channel.
+            assert!(endpoint.starts_with("http://127.0.0.1:"), "{endpoint}");
+            assert!(!endpoint.contains("/v1/rt/subscribe"), "{endpoint}");
         }
         other => panic!("expected structured permission error, got {other:?}"),
     }
