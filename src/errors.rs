@@ -621,6 +621,14 @@ pub mod auth_codes {
     /// sub-account the answer is [`STRATEGY_BOT_MANAGED`].
     pub const STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED: &str =
         "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED";
+    /// A policy or key change only the main account's owner may make
+    /// (permission denied, HTTP 403): a grant of `TRADE_MARGIN`, which only
+    /// the owner gives and only to a standard API key, never an assistant
+    /// or admin key, or a copy of a policy's actions to another policy or
+    /// key by a caller that is not the owner or to a key that is not a
+    /// standard key. Nothing changed. Final for the request: the same caller
+    /// is refused the same way, so have the owner make the change.
+    pub const OWNER_GRANT_REQUIRED: &str = "AUTH_OWNER_GRANT_REQUIRED";
     /// The sub-account cannot hold a strategy bot (HTTP 412); only the
     /// deploy flow meets it.
     pub const STRATEGY_BOT_SUBACCOUNT_INELIGIBLE: &str = "AUTH_STRATEGY_BOT_SUBACCOUNT_INELIGIBLE";
@@ -4687,6 +4695,39 @@ mod tests {
         // is refused the same way.
         assert!(!err.is_retryable());
         assert!(!err.mutation_outcome_unknown());
+    }
+
+    /// `AUTH_OWNER_GRANT_REQUIRED` is final for the request over ConnectRPC,
+    /// whatever code carries its detail: never retryable and never an
+    /// unknown outcome. `tests/readable_error_bodies` covers REST.
+    #[test]
+    fn owner_grant_required_is_a_final_refusal() {
+        assert_eq!(
+            auth_codes::OWNER_GRANT_REQUIRED,
+            AuthErrorCode::AUTH_OWNER_GRANT_REQUIRED.proto_name()
+        );
+        let detail = AuthErrorDetail {
+            code: EnumValue::Known(AuthErrorCode::AUTH_OWNER_GRANT_REQUIRED),
+            message: "only the owner may grant it".into(),
+            ..Default::default()
+        };
+        for code in [
+            ErrorCode::PermissionDenied,
+            ErrorCode::FailedPrecondition,
+            ErrorCode::Unavailable,
+        ] {
+            let err =
+                map_connect_error(ConnectError::new(code, "owner grant required").with_detail(
+                    ErrorDetail::from_message("auth.v1.AuthErrorDetail", &detail),
+                ));
+            assert_eq!(
+                err.auth_error_code(),
+                Some(auth_codes::OWNER_GRANT_REQUIRED),
+                "{code:?}: {err:?}"
+            );
+            assert!(!err.is_retryable(), "{code:?}: {err:?}");
+            assert!(!err.mutation_outcome_unknown(), "{code:?}: {err:?}");
+        }
     }
 
     #[test]

@@ -95,6 +95,11 @@ pub struct ApiPolicy {
     /// account's own lifecycle flows) are product actions, valid on both
     /// policy kinds. Tell them apart by name, not by number:
     /// `CREATE_DEPOSIT_ADDRESS` is 10, among the product actions.
+    /// `TRADE_MARGIN` is for a standard API key only: the API refuses it for
+    /// an assistant or admin key, and copying these actions to another
+    /// policy or key answers
+    /// [`crate::errors::auth_codes::OWNER_GRANT_REQUIRED`] unless the caller
+    /// is the main account's owner and the target is a standard key.
     pub actions: Vec<String>,
     /// True for a template: a reusable policy of the main account that is
     /// never attached itself. Applying it attaches a new copy, so editing it
