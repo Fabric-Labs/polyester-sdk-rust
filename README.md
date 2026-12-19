@@ -1404,6 +1404,120 @@ instrument/domain matches. Transfers and trading withdraws use `AssetAmount`
 Your API key needs a policy that allows trading. Spot orders spend **trading**
 balance (see below).
 
+### Order lists (OTO and OTOCO)
+
+An order list pairs a working GTC limit order with a pending member on the
+same pair: a second GTC limit order (OTO) or a take-profit and stop-loss OCO
+(OTOCO). `orders.create_order_list` places and funds the working order now.
+The pending member is submitted and funded only after the working order fully
+executes and settles, and a partial fill alone never submits it. Members
+cannot be modified: cancel the list and create it again. `client_list_id` is
+the idempotency key, 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/` or `-`,
+sent as given and never generated. A create with identical terms under the
+same key recovers the original receipt until 90 seconds after the list's
+obligations close. The OCO's legs are `RiskLeg`s, as an order's attached
+take-profit and stop-loss. Neither or both pending members, `Decrement`
+self-trade prevention and a `client_list_id` that breaks its rule are refused
+before sending. Until the feature opens, the API answers `create_order_list`
+and `cancel_order_list` with `ERROR_CODE_ORDER_LIST_NOT_SUPPORTED`
+(`Error::Api`).
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use polyester::models::{
+    CreateOrderListParams, CreateSide, OrderListLimitParams, OrderListOcoParams, RiskLeg,
+    TriggerPriceSourceKind,
+};
+use polyester::types::{Price, Quantity};
+
+client.wait_for_catalogs().await?;
+let qty = Quantity::from_decimal_str("0.002", 8, None, None)?;
+let buy = OrderListLimitParams::new(
+    CreateSide::Buy,
+    qty.clone(),
+    Price::from_decimal_str("60000", None)?,
+);
+
+// OTO: once the buy has filled and settled, sell it at 61000.
+let sell = OrderListLimitParams::new(
+    CreateSide::Sell,
+    qty.clone(),
+    Price::from_decimal_str("61000", None)?,
+);
+let oto = client
+    .orders
+    .create_order_list(CreateOrderListParams::oto("BTC-USDT", "oto-001", buy.clone(), sell))
+    .await?;
+println!("{} working order {}", oto.order_list_id, oto.working_order_id);
+
+// OTOCO: once the buy has filled and settled, protect it with a limit
+// take-profit at 65000 and a market stop-loss at 58000 on the index price.
+let exits = OrderListOcoParams::new(
+    CreateSide::Sell,
+    qty,
+    RiskLeg::limit(
+        Price::from_decimal_str("65000", None)?,
+        Price::from_decimal_str("64990", None)?,
+    ),
+    RiskLeg::market(Price::from_decimal_str("58000", None)?)
+        .with_trigger_price_source(TriggerPriceSourceKind::IndexPrice),
+);
+let otoco = client
+    .orders
+    .create_order_list(CreateOrderListParams::otoco("BTC-USDT", "otoco-001", buy, exits))
+    .await?;
+println!("{}", otoco.order_list_id);
+# Ok(())
+# }
+```
+
+`orders.get_order_list` reads one list by its ID (`ol_`), readable after it
+ends, or the latest list under a `client_list_id`, and retries `unavailable`
+while the list's history catches up. A list that does not exist is refused by
+the API (`Error::Api`). `OrderList.phase` is `waiting_working`,
+`waiting_settlement`, `pending_submitted`, `failed`, `canceled` or `ended`.
+Read the members' fills with `orders.get` by `working_order_id` and
+`pending_order_id`, and an OTOCO's legs with the trigger read by
+`take_profit_trigger_id` and `stop_loss_trigger_id` (`trg_`).
+`orders.list_order_lists` reads one page, newest first, at most 500 lists,
+and `orders.order_lists` streams every page with the same filters.
+`orders.cancel_order_list` stops a pending activation and cancels the live
+member, and a repeat returns the list's current state.
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use futures_util::TryStreamExt;
+use polyester::models::{ListOrderListsOpts, OrderListKey, SubAccountScope};
+
+let list = client
+    .orders
+    .get_order_list(
+        OrderListKey::ClientListId("otoco-001".into()),
+        SubAccountScope::Default,
+    )
+    .await?;
+println!("{} {} {:?}", list.order_list_id, list.phase, list.take_profit_trigger_id);
+
+let open: Vec<_> = client
+    .orders
+    .order_lists(ListOrderListsOpts {
+        symbol: Some("BTC-USDT".into()),
+        open_only: true,
+        ..Default::default()
+    })
+    .try_collect()
+    .await?;
+for list in open {
+    let canceled = client
+        .orders
+        .cancel_order_list(&list.order_list_id, SubAccountScope::Default)
+        .await?;
+    println!("{} {}", canceled.order_list_id, canceled.phase);
+}
+# Ok(())
+# }
+```
+
 ## User trade fees
 
 `trades.list(scope, limit)` (a `SubAccountScope`) remains. Use

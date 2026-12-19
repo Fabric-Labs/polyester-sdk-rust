@@ -265,7 +265,7 @@ fn risk_trigger_price_source(
 
 /// Project an attached take-profit/stop-loss policy onto the flat public
 /// [`RiskLeg`]. The child execution determines `order_type`/`limit_price`.
-fn decode_risk_leg(
+pub(super) fn decode_risk_leg(
     policy: Option<(
         i64,
         Option<&RiskExecution>,

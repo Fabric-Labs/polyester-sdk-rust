@@ -117,6 +117,9 @@ pub(crate) const ACCOUNT_ACTIVITY_LIMIT_MAX: u32 = 200;
 /// Largest `ListTriggers` and `ListTriggerEvents` page: the `uint32.lte` rule
 /// on their `limit`, 1 to 1000 with 0 for the default of 100.
 pub(crate) const TRIGGER_LIST_LIMIT_MAX: u32 = 1_000;
+/// Largest `ListOrderLists` page: the `uint32.lte` rule on
+/// `ListOrderListsRequest.limit`, 0 to 500 with 0 for the default of 100.
+pub(crate) const LIST_ORDER_LISTS_LIMIT_MAX: u32 = 500;
 /// Largest address-book entries, transfer destinations and internal-transfer
 /// whitelist page: the `uint32.lte` rule on the `limit` of
 /// `ListAddressBookEntriesRequest`, `ListTransferDestinationsRequest` and
@@ -470,6 +473,11 @@ mod tests {
             (orders, "GetOrderHistoryRequest", order_read.clone()),
             (orders, "GetUserTradesRequest", order_read.clone()),
             (orders, "GetOrderRequest", order_read),
+            (
+                orders,
+                "ListOrderListsRequest",
+                format!("from 0 to {LIST_ORDER_LISTS_LIMIT_MAX} inclusive"),
+            ),
             (
                 marketdata,
                 "GetTradesRequest",
