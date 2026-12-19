@@ -624,7 +624,7 @@ async fn local_refusals_send_nothing() {
     decrement.self_trade_prevention = Some(OrderSelfTradePrevention::Decrement);
     assert_eq!(
         coded(orders.create_order_list(decrement).await.unwrap_err()),
-        "ERROR_CODE_VALIDATION_ERROR"
+        "ERROR_CODE_STP_MODE_NOT_ALLOWED"
     );
 
     assert_eq!(

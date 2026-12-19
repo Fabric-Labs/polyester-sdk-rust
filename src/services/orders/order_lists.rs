@@ -16,13 +16,16 @@ use crate::models::{
 };
 use crate::proto::orders::v1::{
     CancelOrderListRequest, CreateOrderListRequest, FeeAsset as ProtoFeeAsset, GetOrderListRequest,
-    ListOrderListsRequest, OrderListLimit, OrderListOco, OrderListPhase, RiskExecution,
-    SelfTradePreventionMode, Side, StopLossPolicy, TriggerPriceSource, create_order_list_request,
-    get_order_list_request,
+    ListOrderListsRequest, OrderListLimit, OrderListOco, OrderListPhase, RiskExecution, Side,
+    StopLossPolicy, TriggerPriceSource, create_order_list_request, get_order_list_request,
 };
 use crate::public_id::{self as pid, IdKind, fields::orders_v1 as f};
 use crate::services::batch_item::stp_mode;
 use crate::services::changelog::{paginate, timestamp_field};
+
+/// The code the API answers a self-trade prevention mode an order list does
+/// not allow with.
+const STP_MODE_NOT_ALLOWED: &str = "ERROR_CODE_STP_MODE_NOT_ALLOWED";
 use crate::services::correlation_id::require_client_list_id;
 use crate::services::held_rule::{HeldRule, Place, Rank, Stage};
 use crate::services::limits::{LIST_ORDER_LISTS_LIMIT_MAX, check_limit};
@@ -159,8 +162,7 @@ impl OrdersService {
     /// a `client_list_id` that breaks its rule (`ERROR_CODE_CLIENT_LIST_ID_INVALID`),
     /// a quantity or price that is not positive (`ERROR_CODE_VALIDATION_ERROR`,
     /// rule `int64.gt`), `Decrement` self-trade prevention
-    /// (`ERROR_CODE_VALIDATION_ERROR`, violation `stp_mode`, rule
-    /// `enum.not_in`), and an OCO leg refused as an order's attached
+    /// (`ERROR_CODE_STP_MODE_NOT_ALLOWED`, as the API answers it), and an OCO leg refused as an order's attached
     /// take-profit or stop-loss leg is (a missing or non-positive trigger
     /// price `ERROR_CODE_TRIGGER_PRICE_INVALID`, a limit leg without a price
     /// `ERROR_CODE_BAD_PRICE`, the mark price
@@ -218,14 +220,13 @@ impl OrdersService {
             _ => {}
         }
         if params.self_trade_prevention == Some(OrderSelfTradePrevention::Decrement) {
+            // A mode the contract names but an order list does not allow, as
+            // the API answers it.
             held.hold(
                 STP_RANK,
-                violation_text::rule_refusal(
-                    "stp_mode",
-                    "enum.not_in",
+                Error::code_refusal(
+                    STP_MODE_NOT_ALLOWED,
                     "self_trade_prevention of an order list must be expire_taker, expire_maker or expire_both, not decrement",
-                    // The contract's `not_in: [4]`.
-                    violation_text::not_in(&[SelfTradePreventionMode::Decrement as i32]),
                 ),
             );
         }
@@ -550,6 +551,7 @@ impl OrdersService {
 mod tests {
     use super::*;
     use crate::models::{AttachedRisk, CreateOrderType, TriggerPriceSourceKind};
+    use crate::proto::orders::v1::SelfTradePreventionMode;
     use crate::proto::orders::v1::{risk_execution, risk_policy};
     use serde_json::json;
     use std::time::{Duration, UNIX_EPOCH};
@@ -763,7 +765,10 @@ mod tests {
         }
     }
 
-    /// DECREMENT breaks the contract's `not_in: [4]` on `stp_mode`.
+    /// DECREMENT, a mode the contract names but an order list does not
+    /// allow, is refused as the API answers it: `STP_MODE_NOT_ALLOWED`,
+    /// naming no field. An unknown mode cannot be expressed: the mode is a
+    /// typed enum.
     #[test]
     fn a_create_refuses_decrement() {
         let client = client();
@@ -771,11 +776,8 @@ mod tests {
             params.self_trade_prevention = Some(OrderSelfTradePrevention::Decrement);
             let (code, violations) =
                 refusal(client.orders.encode_create_order_list(&params).unwrap_err());
-            assert_eq!(code, "ERROR_CODE_VALIDATION_ERROR");
-            assert_eq!(
-                violations,
-                violation("stp_mode", "enum.not_in", "must not be in list [4]")
-            );
+            assert_eq!(code, "ERROR_CODE_STP_MODE_NOT_ALLOWED");
+            assert!(violations.is_empty(), "{violations:?}");
         }
     }
 
@@ -902,8 +904,11 @@ mod tests {
         assert_eq!(code, "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED");
         let mut params = with_leg(mark);
         params.self_trade_prevention = Some(OrderSelfTradePrevention::Decrement);
-        let (_, violations) = refusal(client.orders.encode_create_order_list(&params).unwrap_err());
-        assert_eq!(violations[0].0, "stp_mode", "validation before the handler");
+        let (code, _) = refusal(client.orders.encode_create_order_list(&params).unwrap_err());
+        assert_eq!(
+            code, "ERROR_CODE_STP_MODE_NOT_ALLOWED",
+            "the STP mode before the handler"
+        );
     }
 
     /// A list read's filters: the market by name, a phase label in any

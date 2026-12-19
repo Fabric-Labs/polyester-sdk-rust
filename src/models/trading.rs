@@ -480,6 +480,42 @@ pub struct UserTrade {
     pub integrator_fee_amount_e18: String,
 }
 
+impl UserTrade {
+    /// The fill's trading fee in units of `fee_asset`, as an exact decimal
+    /// string: every bit and all 18 decimals of `fee_amount_e18`, positive
+    /// for a charge and negative for a rebate (`fee_is_rebate`), `"0"` when
+    /// the fill paid no fee and earned no rebate. The integrator fee is never
+    /// part of it: see [`UserTrade::integrator_fee`]. `None` when
+    /// `fee_amount_e18` is not an unsigned decimal integer, as on a
+    /// `UserTrade` not read from the API. A read fill is a recorded fill, so
+    /// its fee is a value, zero included.
+    pub fn signed_fee(&self) -> Option<String> {
+        let magnitude = crate::codecs::scalars::format_ledger_u128(
+            &self.fee_amount_e18,
+            crate::codecs::scalars::LEDGER_SCALE,
+        )
+        .ok()?;
+        Some(if self.fee_is_rebate && magnitude != "0" {
+            format!("-{magnitude}")
+        } else {
+            magnitude
+        })
+    }
+
+    /// The fill's integrator fee in units of `fee_asset`, as an exact decimal
+    /// string, never negative: `integrator_fee_amount_e18`, charged on top of
+    /// [`UserTrade::signed_fee`], `"0"` when the order names no integrator.
+    /// `None` when `integrator_fee_amount_e18` is not an unsigned decimal
+    /// integer.
+    pub fn integrator_fee(&self) -> Option<String> {
+        crate::codecs::scalars::format_ledger_u128(
+            &self.integrator_fee_amount_e18,
+            crate::codecs::scalars::LEDGER_SCALE,
+        )
+        .ok()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserTradesList {
     pub trades: Vec<UserTrade>,
@@ -2038,6 +2074,54 @@ pub struct ResolvedAccountsList {
 
 #[cfg(test)]
 mod tests {
+
+    /// A fill's fees as exact decimals in `fee_asset`: the trading fee
+    /// signed, positive for a charge and negative for a rebate, and the
+    /// integrator fee apart, never negative. Every one of the 128 magnitude
+    /// bits is kept, so no read fill is refused for its fee.
+    #[test]
+    fn user_trade_fees_are_signed_exact_and_never_fail_a_read() {
+        let max = u128::MAX.to_string();
+        let trade = |fee: &str, rebate: bool, integrator: &str| super::UserTrade {
+            symbol_id: 1,
+            match_id: "1".into(),
+            order_id: "ord_1".into(),
+            side: "buy".into(),
+            is_maker: false,
+            price: None,
+            qty: None,
+            fee_amount_e18: fee.into(),
+            fee_asset: "quote".into(),
+            referral_share_amount_e18: "0".into(),
+            ts_ns: String::new(),
+            fee_is_rebate: rebate,
+            lineage: None,
+            integrator_id: None,
+            integrator_fee_amount_e18: integrator.into(),
+        };
+        let fees = |t: super::UserTrade| (t.signed_fee(), t.integrator_fee());
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(
+            fees(trade("95123450000000000", false, "1000000000000000")),
+            (some("0.09512345"), some("0.001"))
+        );
+        assert_eq!(
+            fees(trade("95123450000000000", true, "0")),
+            (some("-0.09512345"), some("0"))
+        );
+        // A zero rebate is a plain zero.
+        assert_eq!(fees(trade("0", true, "0")), (some("0"), some("0")));
+        // Past 2^127: the whole magnitude, never an error.
+        assert_eq!(
+            fees(trade(&max, true, &max)),
+            (
+                some("-340282366920938463463.374607431768211455"),
+                some("340282366920938463463.374607431768211455")
+            )
+        );
+        // Not an unsigned integer, as on a UserTrade not read from the API.
+        assert_eq!(fees(trade("", false, "-1")), (None, None));
+    }
     use crate::codecs::decode::{decode_qty_scaled_allow_zero, order_from_proto};
     use crate::proto::orders::v1::Order as ProtoOrder;
     use rust_decimal::Decimal;

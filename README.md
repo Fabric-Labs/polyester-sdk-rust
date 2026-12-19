@@ -1418,7 +1418,8 @@ same key recovers the original receipt until 90 seconds after the list's
 obligations close. The OCO's legs are `RiskLeg`s, as an order's attached
 take-profit and stop-loss. Neither or both pending members, `Decrement`
 self-trade prevention and a `client_list_id` that breaks its rule are refused
-before sending. Until the feature opens, the API answers `create_order_list`
+before sending, `Decrement` with `ERROR_CODE_STP_MODE_NOT_ALLOWED` as the API
+answers it. Until the feature opens, the API answers `create_order_list`
 and `cancel_order_list` with `ERROR_CODE_ORDER_LIST_NOT_SUPPORTED`
 (`Error::Api`).
 
@@ -1594,6 +1595,13 @@ BUY fill's base quantity.
 Magnitudes are unsigned. Treat `fee_amount_e18` as a **debit** unless
 `fee_is_rebate` is true (then it is a **credit**). Proto3 omits false, so the
 rebate flag is sparse on the wire.
+
+`signed_fee()` returns `fee_amount_e18`'s trading fee with its sign, as an
+exact decimal string in `fee_asset`: positive for a charge, negative for a rebate, `"0"` for
+none. `integrator_fee()` returns the separate integrator fee the same way,
+never negative and never part of the trading fee. Both keep every bit and all
+18 decimals of the fee magnitudes, and a read fill is a recorded fill, so both
+are values, zero included.
 
 `client.fees.get_spot_fee_rates` returns the account target's current effective maker/taker
 percents per listed symbol (optional `symbol_id` filter). That is the live effective-rate
@@ -2038,8 +2046,8 @@ order (`ord_`, as order reads spell it; a bare ID, another kind's, one with
 whitespace, or one that names order 0 fails locally with
 `Error::Validation`). `client_trigger_id: Some(id)` lists the triggers created
 with that client trigger ID, newest first, to find the trigger of a create whose
-outcome is unknown (1 to 36 bytes of UTF-8, sent as given; add `symbol` and
-`trigger_type` to keep one ID's scope). Leave the other fields with
+outcome is unknown (1 to 36 bytes of UTF-8 without NUL, sent as given; add
+`symbol` and `trigger_type` to keep one ID's scope). Leave the other fields with
 `..Default::default()`:
 
 ```rust,no_run

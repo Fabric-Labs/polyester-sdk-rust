@@ -78,13 +78,13 @@ const POV_DURATION_MS_MIN: i64 = 60_000;
 const POV_DURATION_MS_MAX: i64 = 86_400_000;
 /// Longest client trigger ID the contract takes, in UTF-8 bytes: the
 /// `string.max_bytes` rule on `TriggerIntent.client_trigger_id`, whose
-/// `min_len` is 1 and which has no character set. A test pins it to the
-/// generated field docs.
+/// `min_len` is 1 and whose pattern refuses only NUL (U+0000). A test pins it
+/// to the generated field docs.
 const CLIENT_TRIGGER_ID_MAX_BYTES: usize = 36;
 
 /// A client trigger ID filter, as the create takes it: 1 to
-/// [`CLIENT_TRIGGER_ID_MAX_BYTES`] bytes of UTF-8 with no character set, sent
-/// exactly as given. Another is refused with the code the server answers.
+/// [`CLIENT_TRIGGER_ID_MAX_BYTES`] bytes of UTF-8 without NUL, sent exactly
+/// as given. Another is refused with the code the server answers.
 fn require_client_trigger_id(key: &str) -> Result<String> {
     if key.is_empty() || key.len() > CLIENT_TRIGGER_ID_MAX_BYTES {
         return Err(field_refusal(
@@ -92,7 +92,21 @@ fn require_client_trigger_id(key: &str) -> Result<String> {
             format!("client_trigger_id must be 1 to {CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8"),
         ));
     }
+    check_client_trigger_id_nul(key)?;
     Ok(key.to_owned())
+}
+
+/// A client trigger ID with NUL (U+0000), which the contract's pattern
+/// refuses, refused with the code its length check raises. Every other
+/// character is sent as given.
+fn check_client_trigger_id_nul(id: &str) -> Result<()> {
+    if id.contains('\0') {
+        return Err(field_refusal(
+            codes::CLIENT_TRIGGER_ID_INVALID,
+            "client_trigger_id must not contain NUL (U+0000)",
+        ));
+    }
+    Ok(())
 }
 
 /// Codes of the Triggers API's field refusals: a trigger or OCO field the SDK
@@ -218,8 +232,8 @@ fn oco_leg_source(leg: &OcoLegParams, field: &str) -> Result<TriggerPriceSource>
     }
 }
 
-/// A trigger's client ID as the contract takes it: 1 to 36 bytes of UTF-8,
-/// with no character set, sent exactly as given.
+/// A trigger's client ID as the contract takes it: 1 to 36 bytes of UTF-8
+/// without NUL, sent exactly as given.
 fn check_client_trigger_id(id: &str) -> Result<()> {
     if id.is_empty() {
         return Err(field_refusal(
@@ -233,7 +247,7 @@ fn check_client_trigger_id(id: &str) -> Result<()> {
             format!("client_trigger_id must be 1 to {CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8"),
         ));
     }
-    Ok(())
+    check_client_trigger_id_nul(id)
 }
 
 /// The refusal of a standalone trigger watching the mark price, a source
@@ -4275,6 +4289,8 @@ mod tests {
             " ".to_owned(),
             "tp #1 \u{e9}t\u{e9}".to_owned(),
             "\u{6b62}".repeat(12),
+            "tab\there\u{1}\u{7f}".to_owned(),
+            "\u{fffd}".to_owned(),
         ] {
             let mut params = market_stop(CreateSide::Sell);
             params.client_trigger_id = id.clone();
@@ -4283,6 +4299,21 @@ mod tests {
                 .encode_create_params(&params)
                 .unwrap_or_else(|err| panic!("{id:?}: {err}"));
             assert_eq!(wire.trigger.as_option().unwrap().client_trigger_id, id);
+        }
+        // NUL is refused with the code the length check raises.
+        for id in ["\0", "tp\0", "\0tp-1", &format!("{}\0", "x".repeat(35))] {
+            let mut params = market_stop(CreateSide::Sell);
+            params.client_trigger_id = id.to_owned();
+            let err = client
+                .triggers
+                .encode_create_params(&params)
+                .expect_err("a client trigger ID with NUL");
+            assert!(
+                matches!(&err, Error::Api { code, message, .. }
+                    if code == codes::CLIENT_TRIGGER_ID_INVALID
+                        && message == "client_trigger_id must not contain NUL (U+0000)"),
+                "{id:?}: {err:?}"
+            );
         }
     }
 

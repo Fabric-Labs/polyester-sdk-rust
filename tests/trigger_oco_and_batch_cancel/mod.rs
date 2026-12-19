@@ -980,7 +980,7 @@ async fn create_and_list_send_the_same_client_oco_id_bytes() {
 /// The client trigger ID filter (`ListTriggersRequest.client_trigger_id`)
 /// finds the triggers a create made with that ID: it is sent exactly as
 /// given, as the create sends it. It follows the create's rule, 1 to 36 bytes
-/// of UTF-8 with no character set; any other ID is refused with the code the
+/// of UTF-8 without NUL; any other ID is refused with the code the
 /// server answers, before anything is sent. Unset, nothing is sent.
 #[tokio::test]
 async fn list_sends_the_client_trigger_id_filter_as_given() {
@@ -999,6 +999,8 @@ async fn list_sends_the_client_trigger_id_filter_as_given() {
             " padded ".to_owned(),
             "x".repeat(36),
             "\u{6b62}".repeat(12),
+            "tab\there\u{1}\u{7f}".to_owned(),
+            "\u{fffd}".to_owned(),
         ] {
             s.client
                 .triggers
@@ -1018,7 +1020,13 @@ async fn list_sends_the_client_trigger_id_filter_as_given() {
         }
 
         let sent_before = s.sent();
-        for bad in [String::new(), "x".repeat(37), "\u{6b62}".repeat(13)] {
+        for bad in [
+            String::new(),
+            "x".repeat(37),
+            "\u{6b62}".repeat(13),
+            "\0".to_owned(),
+            "tp\0btc".to_owned(),
+        ] {
             let err = s
                 .client
                 .triggers
