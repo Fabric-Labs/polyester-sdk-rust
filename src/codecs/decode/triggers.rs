@@ -155,19 +155,8 @@ fn trigger_terminal_reasons(reason: Option<&trigger::TerminalReason>) -> (String
     }
 }
 
-/// A trigger's failure or fire refusal reason label: [`enum_label`]'s, or,
-/// for a number the generated enum does not name yet, its
-/// [`crate::unpublished::TRIGGER_FAILURE_REASONS`] name as a label.
+/// A trigger's failure or fire refusal reason label.
 fn trigger_failure_label<T: Enumeration>(value: &buffa::EnumValue<T>) -> String {
-    if value.as_known().is_none()
-        && let Some((_, name)) = crate::unpublished::TRIGGER_FAILURE_REASONS
-            .iter()
-            .find(|(number, _)| *number == value.to_i32())
-    {
-        return name
-            .trim_start_matches("TRIGGER_FAILURE_REASON_")
-            .to_ascii_lowercase();
-    }
     enum_label(value, "UNKNOWN_TRIGGER_FAILURE_REASON")
 }
 
@@ -2445,23 +2434,26 @@ mod tests {
         assert!(refused.cancel_reason.is_empty() && refused.failure_reason.is_empty());
     }
 
+    /// `TRIGGER_FAILURE_REASON_CELL_BOOK_FULL` (322), as read from the wire.
     #[test]
-    fn a_fire_refusal_the_generated_enum_does_not_name_yet_is_labelled() {
+    fn a_cell_book_full_fire_refusal_is_labelled() {
         let refused = trigger_event_from_proto(&ProtoTriggerEvent {
             trigger_id: 5,
-            fire_refusal_reason: Some(buffa::EnumValue::Unknown(322)),
+            fire_refusal_reason: Some(buffa::EnumValue::from(322)),
             ..Default::default()
         })
         .unwrap();
         assert_eq!(refused.fire_refusal_reason, "cell_book_full");
     }
 
+    /// `TRIGGER_FAILURE_REASON_CELL_BOOK_FULL` (322), as read from the wire,
+    /// and a number this SDK does not know.
     #[test]
-    fn a_failure_reason_the_generated_enum_does_not_name_yet_is_labelled() {
+    fn a_cell_book_full_failure_reason_is_labelled() {
         let failed = trigger_from_proto(&ProtoTrigger {
             trigger_id: 5,
             terminal_reason: Some(trigger::TerminalReason::FailureReason(
-                buffa::EnumValue::Unknown(322),
+                buffa::EnumValue::from(322),
             )),
             ..Default::default()
         })
@@ -2469,7 +2461,7 @@ mod tests {
         assert_eq!(failed.failure_reason, "cell_book_full");
         let event = trigger_event_from_proto(&ProtoTriggerEvent {
             terminal_reason: Some(trigger_event::TerminalReason::FailureReason(
-                buffa::EnumValue::Unknown(322),
+                buffa::EnumValue::from(322),
             )),
             ..Default::default()
         });
