@@ -4,6 +4,7 @@ use alloy_primitives::{Address, B256, Bytes, U256, keccak256};
 use alloy_sol_types::{SolCall, SolStruct, SolValue, eip712_domain, sol};
 use k256::ecdsa::SigningKey;
 use serde_json::{Value, json};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::chain::calldata::ChainCall;
@@ -361,6 +362,20 @@ pub struct PolyesterSmartAccount {
     rpc: JsonRpcClient,
     bundler: JsonRpcClient,
     paymaster: JsonRpcClient,
+    /// The last nonce key this account handed out.
+    last_nonce_key: Mutex<u128>,
+}
+
+/// Optional settings of [`PolyesterSmartAccount::send_calls_with_options`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SendCallsOptions {
+    /// The ERC-4337 nonce key of the operation, a uint192 (0 to 2^192-1), used
+    /// as given. `None` hands out the account's next key, as
+    /// [`PolyesterSmartAccount::get_nonce`] does without a key, so parallel
+    /// sends from one account in this process never share a nonce. Several
+    /// processes, or several `PolyesterSmartAccount` values for one account,
+    /// sending at the same moment should each pass their own `nonce_key`.
+    pub nonce_key: Option<U256>,
 }
 
 impl PolyesterSmartAccount {
@@ -393,6 +408,7 @@ impl PolyesterSmartAccount {
             owner_address,
             initializer: predicted.initializer,
             factory_calldata: predicted.factory_calldata,
+            last_nonce_key: Mutex::new(0),
         })
     }
 
@@ -405,27 +421,56 @@ impl PolyesterSmartAccount {
         Ok(!matches!(text, "" | "0x" | "0x0"))
     }
 
-    /// Return the next EntryPoint nonce.
+    /// Hand out this account's next nonce key at `now_ms`: the clock in
+    /// milliseconds, or one more than the last key when the clock has not
+    /// moved past it.
+    fn take_nonce_key(&self, now_ms: u128) -> u128 {
+        let mut last = self
+            .last_nonce_key
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let key = now_ms.max(last.saturating_add(1));
+        *last = key;
+        key
+    }
+
+    fn next_nonce_key(&self) -> Result<u128> {
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| Error::transport(format!("system clock error: {e}")))?
+            .as_millis();
+        Ok(self.take_nonce_key(now_ms))
+    }
+
+    /// Return the next EntryPoint nonce: the key in the upper 192 bits, and
+    /// `getNonce(sender, key)`'s next sequence of that key in the lower 64.
     ///
-    /// Matches viem/permissionless: when `key` is `None`, use a fresh
-    /// timestamp-based nonce key (`Date.now()` millis) so ops are not stuck on
-    /// key `0` (Polyester's bundler rejects some key-0 mempool submissions).
+    /// Matches viem/permissionless: when `key` is `None`, the account hands out
+    /// a fresh nonce key, the clock in milliseconds or one more than the last
+    /// key it handed out, whichever is greater. So every call in this process
+    /// gets its own key and parallel operations never share a nonce
+    /// (Polyester's bundler also rejects some key-0 mempool submissions). A key
+    /// above `u128::MAX` can be passed to
+    /// [`send_calls_with_options`](Self::send_calls_with_options).
     ///
     /// The `eth_call` result must be `0x` and exactly one 32-byte ABI word; any
     /// other result, such as `"0x"`, is an [`Error::Transport`].
     pub async fn get_nonce(&self, key: Option<u128>) -> Result<U256> {
-        // u128 always fits in uint192 (2^192-1).
         let nonce_key = match key {
             Some(k) => k,
-            None => SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|e| Error::transport(format!("system clock error: {e}")))?
-                .as_millis(),
+            None => self.next_nonce_key()?,
         };
+        self.read_nonce(U256::from(nonce_key)).await
+    }
+
+    /// `EntryPoint.getNonce(sender, key)` for a key already within uint192.
+    async fn read_nonce(&self, nonce_key: U256) -> Result<U256> {
         let ep = &self.environment.account_abstraction.entry_point.address;
         let data = getNonceCall {
             sender: parse_address(&self.address)?,
-            key: alloy_primitives::Uint::<192, 3>::from(nonce_key),
+            key: alloy_primitives::Uint::<192, 3>::from_be_slice(
+                &nonce_key.to_be_bytes::<32>()[8..],
+            ),
         }
         .abi_encode();
         let result = self
@@ -441,12 +486,40 @@ impl PolyesterSmartAccount {
         crate::chain::fees::eth_call_word(hex, "getNonce").map(U256::from_be_bytes)
     }
 
+    /// [`send_calls_with_options`](Self::send_calls_with_options) with the
+    /// default options: the operation takes the account's next nonce key.
     pub async fn send_calls(
         &self,
         calls: &[ChainCall],
         wait: bool,
         receipt_timeout: Duration,
     ) -> Result<SendCallsResult> {
+        self.send_calls_with_options(calls, wait, receipt_timeout, SendCallsOptions::default())
+            .await
+    }
+
+    /// Build, sponsor, sign and submit a UserOperation for `calls`, with
+    /// [`SendCallsOptions`].
+    ///
+    /// Each operation takes its nonce from its own nonce key (see
+    /// [`get_nonce`](Self::get_nonce)), so parallel sends from this account in
+    /// one process are safe. `options.nonce_key` overrides that key and is used
+    /// as given. Several processes, or several `PolyesterSmartAccount` values
+    /// for one account, sending at the same moment should each pass their own
+    /// `nonce_key`. A `nonce_key` above 2^192-1 is an [`Error::Validation`],
+    /// returned before anything is sent.
+    pub async fn send_calls_with_options(
+        &self,
+        calls: &[ChainCall],
+        wait: bool,
+        receipt_timeout: Duration,
+        options: SendCallsOptions,
+    ) -> Result<SendCallsResult> {
+        if let Some(key) = options.nonce_key
+            && key.bit_len() > 192
+        {
+            return Err(Error::validation("nonce_key must be a uint192"));
+        }
         if calls.is_empty() {
             return Err(Error::validation("at least one call is required"));
         }
@@ -475,7 +548,11 @@ impl PolyesterSmartAccount {
             init_code = code;
         }
 
-        let nonce = self.get_nonce(None).await?;
+        let nonce_key = match options.nonce_key {
+            Some(key) => key,
+            None => U256::from(self.next_nonce_key()?),
+        };
+        let nonce = self.read_nonce(nonce_key).await?;
         let gas_price = self
             .paymaster
             .request("pimlico_getUserOperationGasPrice", json!([]))
@@ -794,6 +871,24 @@ mod tests {
                 "{raw:?}"
             );
         }
+    }
+
+    #[test]
+    fn two_nonce_keys_in_the_same_millisecond_differ() {
+        let account = PolyesterSmartAccount::new(
+            "0x4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+            None,
+            0,
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        let now = 1_800_000_000_123u128;
+        assert_eq!(account.take_nonce_key(now), now);
+        assert_eq!(account.take_nonce_key(now), now + 1);
+        // A clock that went back still moves the key forward.
+        assert_eq!(account.take_nonce_key(now - 5), now + 2);
+        // A clock past the last key is taken as it reads.
+        assert_eq!(account.take_nonce_key(now + 10), now + 10);
     }
 
     #[test]

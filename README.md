@@ -2698,6 +2698,8 @@ let result = account.send_calls(&[call], true, Duration::from_secs(60)).await?;
 # }
 ```
 
+Parallel `send_calls` from one `PolyesterSmartAccount` are safe: each operation takes its own nonce key, the clock in milliseconds or one more than the last key the account handed out, so no two share a nonce. Several processes, or several `PolyesterSmartAccount` values for one account, sending at the same moment should each pass their own key through `send_calls_with_options` and `SendCallsOptions { nonce_key: Some(key) }` (a `U256` from 0 to 2^192-1).
+
 A UserOperation can execute even when `send_calls` returns an error: the
 bundler may have accepted it before the error. The SDK computes the operation's
 hash before sending it. Once it has attempted the send, any failure (a timeout,

@@ -18,9 +18,10 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const OWNER_KEY: &str = "0x4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f"; // throwaway
+pub(super) const OWNER_KEY: &str =
+    "0x4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f"; // throwaway
 
-fn withdraw() -> ChainCall {
+pub(super) fn withdraw() -> ChainCall {
     ChainCall {
         to: "0x1111111111111111111111111111111111111111".into(),
         data: vec![0xde, 0xad, 0xbe, 0xef],
@@ -28,12 +29,12 @@ fn withdraw() -> ChainCall {
     }
 }
 
-fn hex_bytes(value: &Value) -> Vec<u8> {
+pub(super) fn hex_bytes(value: &Value) -> Vec<u8> {
     let text = value.as_str().expect("hex string");
     hex::decode(text.trim_start_matches("0x")).expect("hex")
 }
 
-fn quantity(value: &Value) -> U256 {
+pub(super) fn quantity(value: &Value) -> U256 {
     let text = value.as_str().expect("quantity");
     U256::from_str_radix(text.trim_start_matches("0x"), 16).expect("quantity")
 }
@@ -44,7 +45,7 @@ fn word(hi: U256, lo: U256) -> B256 {
 
 /// EntryPoint v0.7 `getUserOpHash` of a JSON UserOperation, as a bundler
 /// computes it.
-fn mock_user_operation_hash(op: &Value, entry_point: &str, chain_id: u64) -> String {
+pub(super) fn mock_user_operation_hash(op: &Value, entry_point: &str, chain_id: u64) -> String {
     let init_code = match op.get("factory") {
         Some(factory) => [hex_bytes(factory), hex_bytes(&op["factoryData"])].concat(),
         None => Vec::new(),

@@ -35,8 +35,8 @@ pub use safe::{
     predict_safe_address_with_data,
 };
 pub use userop::{
-    PolyesterSmartAccount, SendCallsResult, SmartAccount, USER_OPERATION_GAS_BUFFER_BPS,
-    USER_OPERATION_MIN_GAS_BUFFER, UserOperationReceipt, add_user_operation_gas_buffer,
-    encode_execute_user_op_call_data, pack_paymaster_and_data, sign_safe_user_operation,
-    stub_signature,
+    PolyesterSmartAccount, SendCallsOptions, SendCallsResult, SmartAccount,
+    USER_OPERATION_GAS_BUFFER_BPS, USER_OPERATION_MIN_GAS_BUFFER, UserOperationReceipt,
+    add_user_operation_gas_buffer, encode_execute_user_op_call_data, pack_paymaster_and_data,
+    sign_safe_user_operation, stub_signature,
 };
