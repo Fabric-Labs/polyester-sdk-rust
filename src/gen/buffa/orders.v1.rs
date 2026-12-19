@@ -1326,7 +1326,8 @@ pub enum ErrorCode {
     /// The account's trading route is not configured for triggers, so the trigger
     /// was not admitted. Contact support if it persists.
     ERROR_CODE_ACCOUNT_ROUTING_INVALID = 245i32,
-    /// The account has its maximum number of live and recently ended triggers.
+    /// The account has its maximum number of live and recently ended triggers,
+    /// or of live and recently ended order lists.
     ERROR_CODE_TRIGGER_LIMIT_EXCEEDED = 246i32,
     /// An earlier change of the trigger has not completed yet. Retry once it
     /// completes.
@@ -1699,9 +1700,12 @@ pub enum ErrorCode {
     /// rules, the one above and one at the command's arrival:
     /// tradews.v1.ClientFrame.timestamp_ms states both.
     ERROR_CODE_REQUEST_TIMESTAMP_AHEAD = 330i32,
-    /// One leg of an OCO placed its fourth order and quantity was still left, so
-    /// that leg ended instead of placing another. The other leg keeps protecting
-    /// the rest. Only a trigger's failure reason.
+    /// A standalone OCO leg's fourth admitted exit order ended with quantity still
+    /// left to trade. That leg failed and places no more exits. The other leg can
+    /// still protect the remainder while it is running. A paused leg protects
+    /// nothing until it is resumed. When the last leg ends, the OCO releases its
+    /// remaining reserve and ceases to protect any untraded quantity. This is a
+    /// trigger failure reason.
     ERROR_CODE_LEG_CHILD_LIMIT = 331i32,
     /// An exit order placed by one of the OCO's legs is still working, so neither
     /// leg, the one that placed it included, can be edited, paused or resumed
@@ -1742,6 +1746,30 @@ pub enum ErrorCode {
     /// Retry once the market's public configuration shows it open; retrying
     /// sooner returns the same answer.
     ERROR_CODE_PAIR_NOT_IN_SERVICE = 335i32,
+    /// The TWAP's slice size variance is above 2000 basis points (20 %) of the
+    /// even slice. The trigger was not placed and nothing changed.
+    ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID = 343i32,
+    /// The role, the API key's policy or the sub-account's policy does not allow
+    /// orders that may borrow, and the role is the one named: it does not hold
+    /// TRADE_MARGIN. The order was not placed. Answered for an order, an order
+    /// preview and a batch create item that sets allow_borrow, even when the
+    /// balance covers the order. Margin trading is not available yet: send the
+    /// order without allow_borrow.
+    ERROR_CODE_ROLE_MARGIN_TRADE_DENY = 347i32,
+    /// As ERROR_CODE_ROLE_MARGIN_TRADE_DENY, and the API key's policy is the one
+    /// named: the role holds TRADE_MARGIN and the key's policy does not. Margin
+    /// trading is not available yet: send the order without allow_borrow.
+    ERROR_CODE_API_KEY_MARGIN_TRADE_DENY = 348i32,
+    /// As ERROR_CODE_ROLE_MARGIN_TRADE_DENY, and the sub-account's policy is the
+    /// one named: the role, and the API key's policy when a key places the
+    /// order, hold TRADE_MARGIN and the sub-account's policy does not. Margin
+    /// trading is not available yet: send the order without allow_borrow.
+    ERROR_CODE_POLICY_MARGIN_TRADE_DENY = 349i32,
+    /// Borrowing is not available for this order. The order was not placed, and
+    /// it is never placed as a cash order instead. Answered for an order, an
+    /// order preview and a batch create item that sets allow_borrow, from a
+    /// caller that holds TRADE_MARGIN. Do not retry.
+    ERROR_CODE_BORROW_NOT_AVAILABLE = 350i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2443,6 +2471,21 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_PAIR_NOT_IN_SERVICE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PairNotInService: Self = Self::ERROR_CODE_PAIR_NOT_IN_SERVICE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TwapSizeVarianceInvalid: Self = Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID;
+    ///Idiomatic alias for [`Self::ERROR_CODE_ROLE_MARGIN_TRADE_DENY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RoleMarginTradeDeny: Self = Self::ERROR_CODE_ROLE_MARGIN_TRADE_DENY;
+    ///Idiomatic alias for [`Self::ERROR_CODE_API_KEY_MARGIN_TRADE_DENY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ApiKeyMarginTradeDeny: Self = Self::ERROR_CODE_API_KEY_MARGIN_TRADE_DENY;
+    ///Idiomatic alias for [`Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PolicyMarginTradeDeny: Self = Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY;
+    ///Idiomatic alias for [`Self::ERROR_CODE_BORROW_NOT_AVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BorrowNotAvailable: Self = Self::ERROR_CODE_BORROW_NOT_AVAILABLE;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -3155,6 +3198,19 @@ impl ::buffa::Enumeration for ErrorCode {
                 )
             }
             335i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAIR_NOT_IN_SERVICE),
+            343i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID)
+            }
+            347i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ROLE_MARGIN_TRADE_DENY)
+            }
+            348i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_API_KEY_MARGIN_TRADE_DENY)
+            }
+            349i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY)
+            }
+            350i32 => ::core::option::Option::Some(Self::ERROR_CODE_BORROW_NOT_AVAILABLE),
             _ => ::core::option::Option::None,
         }
     }
@@ -3646,6 +3702,19 @@ impl ::buffa::Enumeration for ErrorCode {
                 "ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE"
             }
             Self::ERROR_CODE_PAIR_NOT_IN_SERVICE => "ERROR_CODE_PAIR_NOT_IN_SERVICE",
+            Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID => {
+                "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID"
+            }
+            Self::ERROR_CODE_ROLE_MARGIN_TRADE_DENY => {
+                "ERROR_CODE_ROLE_MARGIN_TRADE_DENY"
+            }
+            Self::ERROR_CODE_API_KEY_MARGIN_TRADE_DENY => {
+                "ERROR_CODE_API_KEY_MARGIN_TRADE_DENY"
+            }
+            Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY => {
+                "ERROR_CODE_POLICY_MARGIN_TRADE_DENY"
+            }
+            Self::ERROR_CODE_BORROW_NOT_AVAILABLE => "ERROR_CODE_BORROW_NOT_AVAILABLE",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -4465,6 +4534,21 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_PAIR_NOT_IN_SERVICE" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_PAIR_NOT_IN_SERVICE)
             }
+            "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID)
+            }
+            "ERROR_CODE_ROLE_MARGIN_TRADE_DENY" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ROLE_MARGIN_TRADE_DENY)
+            }
+            "ERROR_CODE_API_KEY_MARGIN_TRADE_DENY" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_API_KEY_MARGIN_TRADE_DENY)
+            }
+            "ERROR_CODE_POLICY_MARGIN_TRADE_DENY" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY)
+            }
+            "ERROR_CODE_BORROW_NOT_AVAILABLE" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_BORROW_NOT_AVAILABLE)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -4703,6 +4787,11 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_ORDER_LIST_NOT_SUPPORTED,
             Self::ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE,
             Self::ERROR_CODE_PAIR_NOT_IN_SERVICE,
+            Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID,
+            Self::ERROR_CODE_ROLE_MARGIN_TRADE_DENY,
+            Self::ERROR_CODE_API_KEY_MARGIN_TRADE_DENY,
+            Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY,
+            Self::ERROR_CODE_BORROW_NOT_AVAILABLE,
         ]
     }
 }
@@ -5753,11 +5842,16 @@ pub enum OrderListPhase {
     /// The pending order or OCO was submitted. Check its order or trigger
     /// status separately.
     PENDING_SUBMITTED = 3i32,
-    /// A member or its activation was refused. Completed trades stand.
+    /// The pending limit or OCO was refused, at its activation or when it was
+    /// submitted. Completed trades stand.
     LIST_FAILED = 4i32,
-    /// Cancellation has fenced activation. Member holds can still be open.
+    /// The list was canceled, by its own cancel or by a cancel-all,
+    /// CancelAllTriggers or the dead-man switch (see canceled_by_cancel_all).
+    /// Member holds can still be open.
     LIST_CANCELED = 5i32,
-    /// No further list action is due.
+    /// No further list action is due: the pending limit or OCO ended, or the
+    /// working order ended without full execution, including a refusal of the
+    /// working order (failure_stage LIST_WORKING_REFUSED).
     LIST_ENDED = 6i32,
 }
 impl OrderListPhase {
@@ -7216,6 +7310,31 @@ pub struct OrderIntent {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub integrator_fee: ::buffa::MessageField<IntegratorFee>,
+    /// True lets the order be funded by borrowing when the free balance and the
+    /// account's own lent funds do not cover it. Default false: the order never
+    /// borrows. Needs the TRADE_MARGIN action whenever it is true, whatever funds
+    /// the order: without it the order is refused, never placed as a cash order.
+    /// An order the balance covers is a cash order whatever this says. Borrowing
+    /// also needs margin in force for the account and borrowing open for the
+    /// asset.
+    /// Margin trading is not enabled yet: until it is, every order, order preview
+    /// and batch create item that sets this is refused, even when the balance
+    /// covers it. TRADE_MARGIN cannot be granted, so the refusal is
+    /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
+    /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY. A caller that holds TRADE_MARGIN is
+    /// refused with ERROR_CODE_BORROW_NOT_AVAILABLE while borrowing is not
+    /// available.
+    /// Not allowed with attached_risk: such an order is refused with
+    /// ERROR_CODE_VALIDATION_ERROR, naming this field.
+    ///
+    /// Field 33: `allow_borrow`
+    #[serde(
+        rename = "allowBorrow",
+        alias = "allow_borrow",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub allow_borrow: bool,
     #[serde(flatten)]
     pub sizing: ::core::option::Option<__buffa::oneof::order_intent::Sizing>,
     #[serde(flatten)]
@@ -7235,6 +7354,7 @@ impl ::core::fmt::Debug for OrderIntent {
             .field("attached_risk", &self.attached_risk)
             .field("peg", &self.peg)
             .field("integrator_fee", &self.integrator_fee)
+            .field("allow_borrow", &self.allow_borrow)
             .field("sizing", &self.sizing)
             .field("execution", &self.execution)
             .finish()
@@ -7372,6 +7492,9 @@ impl ::buffa::Message for OrderIntent {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.allow_borrow {
+            size += 2u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -7474,6 +7597,9 @@ impl ::buffa::Message for OrderIntent {
         if self.integrator_fee.is_set() {
             ::buffa::types::put_len_delimited_header(32u32, __cache.consume_next(), buf);
             self.integrator_fee.write_to(__cache, buf);
+        }
+        if self.allow_borrow {
+            ::buffa::types::put_bool_field(33u32, self.allow_borrow, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7693,6 +7819,13 @@ impl ::buffa::Message for OrderIntent {
                     ctx,
                 )?;
             }
+            33u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.allow_borrow = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7711,6 +7844,7 @@ impl ::buffa::Message for OrderIntent {
         self.attached_risk = ::buffa::MessageField::none();
         self.peg = ::buffa::MessageField::none();
         self.integrator_fee = ::buffa::MessageField::none();
+        self.allow_borrow = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -7758,6 +7892,7 @@ impl<'de> serde::Deserialize<'de> for OrderIntent {
                 let mut __f_integrator_fee: ::core::option::Option<
                     ::buffa::MessageField<IntegratorFee>,
                 > = None;
+                let mut __f_allow_borrow: ::core::option::Option<bool> = None;
                 let mut __oneof_sizing: ::core::option::Option<
                     __buffa::oneof::order_intent::Sizing,
                 > = None;
@@ -7867,6 +8002,21 @@ impl<'de> serde::Deserialize<'de> for OrderIntent {
                             __f_integrator_fee = Some(
                                 map.next_value::<::buffa::MessageField<IntegratorFee>>()?,
                             );
+                        }
+                        "allowBorrow" | "allow_borrow" => {
+                            __f_allow_borrow = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
                         }
                         "baseQtyScaled" | "base_qty_scaled" => {
                             struct _DeserSeed;
@@ -8101,6 +8251,9 @@ impl<'de> serde::Deserialize<'de> for OrderIntent {
                 }
                 if let ::core::option::Option::Some(v) = __f_integrator_fee {
                     __r.integrator_fee = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_allow_borrow {
+                    __r.allow_borrow = v;
                 }
                 __r.sizing = __oneof_sizing;
                 __r.execution = __oneof_execution;
@@ -12826,6 +12979,11 @@ pub mod risk_policy {
 ///
 /// CancelAllOrdersRequest cancels matching open orders for an account.
 /// Canceling those orders can end ladders, standalone OCOs and attached legs.
+/// It also ends the account's matching order lists that have not placed their
+/// pending member: a list whose working order it cancels, and a list whose
+/// working order already filled, matched by its pending member's side. Each
+/// ends LIST_CANCELED with `canceled_by_cancel_all`, and none places its
+/// pending member after the request.
 /// Set `include_triggers` to also stop matching triggers directly.
 /// To target triggers and the orders they still manage, use
 /// triggers.v1.TriggersService.CancelAllTriggers.
@@ -12893,7 +13051,8 @@ pub struct CancelAllOrdersRequest {
     /// stop-loss, take-profit, trailing stop, TWAP, POV, ladder, standalone OCO (both
     /// its legs) and attached take-profit, stop-loss or trailing leg on the
     /// matched symbols whose orders trade on the side filter, created before the
-    /// request was accepted. Each ends canceled with reason
+    /// request was accepted, and every order list that has not placed its
+    /// pending member yet, matched by that member's side. Each ends canceled with reason
     /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
     /// open orders are canceled with the others, and none places an order after
     /// the response. Defaults to false. Canceling orders can still end ladders,
@@ -13351,10 +13510,9 @@ pub struct CancelAllOrdersResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub submitted_cancels: u32,
-    /// Number of matched orders that could not be submitted for cancellation
-    /// because the cancel-all could not be recorded for their symbol. This
-    /// request does not cancel them; send a new cancel-all with a new
-    /// `request_id` if they are still open. Zero when `dry_run` is set.
+    /// Number of matched orders whose cancellations this request could not
+    /// submit. If they are still open, send a new cancel-all with a new
+    /// `request_id` to try again. Zero when `dry_run` is set.
     ///
     /// Field 4: `failed_cancels`
     #[serde(
@@ -13382,17 +13540,21 @@ pub struct CancelAllOrdersResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
-    /// Orders whose cancellation was requested, oldest first (the order in
-    /// which they were created), at most 200. When more orders were canceled,
-    /// these are the 200 oldest and `truncated` is true; the order update stream
-    /// and read paths report every one. Empty when `dry_run` is set. Retrying
-    /// with the same `request_id` and criteria within 120 seconds returns the
-    /// original status, counts and timestamp, an empty list, and
-    /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It requests no new
-    /// cancellations. Read open orders for current state and use order updates
-    /// for final outcomes. An initial response is listed the same way, empty
-    /// with `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when more than 200
-    /// orders matched and `failed_cancels` counts one of the 200 oldest.
+    /// Orders whose cancellation was requested, oldest first (the order in which
+    /// they were created), at most 200. When more orders were canceled, these are
+    /// the 200 oldest and `truncated` is true; the order update stream and read
+    /// paths report every one. Empty when `dry_run` is set, whatever
+    /// `listing_status` says. Retrying with the same `request_id` and criteria
+    /// within 120 seconds returns the original status, counts and timestamp, an
+    /// empty list, and `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It
+    /// requests no new cancellations. Read open orders for current state and use
+    /// order updates for final outcomes. An initial response without `dry_run` is
+    /// listed the same way, empty with
+    /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when its
+    /// `failed_cancels` include one of the 200 oldest matched orders and it
+    /// requested the cancellation of an order past those 200. When every
+    /// requested cancellation is among the 200 oldest, the initial response
+    /// lists them all.
     ///
     /// Field 7: `cancelled_orders`
     #[serde(
@@ -13434,9 +13596,12 @@ pub struct CancelAllOrdersResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub listing_status: ::buffa::EnumValue<cancel_all_orders_response::ListingStatus>,
-    /// With `include_triggers`, the number of the account's triggers that matched
-    /// the filters when the request was accepted, each stopped unless `dry_run`
-    /// is set. Zero without `include_triggers`.
+    /// The number of the account's matching order lists whose working order
+    /// already filled, and with `include_triggers` also of its matching
+    /// triggers and of its lists still waiting on their working order, as they
+    /// were when the request was accepted, each stopped unless `dry_run` is
+    /// set. A list whose working order this request cancels shows as that
+    /// order in `cancelled_orders`.
     ///
     /// Field 11: `matched_triggers`
     #[serde(
@@ -13911,9 +14076,11 @@ pub mod cancel_all_orders_response {
         /// A retry returns its original outcome and counts without the historical
         /// listing. Read open orders for current state and use order updates for
         /// final outcomes. No new cancellations are requested by the retry.
-        /// One initial response has this status too, with an empty listing and
-        /// exact counts: more than 200 orders matched and `failed_cancels` counts
-        /// one of the 200 oldest.
+        /// One initial response of a request without `dry_run` has this status
+        /// too, with an empty listing and exact counts: one whose `failed_cancels`
+        /// include one of the 200 oldest matched orders and that requested the
+        /// cancellation of an order past those 200. A dry run's first response
+        /// never has this status: it lists no orders and is `INCLUDED`.
         NOT_RETAINED_READ_OPEN_ORDERS = 2i32,
     }
     impl ListingStatus {
@@ -14065,8 +14232,10 @@ pub mod cancel_all_orders_response {
 /// =============================================================================
 ///
 /// CancelAllAfterRequest arms/disables a dead-man switch for automatic cancel-all.
-/// When the switch fires, it follows the same order and trigger cancellation
-/// rules as CancelAllOrders for the same scope. See CancelAllAfter.
+/// When the switch fires, it follows the same order, order list and trigger
+/// cancellation rules as CancelAllOrders for the same scope. Once the switch
+/// is past its deadline, no order list of the account places its pending
+/// member until the switch has fired. See CancelAllAfter.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -15800,13 +15969,16 @@ pub mod batch_create_result_item {
     pub use super::__buffa::view::oneof::batch_create_result_item::Outcome as OutcomeView;
 }
 /// BatchCreateOrdersRequest places multiple orders in one request. A request can
-/// be refused as a whole before admission, admitting nothing: for example an
-/// invalid request_id or number of items, an item whose fields cannot be decoded
-/// over REST (a malformed decimal, or more than one execution or sizing field),
-/// or a failed authentication, permission or receive-window check. Once a
-/// request reaches admission, each item is admitted or rejected on its own,
-/// never all-or-nothing: a rejected item does not stop the other items from
-/// being admitted.
+/// be refused as a whole before admission, admitting nothing: for example a body
+/// that is not valid JSON or that repeats a member, an invalid request_id or
+/// number of items, or a failed authentication, permission or receive-window
+/// check. An item whose fields cannot be decoded, such as one with more than one
+/// execution field, an unknown enum name or a malformed number, depends on the
+/// transport: over ConnectRPC the whole request is refused with
+/// invalid_argument, and over REST that item alone is rejected with its own
+/// code. Otherwise each item is admitted or rejected on its own, never
+/// all-or-nothing: a rejected item, such as one with an unknown enum number,
+/// does not stop the other items from being admitted.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -20013,7 +20185,8 @@ pub const __ORDER_LIST_LIMIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
 /// together once the working order fully executes and settles. They then
 /// behave as an OCO created with CreateOco: the first leg to reach its trigger
 /// price places its order for the remaining quantity; if that order fills only
-/// partly, the other leg keeps protecting the rest. When the whole quantity
+/// partly, the other leg, while it is still running, keeps protecting the rest.
+/// When the whole quantity
 /// has traded, the leg whose order traded last ends COMPLETED and the other
 /// ends CANCELED. Cancelling either leg, the OCO with CancelOco, or the list
 /// cancels both. Both pay their fee in the quote asset.
@@ -32265,7 +32438,11 @@ pub struct OrderList {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub failure: ::core::option::Option<::buffa::EnumValue<ErrorCode>>,
-    /// True when a bulk cancellation ended this list.
+    /// True when a cancel-all, CancelAllTriggers or the dead-man switch ended
+    /// this list, including by canceling one of its orders: its working order,
+    /// its pending limit or an exit of its pending OCO. The list then ends
+    /// LIST_CANCELED, unless its orders had filled its whole quantity first: a
+    /// list its fills completed ends LIST_ENDED, and this stays false.
     ///
     /// Field 15: `canceled_by_cancel_all`
     #[serde(
@@ -36371,6 +36548,25 @@ pub mod __buffa {
             pub integrator_fee: ::buffa::MessageFieldView<
                 super::super::__buffa::view::IntegratorFeeView<'a>,
             >,
+            /// True lets the order be funded by borrowing when the free balance and the
+            /// account's own lent funds do not cover it. Default false: the order never
+            /// borrows. Needs the TRADE_MARGIN action whenever it is true, whatever funds
+            /// the order: without it the order is refused, never placed as a cash order.
+            /// An order the balance covers is a cash order whatever this says. Borrowing
+            /// also needs margin in force for the account and borrowing open for the
+            /// asset.
+            /// Margin trading is not enabled yet: until it is, every order, order preview
+            /// and batch create item that sets this is refused, even when the balance
+            /// covers it. TRADE_MARGIN cannot be granted, so the refusal is
+            /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
+            /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY. A caller that holds TRADE_MARGIN is
+            /// refused with ERROR_CODE_BORROW_NOT_AVAILABLE while borrowing is not
+            /// available.
+            /// Not allowed with attached_risk: such an order is refused with
+            /// ERROR_CODE_VALIDATION_ERROR, naming this field.
+            ///
+            /// Field 33: `allow_borrow`
+            pub allow_borrow: bool,
             pub sizing: ::core::option::Option<
                 super::super::__buffa::view::oneof::order_intent::Sizing,
             >,
@@ -36525,6 +36721,13 @@ pub mod __buffa {
                                 );
                             }
                         }
+                    }
+                    33u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.allow_borrow = ::buffa::types::decode_bool(&mut cur)?;
                     }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -36772,6 +36975,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    allow_borrow: self.allow_borrow,
                     sizing: self
                         .sizing
                         .as_ref()
@@ -36992,6 +37196,9 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.allow_borrow {
+                    size += 2u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -37124,6 +37331,9 @@ pub mod __buffa {
                     );
                     self.integrator_fee.write_to(__cache, buf);
                 }
+                if self.allow_borrow {
+                    ::buffa::types::put_bool_field(33u32, self.allow_borrow, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -37192,6 +37402,9 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("integratorFee", __v)?;
                     }
+                }
+                if self.allow_borrow {
+                    __map.serialize_entry("allowBorrow", &self.allow_borrow)?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.sizing {
                     match __ov {
@@ -37441,6 +37654,28 @@ pub mod __buffa {
                 super::super::__buffa::view::IntegratorFeeView<'_>,
             > {
                 &self.0.reborrow().integrator_fee
+            }
+            /// True lets the order be funded by borrowing when the free balance and the
+            /// account's own lent funds do not cover it. Default false: the order never
+            /// borrows. Needs the TRADE_MARGIN action whenever it is true, whatever funds
+            /// the order: without it the order is refused, never placed as a cash order.
+            /// An order the balance covers is a cash order whatever this says. Borrowing
+            /// also needs margin in force for the account and borrowing open for the
+            /// asset.
+            /// Margin trading is not enabled yet: until it is, every order, order preview
+            /// and batch create item that sets this is refused, even when the balance
+            /// covers it. TRADE_MARGIN cannot be granted, so the refusal is
+            /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
+            /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY. A caller that holds TRADE_MARGIN is
+            /// refused with ERROR_CODE_BORROW_NOT_AVAILABLE while borrowing is not
+            /// available.
+            /// Not allowed with attached_risk: such an order is refused with
+            /// ERROR_CODE_VALIDATION_ERROR, naming this field.
+            ///
+            /// Field 33: `allow_borrow`
+            #[must_use]
+            pub fn allow_borrow(&self) -> bool {
+                self.0.reborrow().allow_borrow
             }
             /// Oneof `sizing`.
             #[must_use]
@@ -44886,6 +45121,11 @@ pub mod __buffa {
         ///
         /// CancelAllOrdersRequest cancels matching open orders for an account.
         /// Canceling those orders can end ladders, standalone OCOs and attached legs.
+        /// It also ends the account's matching order lists that have not placed their
+        /// pending member: a list whose working order it cancels, and a list whose
+        /// working order already filled, matched by its pending member's side. Each
+        /// ends LIST_CANCELED with `canceled_by_cancel_all`, and none places its
+        /// pending member after the request.
         /// Set `include_triggers` to also stop matching triggers directly.
         /// To target triggers and the orders they still manage, use
         /// triggers.v1.TriggersService.CancelAllTriggers.
@@ -44922,7 +45162,8 @@ pub mod __buffa {
             /// stop-loss, take-profit, trailing stop, TWAP, POV, ladder, standalone OCO (both
             /// its legs) and attached take-profit, stop-loss or trailing leg on the
             /// matched symbols whose orders trade on the side filter, created before the
-            /// request was accepted. Each ends canceled with reason
+            /// request was accepted, and every order list that has not placed its
+            /// pending member yet, matched by that member's side. Each ends canceled with reason
             /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
             /// open orders are canceled with the others, and none places an order after
             /// the response. Defaults to false. Canceling orders can still end ladders,
@@ -45337,7 +45578,8 @@ pub mod __buffa {
             /// stop-loss, take-profit, trailing stop, TWAP, POV, ladder, standalone OCO (both
             /// its legs) and attached take-profit, stop-loss or trailing leg on the
             /// matched symbols whose orders trade on the side filter, created before the
-            /// request was accepted. Each ends canceled with reason
+            /// request was accepted, and every order list that has not placed its
+            /// pending member yet, matched by that member's side. Each ends canceled with reason
             /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
             /// open orders are canceled with the others, and none places an order after
             /// the response. Defaults to false. Canceling orders can still end ladders,
@@ -45715,10 +45957,9 @@ pub mod __buffa {
             ///
             /// Field 3: `submitted_cancels`
             pub submitted_cancels: u32,
-            /// Number of matched orders that could not be submitted for cancellation
-            /// because the cancel-all could not be recorded for their symbol. This
-            /// request does not cancel them; send a new cancel-all with a new
-            /// `request_id` if they are still open. Zero when `dry_run` is set.
+            /// Number of matched orders whose cancellations this request could not
+            /// submit. If they are still open, send a new cancel-all with a new
+            /// `request_id` to try again. Zero when `dry_run` is set.
             ///
             /// Field 4: `failed_cancels`
             pub failed_cancels: u32,
@@ -45732,17 +45973,21 @@ pub mod __buffa {
             ///
             /// Field 6: `ts_ns`
             pub ts_ns: u64,
-            /// Orders whose cancellation was requested, oldest first (the order in
-            /// which they were created), at most 200. When more orders were canceled,
-            /// these are the 200 oldest and `truncated` is true; the order update stream
-            /// and read paths report every one. Empty when `dry_run` is set. Retrying
-            /// with the same `request_id` and criteria within 120 seconds returns the
-            /// original status, counts and timestamp, an empty list, and
-            /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It requests no new
-            /// cancellations. Read open orders for current state and use order updates
-            /// for final outcomes. An initial response is listed the same way, empty
-            /// with `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when more than 200
-            /// orders matched and `failed_cancels` counts one of the 200 oldest.
+            /// Orders whose cancellation was requested, oldest first (the order in which
+            /// they were created), at most 200. When more orders were canceled, these are
+            /// the 200 oldest and `truncated` is true; the order update stream and read
+            /// paths report every one. Empty when `dry_run` is set, whatever
+            /// `listing_status` says. Retrying with the same `request_id` and criteria
+            /// within 120 seconds returns the original status, counts and timestamp, an
+            /// empty list, and `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It
+            /// requests no new cancellations. Read open orders for current state and use
+            /// order updates for final outcomes. An initial response without `dry_run` is
+            /// listed the same way, empty with
+            /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when its
+            /// `failed_cancels` include one of the 200 oldest matched orders and it
+            /// requested the cancellation of an order past those 200. When every
+            /// requested cancellation is among the 200 oldest, the initial response
+            /// lists them all.
             ///
             /// Field 7: `cancelled_orders`
             pub cancelled_orders: ::buffa::RepeatedView<
@@ -45766,9 +46011,12 @@ pub mod __buffa {
             pub listing_status: ::buffa::EnumValue<
                 super::super::cancel_all_orders_response::ListingStatus,
             >,
-            /// With `include_triggers`, the number of the account's triggers that matched
-            /// the filters when the request was accepted, each stopped unless `dry_run`
-            /// is set. Zero without `include_triggers`.
+            /// The number of the account's matching order lists whose working order
+            /// already filled, and with `include_triggers` also of its matching
+            /// triggers and of its lists still waiting on their working order, as they
+            /// were when the request was accepted, each stopped unless `dry_run` is
+            /// set. A list whose working order this request cancels shows as that
+            /// order in `cancelled_orders`.
             ///
             /// Field 11: `matched_triggers`
             pub matched_triggers: u32,
@@ -46315,10 +46563,9 @@ pub mod __buffa {
             pub fn submitted_cancels(&self) -> u32 {
                 self.0.reborrow().submitted_cancels
             }
-            /// Number of matched orders that could not be submitted for cancellation
-            /// because the cancel-all could not be recorded for their symbol. This
-            /// request does not cancel them; send a new cancel-all with a new
-            /// `request_id` if they are still open. Zero when `dry_run` is set.
+            /// Number of matched orders whose cancellations this request could not
+            /// submit. If they are still open, send a new cancel-all with a new
+            /// `request_id` to try again. Zero when `dry_run` is set.
             ///
             /// Field 4: `failed_cancels`
             #[must_use]
@@ -46343,17 +46590,21 @@ pub mod __buffa {
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
             }
-            /// Orders whose cancellation was requested, oldest first (the order in
-            /// which they were created), at most 200. When more orders were canceled,
-            /// these are the 200 oldest and `truncated` is true; the order update stream
-            /// and read paths report every one. Empty when `dry_run` is set. Retrying
-            /// with the same `request_id` and criteria within 120 seconds returns the
-            /// original status, counts and timestamp, an empty list, and
-            /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It requests no new
-            /// cancellations. Read open orders for current state and use order updates
-            /// for final outcomes. An initial response is listed the same way, empty
-            /// with `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when more than 200
-            /// orders matched and `failed_cancels` counts one of the 200 oldest.
+            /// Orders whose cancellation was requested, oldest first (the order in which
+            /// they were created), at most 200. When more orders were canceled, these are
+            /// the 200 oldest and `truncated` is true; the order update stream and read
+            /// paths report every one. Empty when `dry_run` is set, whatever
+            /// `listing_status` says. Retrying with the same `request_id` and criteria
+            /// within 120 seconds returns the original status, counts and timestamp, an
+            /// empty list, and `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It
+            /// requests no new cancellations. Read open orders for current state and use
+            /// order updates for final outcomes. An initial response without `dry_run` is
+            /// listed the same way, empty with
+            /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when its
+            /// `failed_cancels` include one of the 200 oldest matched orders and it
+            /// requested the cancellation of an order past those 200. When every
+            /// requested cancellation is among the 200 oldest, the initial response
+            /// lists them all.
             ///
             /// Field 7: `cancelled_orders`
             #[must_use]
@@ -46393,9 +46644,12 @@ pub mod __buffa {
             > {
                 self.0.reborrow().listing_status
             }
-            /// With `include_triggers`, the number of the account's triggers that matched
-            /// the filters when the request was accepted, each stopped unless `dry_run`
-            /// is set. Zero without `include_triggers`.
+            /// The number of the account's matching order lists whose working order
+            /// already filled, and with `include_triggers` also of its matching
+            /// triggers and of its lists still waiting on their working order, as they
+            /// were when the request was accepted, each stopped unless `dry_run` is
+            /// set. A list whose working order this request cancels shows as that
+            /// order in `cancelled_orders`.
             ///
             /// Field 11: `matched_triggers`
             #[must_use]
@@ -46444,8 +46698,10 @@ pub mod __buffa {
         /// =============================================================================
         ///
         /// CancelAllAfterRequest arms/disables a dead-man switch for automatic cancel-all.
-        /// When the switch fires, it follows the same order and trigger cancellation
-        /// rules as CancelAllOrders for the same scope. See CancelAllAfter.
+        /// When the switch fires, it follows the same order, order list and trigger
+        /// cancellation rules as CancelAllOrders for the same scope. Once the switch
+        /// is past its deadline, no order list of the account places its pending
+        /// member until the switch has fired. See CancelAllAfter.
         #[derive(Clone, Debug, Default)]
         pub struct CancelAllAfterRequestView<'a> {
             /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
@@ -49102,13 +49358,16 @@ pub mod __buffa {
             }
         }
         /// BatchCreateOrdersRequest places multiple orders in one request. A request can
-        /// be refused as a whole before admission, admitting nothing: for example an
-        /// invalid request_id or number of items, an item whose fields cannot be decoded
-        /// over REST (a malformed decimal, or more than one execution or sizing field),
-        /// or a failed authentication, permission or receive-window check. Once a
-        /// request reaches admission, each item is admitted or rejected on its own,
-        /// never all-or-nothing: a rejected item does not stop the other items from
-        /// being admitted.
+        /// be refused as a whole before admission, admitting nothing: for example a body
+        /// that is not valid JSON or that repeats a member, an invalid request_id or
+        /// number of items, or a failed authentication, permission or receive-window
+        /// check. An item whose fields cannot be decoded, such as one with more than one
+        /// execution field, an unknown enum name or a malformed number, depends on the
+        /// transport: over ConnectRPC the whole request is refused with
+        /// invalid_argument, and over REST that item alone is rejected with its own
+        /// code. Otherwise each item is admitted or rejected on its own, never
+        /// all-or-nothing: a rejected item, such as one with an unknown enum number,
+        /// does not stop the other items from being admitted.
         #[derive(Clone, Debug, Default)]
         pub struct BatchCreateOrdersRequestView<'a> {
             /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
@@ -55532,7 +55791,8 @@ pub mod __buffa {
         /// together once the working order fully executes and settles. They then
         /// behave as an OCO created with CreateOco: the first leg to reach its trigger
         /// price places its order for the remaining quantity; if that order fills only
-        /// partly, the other leg keeps protecting the rest. When the whole quantity
+        /// partly, the other leg, while it is still running, keeps protecting the rest.
+        /// When the whole quantity
         /// has traded, the leg whose order traded last ends COMPLETED and the other
         /// ends CANCELED. Cancelling either leg, the OCO with CancelOco, or the list
         /// cancels both. Both pay their fee in the quote asset.
@@ -71877,7 +72137,11 @@ pub mod __buffa {
             pub failure: ::core::option::Option<
                 ::buffa::EnumValue<super::super::ErrorCode>,
             >,
-            /// True when a bulk cancellation ended this list.
+            /// True when a cancel-all, CancelAllTriggers or the dead-man switch ended
+            /// this list, including by canceling one of its orders: its working order,
+            /// its pending limit or an exit of its pending OCO. The list then ends
+            /// LIST_CANCELED, unless its orders had filled its whole quantity first: a
+            /// list its fills completed ends LIST_ENDED, and this stays false.
             ///
             /// Field 15: `canceled_by_cancel_all`
             pub canceled_by_cancel_all: bool,
@@ -72798,7 +73062,11 @@ pub mod __buffa {
             ) -> ::core::option::Option<::buffa::EnumValue<super::super::ErrorCode>> {
                 self.0.reborrow().failure
             }
-            /// True when a bulk cancellation ended this list.
+            /// True when a cancel-all, CancelAllTriggers or the dead-man switch ended
+            /// this list, including by canceling one of its orders: its working order,
+            /// its pending limit or an exit of its pending OCO. The list then ends
+            /// LIST_CANCELED, unless its orders had filled its whole quantity first: a
+            /// list its fills completed ends LIST_ENDED, and this stays false.
             ///
             /// Field 15: `canceled_by_cancel_all`
             #[must_use]

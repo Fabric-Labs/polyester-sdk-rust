@@ -395,6 +395,16 @@ pub enum PolicyAction {
     /// READ_LENDING_SETTINGS; no other action grants it. Like READ_PNL, it is
     /// part of every sub-account's read floor.
     READ_LENDING_POSITIONS = 62i32,
+    /// Allow orders that may borrow: an order with allow_borrow needs it on top
+    /// of TRADE_SPOT and the market rules, and is refused without it, never
+    /// placed as an order that does not borrow. It moves no value out of the
+    /// account. Only the main account's owner, in a signed-in session, grants
+    /// it: adds it to a sub-account policy or a standard API key's policy,
+    /// changes a policy that holds it, or attaches one that holds it to a
+    /// sub-account or a standard API key. No default, read floor or
+    /// connected-app scope holds it, and no assistant, admin or strategy bot
+    /// key's policy: each is refused with AUTH_OWNER_GRANT_REQUIRED.
+    TRADE_MARGIN = 63i32,
 }
 impl PolicyAction {
     ///Idiomatic alias for [`Self::UNSPECIFIED`]; `Debug` prints the variant name.
@@ -574,6 +584,9 @@ impl PolicyAction {
     ///Idiomatic alias for [`Self::READ_LENDING_POSITIONS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ReadLendingPositions: Self = Self::READ_LENDING_POSITIONS;
+    ///Idiomatic alias for [`Self::TRADE_MARGIN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TradeMargin: Self = Self::TRADE_MARGIN;
 }
 impl ::core::default::Default for PolicyAction {
     fn default() -> Self {
@@ -728,6 +741,7 @@ impl ::buffa::Enumeration for PolicyAction {
             60i32 => ::core::option::Option::Some(Self::EXPORT_ORDER_HISTORY),
             61i32 => ::core::option::Option::Some(Self::EXPORT_TRADE_HISTORY),
             62i32 => ::core::option::Option::Some(Self::READ_LENDING_POSITIONS),
+            63i32 => ::core::option::Option::Some(Self::TRADE_MARGIN),
             _ => ::core::option::Option::None,
         }
     }
@@ -795,6 +809,7 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::EXPORT_ORDER_HISTORY => "EXPORT_ORDER_HISTORY",
             Self::EXPORT_TRADE_HISTORY => "EXPORT_TRADE_HISTORY",
             Self::READ_LENDING_POSITIONS => "READ_LENDING_POSITIONS",
+            Self::TRADE_MARGIN => "TRADE_MARGIN",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -920,6 +935,7 @@ impl ::buffa::Enumeration for PolicyAction {
             "READ_LENDING_POSITIONS" => {
                 ::core::option::Option::Some(Self::READ_LENDING_POSITIONS)
             }
+            "TRADE_MARGIN" => ::core::option::Option::Some(Self::TRADE_MARGIN),
             _ => ::core::option::Option::None,
         }
     }
@@ -984,6 +1000,7 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::EXPORT_ORDER_HISTORY,
             Self::EXPORT_TRADE_HISTORY,
             Self::READ_LENDING_POSITIONS,
+            Self::TRADE_MARGIN,
         ]
     }
 }
@@ -9402,7 +9419,8 @@ pub struct ApiKeyUpdateSpec {
     /// standard key. Only the main account's owner may select it, in a signed-in session
     /// with a fresh step-up proof. A promoted key must act for the main account,
     /// have an IP allowlist that admin keys accept, and have no policy that
-    /// allows a money-out action. An assistant key's purpose never changes, and
+    /// allows a money-out action or holds TRADE_MARGIN (PermissionDenied with
+    /// AUTH_OWNER_GRANT_REQUIRED). An assistant key's purpose never changes, and
     /// no key becomes or stops being a STRATEGY_BOT key.
     ///
     /// Field 7: `purpose`
@@ -20111,6 +20129,10 @@ pub enum SubaccountPermission {
     SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY = 40i32,
     /// View the sub-account's lending positions and its lending requests.
     SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS = 41i32,
+    /// Place orders that may borrow on the sub-account, subject to the
+    /// sub-account policy, which holds TRADE_MARGIN only when the main account's
+    /// owner grants it.
+    SUBACCOUNT_PERMISSION_TRADE_MARGIN = 42i32,
 }
 impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -20239,6 +20261,9 @@ impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ReadLendingPositions: Self = Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TradeMargin: Self = Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN;
 }
 impl ::core::default::Default for SubaccountPermission {
     fn default() -> Self {
@@ -20499,6 +20524,9 @@ impl ::buffa::Enumeration for SubaccountPermission {
                     Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS,
                 )
             }
+            42i32 => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -20624,6 +20652,9 @@ impl ::buffa::Enumeration for SubaccountPermission {
             }
             Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS => {
                 "SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS"
+            }
+            Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN => {
+                "SUBACCOUNT_PERMISSION_TRADE_MARGIN"
             }
         }
     }
@@ -20801,6 +20832,9 @@ impl ::buffa::Enumeration for SubaccountPermission {
                     Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS,
                 )
             }
+            "SUBACCOUNT_PERMISSION_TRADE_MARGIN" => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -20848,6 +20882,7 @@ impl ::buffa::Enumeration for SubaccountPermission {
             Self::SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY,
             Self::SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY,
             Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS,
+            Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN,
         ]
     }
 }
@@ -25347,9 +25382,9 @@ pub struct Subaccount {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub subaccount_policy_id: u64,
-    /// Owner-controlled security baseline for delegated interactive members on
-    /// protected sub-account actions. This does not apply to read-only real-time
-    /// subscriptions.
+    /// When true, accepting an invitation to this sub-account requires an enrolled
+    /// MFA factor and a recently MFA-elevated session. Existing members are not
+    /// removed or re-checked. Each action keeps its own MFA rules.
     ///
     /// Field 12: `require_member_mfa`
     #[serde(
@@ -27646,9 +27681,9 @@ pub struct SetSubaccountMemberMFARequirementRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub subaccount_id: u64,
-    /// When true, delegated interactive members must satisfy MFA requirements for
-    /// protected sub-account actions. This does not apply to read-only real-time
-    /// subscriptions.
+    /// When true, accepting an invitation to this sub-account requires an enrolled
+    /// MFA factor and a recently MFA-elevated session. Existing members are not
+    /// removed or re-checked. Each action keeps its own MFA rules.
     ///
     /// Field 2: `require_member_mfa`
     #[serde(
@@ -54619,6 +54654,14 @@ pub enum AuthErrorCode {
     /// the same session fails the same way. Answered with the ConnectRPC code
     /// `failed_precondition` (HTTP 400), AUTH_SESSION_CONTROLS_UNAVAILABLE.
     AUTH_SESSION_CONTROLS_UNAVAILABLE = 82i32,
+    /// The change would grant TRADE_MARGIN, which only the main account's owner
+    /// grants, in a signed-in session: add it to a sub-account policy or an API
+    /// key policy, change a policy that holds it, or attach one that holds it to
+    /// a sub-account or an API key. A sub-account member, an admin API key or a
+    /// connected app cannot. Only a standard API key's policy holds it: never an
+    /// assistant, admin or strategy bot key's, whoever asks. Nothing was
+    /// changed. HTTP 403, AUTH_OWNER_GRANT_REQUIRED.
+    AUTH_OWNER_GRANT_REQUIRED = 83i32,
 }
 impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -54864,6 +54907,9 @@ impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_SESSION_CONTROLS_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AuthSessionControlsUnavailable: Self = Self::AUTH_SESSION_CONTROLS_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::AUTH_OWNER_GRANT_REQUIRED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AuthOwnerGrantRequired: Self = Self::AUTH_OWNER_GRANT_REQUIRED;
 }
 impl ::core::default::Default for AuthErrorCode {
     fn default() -> Self {
@@ -55086,6 +55132,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
             82i32 => {
                 ::core::option::Option::Some(Self::AUTH_SESSION_CONTROLS_UNAVAILABLE)
             }
+            83i32 => ::core::option::Option::Some(Self::AUTH_OWNER_GRANT_REQUIRED),
             _ => ::core::option::Option::None,
         }
     }
@@ -55211,6 +55258,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
             Self::AUTH_SESSION_CONTROLS_UNAVAILABLE => {
                 "AUTH_SESSION_CONTROLS_UNAVAILABLE"
             }
+            Self::AUTH_OWNER_GRANT_REQUIRED => "AUTH_OWNER_GRANT_REQUIRED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -55460,6 +55508,9 @@ impl ::buffa::Enumeration for AuthErrorCode {
             "AUTH_SESSION_CONTROLS_UNAVAILABLE" => {
                 ::core::option::Option::Some(Self::AUTH_SESSION_CONTROLS_UNAVAILABLE)
             }
+            "AUTH_OWNER_GRANT_REQUIRED" => {
+                ::core::option::Option::Some(Self::AUTH_OWNER_GRANT_REQUIRED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -55546,6 +55597,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
             Self::AUTH_SESSION_ENDED,
             Self::AUTH_SESSION_IDEMPOTENCY_CONFLICT,
             Self::AUTH_SESSION_CONTROLS_UNAVAILABLE,
+            Self::AUTH_OWNER_GRANT_REQUIRED,
         ]
     }
 }
@@ -80742,7 +80794,8 @@ pub mod __buffa {
             /// standard key. Only the main account's owner may select it, in a signed-in session
             /// with a fresh step-up proof. A promoted key must act for the main account,
             /// have an IP allowlist that admin keys accept, and have no policy that
-            /// allows a money-out action. An assistant key's purpose never changes, and
+            /// allows a money-out action or holds TRADE_MARGIN (PermissionDenied with
+            /// AUTH_OWNER_GRANT_REQUIRED). An assistant key's purpose never changes, and
             /// no key becomes or stops being a STRATEGY_BOT key.
             ///
             /// Field 7: `purpose`
@@ -81185,7 +81238,8 @@ pub mod __buffa {
             /// standard key. Only the main account's owner may select it, in a signed-in session
             /// with a fresh step-up proof. A promoted key must act for the main account,
             /// have an IP allowlist that admin keys accept, and have no policy that
-            /// allows a money-out action. An assistant key's purpose never changes, and
+            /// allows a money-out action or holds TRADE_MARGIN (PermissionDenied with
+            /// AUTH_OWNER_GRANT_REQUIRED). An assistant key's purpose never changes, and
             /// no key becomes or stops being a STRATEGY_BOT key.
             ///
             /// Field 7: `purpose`
@@ -102909,9 +102963,9 @@ pub mod __buffa {
             ///
             /// Field 9: `subaccount_policy_id`
             pub subaccount_policy_id: u64,
-            /// Owner-controlled security baseline for delegated interactive members on
-            /// protected sub-account actions. This does not apply to read-only real-time
-            /// subscriptions.
+            /// When true, accepting an invitation to this sub-account requires an enrolled
+            /// MFA factor and a recently MFA-elevated session. Existing members are not
+            /// removed or re-checked. Each action keeps its own MFA rules.
             ///
             /// Field 12: `require_member_mfa`
             pub require_member_mfa: bool,
@@ -103673,9 +103727,9 @@ pub mod __buffa {
             pub fn subaccount_policy_id(&self) -> u64 {
                 self.0.reborrow().subaccount_policy_id
             }
-            /// Owner-controlled security baseline for delegated interactive members on
-            /// protected sub-account actions. This does not apply to read-only real-time
-            /// subscriptions.
+            /// When true, accepting an invitation to this sub-account requires an enrolled
+            /// MFA factor and a recently MFA-elevated session. Existing members are not
+            /// removed or re-checked. Each action keeps its own MFA rules.
             ///
             /// Field 12: `require_member_mfa`
             #[must_use]
@@ -107261,9 +107315,9 @@ pub mod __buffa {
             ///
             /// Field 1: `subaccount_id`
             pub subaccount_id: u64,
-            /// When true, delegated interactive members must satisfy MFA requirements for
-            /// protected sub-account actions. This does not apply to read-only real-time
-            /// subscriptions.
+            /// When true, accepting an invitation to this sub-account requires an enrolled
+            /// MFA factor and a recently MFA-elevated session. Existing members are not
+            /// removed or re-checked. Each action keeps its own MFA rules.
             ///
             /// Field 2: `require_member_mfa`
             pub require_member_mfa: bool,
@@ -107526,9 +107580,9 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> u64 {
                 self.0.reborrow().subaccount_id
             }
-            /// When true, delegated interactive members must satisfy MFA requirements for
-            /// protected sub-account actions. This does not apply to read-only real-time
-            /// subscriptions.
+            /// When true, accepting an invitation to this sub-account requires an enrolled
+            /// MFA factor and a recently MFA-elevated session. Existing members are not
+            /// removed or re-checked. Each action keeps its own MFA rules.
             ///
             /// Field 2: `require_member_mfa`
             #[must_use]

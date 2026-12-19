@@ -551,6 +551,9 @@ pub trait PolicyService: Send + Sync + 'static {
     /// Create a new sub-account policy template (optionally attach to a sub-account).
     /// A sub-account a strategy bot holds or held keeps the bot's trading-only
     /// policy: FailedPrecondition with AUTH_STRATEGY_BOT_MANAGED.
+    /// Only the main account's owner, in a signed-in session, creates a policy
+    /// that holds TRADE_MARGIN, or attaches one to a sub-account: anyone else is
+    /// PermissionDenied with AUTH_OWNER_GRANT_REQUIRED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -582,6 +585,9 @@ pub trait PolicyService: Send + Sync + 'static {
     /// locked policy: PermissionDenied with AUTH_ADMIN_KEY_FORBIDDEN_TARGET.
     /// A sub-account a strategy bot holds or held keeps the bot's trading-only
     /// policy: FailedPrecondition with AUTH_STRATEGY_BOT_MANAGED.
+    /// Only the main account's owner, in a signed-in session, changes a policy
+    /// whose result holds TRADE_MARGIN, including a policy that already holds
+    /// it: anyone else is PermissionDenied with AUTH_OWNER_GRANT_REQUIRED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -638,6 +644,9 @@ pub trait PolicyService: Send + Sync + 'static {
     /// policy: attaching or applying another is FailedPrecondition with
     /// AUTH_STRATEGY_BOT_MANAGED. Once the bot's access has ended, its policy
     /// can be cleared.
+    /// Only the main account's owner, in a signed-in session, attaches or
+    /// applies a policy that holds TRADE_MARGIN: anyone else is
+    /// PermissionDenied with AUTH_OWNER_GRANT_REQUIRED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -711,6 +720,10 @@ pub trait PolicyService: Send + Sync + 'static {
         >,
     > + Send;
     /// Create a new API key policy template.
+    /// Only the main account's owner, in a signed-in session, creates a policy
+    /// that holds TRADE_MARGIN, and assigns one only to a standard key: anyone
+    /// else, or an assignment to an assistant or admin key, is PermissionDenied
+    /// with AUTH_OWNER_GRANT_REQUIRED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -739,6 +752,10 @@ pub trait PolicyService: Send + Sync + 'static {
     /// returns FailedPrecondition with AUTH_ASSISTANT_KEY_ACTION_NOT_ALLOWED, and
     /// to a policy attached to an admin API key FailedPrecondition with
     /// AUTH_ADMIN_KEY_ACTION_NOT_ALLOWED.
+    /// Only the main account's owner, in a signed-in session, changes a policy
+    /// whose result holds TRADE_MARGIN, including a policy that already holds
+    /// it, and only while no assistant, admin or strategy bot key holds the
+    /// policy: otherwise PermissionDenied with AUTH_OWNER_GRANT_REQUIRED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -798,6 +815,11 @@ pub trait PolicyService: Send + Sync + 'static {
     /// (AUTH_ADMIN_KEY_SCOPE_EXCEEDED), each PermissionDenied. Attaching a
     /// money-out policy to an admin key returns FailedPrecondition with
     /// AUTH_ADMIN_KEY_ACTION_NOT_ALLOWED.
+    /// Only the main account's owner, in a signed-in session, attaches or
+    /// applies a policy that holds TRADE_MARGIN, and only to a standard key: an
+    /// admin API key, a sub-account member, or a target that is an assistant,
+    /// admin or strategy bot key is PermissionDenied with
+    /// AUTH_OWNER_GRANT_REQUIRED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -2819,7 +2841,8 @@ pub trait ApiKeyService: Send + Sync + 'static {
     /// The acting caller's root account must have accepted the current terms;
     /// otherwise FailedPrecondition with AUTH_TERMS_NOT_ACCEPTED is returned. A
     /// policy that allows a money-out action returns FailedPrecondition with
-    /// AUTH_ASSISTANT_KEY_ACTION_NOT_ALLOWED. A new key is registered only with
+    /// AUTH_ASSISTANT_KEY_ACTION_NOT_ALLOWED, and one that holds TRADE_MARGIN
+    /// PermissionDenied with AUTH_OWNER_GRANT_REQUIRED. A new key is registered only with
     /// the registration proof and deadline the assistant issued with it
     /// (PrepareAssistantKeys), before that deadline: a missing or failing proof
     /// returns InvalidArgument with AUTH_ASSISTANT_KEY_PROOF_INVALID, a passed

@@ -1314,13 +1314,17 @@ pub enum TriggerFailureReason {
     TRIGGER_FAILURE_REASON_POV_RATE_INVALID = 254i32,
     /// The POV order's duration was outside 60000 to 86400000 milliseconds.
     TRIGGER_FAILURE_REASON_POV_DURATION_INVALID = 255i32,
-    /// One leg of an OCO placed its fourth order and quantity was still left, so
-    /// that leg ended instead of placing another. The other leg keeps protecting
-    /// the rest.
+    /// A standalone OCO leg's fourth admitted exit order ended with quantity still
+    /// left to trade. That leg failed and places no more exits. The other leg can
+    /// still protect the remainder while it is running. A paused leg protects
+    /// nothing until it is resumed. When the last leg ends, the OCO releases its
+    /// remaining reserve and ceases to protect any untraded quantity.
     TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT = 318i32,
     /// The market's order book held its maximum number of resting orders, so
     /// the child order could not rest.
     TRIGGER_FAILURE_REASON_CELL_BOOK_FULL = 322i32,
+    /// The TWAP's slice size variance was above 2000 basis points.
+    TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID = 329i32,
     /// The terminal state did not contain a failure reason.
     TRIGGER_FAILURE_REASON_MISSING_REASON_CODE = 998i32,
     /// An internal invariant or processing failure caused the trigger to fail.
@@ -1633,6 +1637,9 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const CellBookFull: Self = Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TwapSizeVarianceInvalid: Self = Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MissingReasonCode: Self = Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE;
@@ -2199,6 +2206,11 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             322i32 => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL)
             }
+            329i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID,
+                )
+            }
             998i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -2516,6 +2528,9 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             }
             Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL => {
                 "TRIGGER_FAILURE_REASON_CELL_BOOK_FULL"
+            }
+            Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID => {
+                "TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID"
             }
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE => {
                 "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE"
@@ -2995,6 +3010,11 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             "TRIGGER_FAILURE_REASON_CELL_BOOK_FULL" => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL)
             }
+            "TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID,
+                )
+            }
             "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -3110,6 +3130,7 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
             Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
             Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL,
+            Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID,
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
             Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR,
         ]
@@ -5832,6 +5853,32 @@ pub struct TwapTrigger {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
     )]
     pub slice_interval_ms: i64,
+    /// Randomize each slice's start within its own interval. Slices still run in
+    /// order, one per interval, and the last one still starts before duration_ms
+    /// has passed. Defaults to false.
+    ///
+    /// Field 6: `jitter_enabled`
+    #[serde(
+        rename = "jitterEnabled",
+        alias = "jitter_enabled",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub jitter_enabled: bool,
+    /// Vary each slice's size around the even slice by up to this many basis
+    /// points of it, in whole lots of the pair's step size. The total quantity is
+    /// unchanged: the last slice takes what is left. A TWAP whose even slice is
+    /// too small to move by a whole lot places even slices. 0, the default,
+    /// places even slices. At most 2000 (20 %).
+    ///
+    /// Field 7: `slice_size_variance_bps`
+    #[serde(
+        rename = "sliceSizeVarianceBps",
+        alias = "slice_size_variance_bps",
+        with = "::buffa::json_helpers::int32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i32"
+    )]
+    pub slice_size_variance_bps: i32,
     #[serde(flatten)]
     pub execution: ::core::option::Option<__buffa::oneof::twap_trigger::Execution>,
     #[serde(skip)]
@@ -5844,6 +5891,8 @@ impl ::core::fmt::Debug for TwapTrigger {
             .field("side", &self.side)
             .field("duration_ms", &self.duration_ms)
             .field("slice_interval_ms", &self.slice_interval_ms)
+            .field("jitter_enabled", &self.jitter_enabled)
+            .field("slice_size_variance_bps", &self.slice_size_variance_bps)
             .field("execution", &self.execution)
             .finish()
     }
@@ -5907,6 +5956,15 @@ impl ::buffa::Message for TwapTrigger {
                 }
             }
         }
+        if self.jitter_enabled {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.slice_size_variance_bps != 0i32 {
+            size
+                += 1u32
+                    + ::buffa::types::int32_encoded_len(self.slice_size_variance_bps)
+                        as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -5948,6 +6006,12 @@ impl ::buffa::Message for TwapTrigger {
                     x.write_to(__cache, buf);
                 }
             }
+        }
+        if self.jitter_enabled {
+            ::buffa::types::put_bool_field(6u32, self.jitter_enabled, buf);
+        }
+        if self.slice_size_variance_bps != 0i32 {
+            ::buffa::types::put_int32_field(7u32, self.slice_size_variance_bps, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6023,6 +6087,20 @@ impl ::buffa::Message for TwapTrigger {
                     );
                 }
             }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.jitter_enabled = ::buffa::types::decode_bool(buf)?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.slice_size_variance_bps = ::buffa::types::decode_int32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -6035,6 +6113,8 @@ impl ::buffa::Message for TwapTrigger {
         self.duration_ms = 0i64;
         self.slice_interval_ms = 0i64;
         self.execution = ::core::option::Option::None;
+        self.jitter_enabled = false;
+        self.slice_size_variance_bps = 0i32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6067,6 +6147,8 @@ impl<'de> serde::Deserialize<'de> for TwapTrigger {
                 > = None;
                 let mut __f_duration_ms: ::core::option::Option<i64> = None;
                 let mut __f_slice_interval_ms: ::core::option::Option<i64> = None;
+                let mut __f_jitter_enabled: ::core::option::Option<bool> = None;
+                let mut __f_slice_size_variance_bps: ::core::option::Option<i32> = None;
                 let mut __oneof_execution: ::core::option::Option<
                     __buffa::oneof::twap_trigger::Execution,
                 > = None;
@@ -6117,6 +6199,36 @@ impl<'de> serde::Deserialize<'de> for TwapTrigger {
                                         d: D,
                                     ) -> ::core::result::Result<i64, D::Error> {
                                         ::buffa::json_helpers::int64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "jitterEnabled" | "jitter_enabled" => {
+                            __f_jitter_enabled = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "sliceSizeVarianceBps" | "slice_size_variance_bps" => {
+                            __f_slice_size_variance_bps = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = i32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<i32, D::Error> {
+                                        ::buffa::json_helpers::int32::deserialize(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -6184,6 +6296,12 @@ impl<'de> serde::Deserialize<'de> for TwapTrigger {
                 }
                 if let ::core::option::Option::Some(v) = __f_slice_interval_ms {
                     __r.slice_interval_ms = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_jitter_enabled {
+                    __r.jitter_enabled = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_slice_size_variance_bps {
+                    __r.slice_size_variance_bps = v;
                 }
                 __r.execution = __oneof_execution;
                 Ok(__r)
@@ -8838,17 +8956,20 @@ pub const __OCO_LEG_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::ty
 /// and its stop-loss above it.
 ///
 /// The first leg to reach its trigger price places its order for the OCO's
-/// remaining quantity. If that order fills only partly, the other leg keeps
-/// protecting the rest: when its own trigger price is reached it cancels the
-/// working order and places its own for what is left. When the whole quantity
-/// has been traded, the leg whose order traded last ends COMPLETED and the
-/// other ends CANCELED with reason OCO. Cancelling either leg, or the OCO with
-/// CancelOco, cancels both.
+/// remaining quantity. If that order fills only partly, the other leg, while it
+/// is still running, keeps protecting the rest: when its own trigger price is
+/// reached it cancels the working order and places its own for what is left.
+/// When the whole quantity has been traded, the leg whose order traded last
+/// ends COMPLETED and the other ends CANCELED with reason OCO. Cancelling
+/// either leg, or the OCO with CancelOco, cancels both.
 ///
 /// Each leg places at most 4 orders. When a leg's fourth order ends and
 /// quantity is still left, that leg ends FAILED with reason LEG_CHILD_LIMIT
-/// instead of placing another; the other leg keeps protecting the rest. A fire
-/// the exchange refused placed no order and doesn't count.
+/// instead of placing another. The other leg keeps protecting the rest only
+/// while it is still running: when it also reaches its limit, or has already
+/// ended, no leg is left, the remaining reserve is released and the unsold
+/// quantity has no exit. A fire the exchange refused placed no order and
+/// doesn't count.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -13623,7 +13744,11 @@ pub struct CancelAllTriggersRequest {
     /// canceling STOP_LOSS leaves the take-profit or trailing leg attached to
     /// the same order active. An OCO's two legs end together: when either
     /// matches, both are canceled and counted, so canceling STOP_LOSS also
-    /// cancels the take-profit of an OCO whose stop-loss matches.
+    /// cancels the take-profit of an OCO whose stop-loss matches. Without a type
+    /// filter, the request also ends the account's matching order lists whose
+    /// pending member was not placed yet, matched by that member's side; their
+    /// working orders keep working as plain orders. The type filter itself never
+    /// selects an order list.
     ///
     /// Field 6: `trigger_types`
     #[serde(
@@ -22923,6 +23048,20 @@ pub mod __buffa {
             ///
             /// Field 3: `slice_interval_ms`
             pub slice_interval_ms: i64,
+            /// Randomize each slice's start within its own interval. Slices still run in
+            /// order, one per interval, and the last one still starts before duration_ms
+            /// has passed. Defaults to false.
+            ///
+            /// Field 6: `jitter_enabled`
+            pub jitter_enabled: bool,
+            /// Vary each slice's size around the even slice by up to this many basis
+            /// points of it, in whole lots of the pair's step size. The total quantity is
+            /// unchanged: the last slice takes what is left. A TWAP whose even slice is
+            /// too small to move by a whole lot places even slices. 0, the default,
+            /// places even slices. At most 2000 (20 %).
+            ///
+            /// Field 7: `slice_size_variance_bps`
+            pub slice_size_variance_bps: i32,
             pub execution: ::core::option::Option<
                 super::super::__buffa::view::oneof::twap_trigger::Execution<'a>,
             >,
@@ -22981,6 +23120,22 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Varint,
                         )?;
                         view.slice_interval_ms = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.jitter_enabled = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.slice_size_variance_bps = ::buffa::types::decode_int32(
+                            &mut cur,
+                        )?;
                     }
                     4u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -23076,6 +23231,8 @@ pub mod __buffa {
                     side: self.side,
                     duration_ms: self.duration_ms,
                     slice_interval_ms: self.slice_interval_ms,
+                    jitter_enabled: self.jitter_enabled,
+                    slice_size_variance_bps: self.slice_size_variance_bps,
                     execution: match self.execution.as_ref() {
                         ::core::option::Option::Some(v) => {
                             ::core::option::Option::Some(
@@ -23158,6 +23315,16 @@ pub mod __buffa {
                         }
                     }
                 }
+                if self.jitter_enabled {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.slice_size_variance_bps != 0i32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int32_encoded_len(
+                                self.slice_size_variance_bps,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -23205,6 +23372,16 @@ pub mod __buffa {
                         }
                     }
                 }
+                if self.jitter_enabled {
+                    ::buffa::types::put_bool_field(6u32, self.jitter_enabled, buf);
+                }
+                if self.slice_size_variance_bps != 0i32 {
+                    ::buffa::types::put_int32_field(
+                        7u32,
+                        self.slice_size_variance_bps,
+                        buf,
+                    );
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -23243,6 +23420,20 @@ pub mod __buffa {
                         .serialize_entry(
                             "sliceIntervalMs",
                             &::buffa::json_helpers::ProtoJson(&self.slice_interval_ms),
+                        )?;
+                }
+                if self.jitter_enabled {
+                    __map.serialize_entry("jitterEnabled", &self.jitter_enabled)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i32(
+                    &self.slice_size_variance_bps,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "sliceSizeVarianceBps",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.slice_size_variance_bps,
+                            ),
                         )?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.execution {
@@ -23376,6 +23567,26 @@ pub mod __buffa {
             #[must_use]
             pub fn slice_interval_ms(&self) -> i64 {
                 self.0.reborrow().slice_interval_ms
+            }
+            /// Randomize each slice's start within its own interval. Slices still run in
+            /// order, one per interval, and the last one still starts before duration_ms
+            /// has passed. Defaults to false.
+            ///
+            /// Field 6: `jitter_enabled`
+            #[must_use]
+            pub fn jitter_enabled(&self) -> bool {
+                self.0.reborrow().jitter_enabled
+            }
+            /// Vary each slice's size around the even slice by up to this many basis
+            /// points of it, in whole lots of the pair's step size. The total quantity is
+            /// unchanged: the last slice takes what is left. A TWAP whose even slice is
+            /// too small to move by a whole lot places even slices. 0, the default,
+            /// places even slices. At most 2000 (20 %).
+            ///
+            /// Field 7: `slice_size_variance_bps`
+            #[must_use]
+            pub fn slice_size_variance_bps(&self) -> i32 {
+                self.0.reborrow().slice_size_variance_bps
             }
             /// Oneof `execution`.
             #[must_use]
@@ -27200,17 +27411,20 @@ pub mod __buffa {
         /// and its stop-loss above it.
         ///
         /// The first leg to reach its trigger price places its order for the OCO's
-        /// remaining quantity. If that order fills only partly, the other leg keeps
-        /// protecting the rest: when its own trigger price is reached it cancels the
-        /// working order and places its own for what is left. When the whole quantity
-        /// has been traded, the leg whose order traded last ends COMPLETED and the
-        /// other ends CANCELED with reason OCO. Cancelling either leg, or the OCO with
-        /// CancelOco, cancels both.
+        /// remaining quantity. If that order fills only partly, the other leg, while it
+        /// is still running, keeps protecting the rest: when its own trigger price is
+        /// reached it cancels the working order and places its own for what is left.
+        /// When the whole quantity has been traded, the leg whose order traded last
+        /// ends COMPLETED and the other ends CANCELED with reason OCO. Cancelling
+        /// either leg, or the OCO with CancelOco, cancels both.
         ///
         /// Each leg places at most 4 orders. When a leg's fourth order ends and
         /// quantity is still left, that leg ends FAILED with reason LEG_CHILD_LIMIT
-        /// instead of placing another; the other leg keeps protecting the rest. A fire
-        /// the exchange refused placed no order and doesn't count.
+        /// instead of placing another. The other leg keeps protecting the rest only
+        /// while it is still running: when it also reaches its limit, or has already
+        /// ended, no leg is left, the remaining reserve is released and the unsold
+        /// quantity has no exit. A fire the exchange refused placed no order and
+        /// doesn't count.
         #[derive(Clone, Debug, Default)]
         pub struct OcoIntentView<'a> {
             /// Stable numeric pair ID from GetSpotConfig.
@@ -34893,7 +35107,11 @@ pub mod __buffa {
             /// canceling STOP_LOSS leaves the take-profit or trailing leg attached to
             /// the same order active. An OCO's two legs end together: when either
             /// matches, both are canceled and counted, so canceling STOP_LOSS also
-            /// cancels the take-profit of an OCO whose stop-loss matches.
+            /// cancels the take-profit of an OCO whose stop-loss matches. Without a type
+            /// filter, the request also ends the account's matching order lists whose
+            /// pending member was not placed yet, matched by that member's side; their
+            /// working orders keep working as plain orders. The type filter itself never
+            /// selects an order list.
             ///
             /// Field 6: `trigger_types`
             pub trigger_types: ::buffa::RepeatedView<
@@ -35359,7 +35577,11 @@ pub mod __buffa {
             /// canceling STOP_LOSS leaves the take-profit or trailing leg attached to
             /// the same order active. An OCO's two legs end together: when either
             /// matches, both are canceled and counted, so canceling STOP_LOSS also
-            /// cancels the take-profit of an OCO whose stop-loss matches.
+            /// cancels the take-profit of an OCO whose stop-loss matches. Without a type
+            /// filter, the request also ends the account's matching order lists whose
+            /// pending member was not placed yet, matched by that member's side; their
+            /// working orders keep working as plain orders. The type filter itself never
+            /// selects an order list.
             ///
             /// Field 6: `trigger_types`
             #[must_use]
