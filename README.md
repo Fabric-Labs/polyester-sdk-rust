@@ -5,9 +5,9 @@ and automation. Parity with `polyester-sdk-go` and `polyester-sdk-python`, built
 on [Connect for Rust](https://github.com/connectrpc/connect-rust) (Buffa + Connect
 **0.8.x**) and the checked-in `src/gen/` protobuf bundle.
 
-**Status:** `0.33.0` (git tag `v0.33.0`). Pre-1.0: minor releases may break the API.
+**Status:** `0.34.0` (git tag `v0.34.0`). Pre-1.0: minor releases may break the API.
 The Go, Python and Rust SDKs are released together. Their versions match unless a
-change breaks only one SDK's API: Rust 0.33.0 is the release of Go 0.35.0 and Python 0.34.0.
+change breaks only one SDK's API: Rust 0.34.0 is the release of Go 0.36.0 and Python 0.35.0.
 Licensed under the [Apache License 2.0](LICENSE). API-key only; no browser login or JWT flows.
 
 **MSRV:** Rust 1.90+
@@ -173,7 +173,7 @@ crates.io: https://crates.io/crates/polyester-sdk
 
 ```toml
 [dependencies]
-polyester-sdk = "0.33.0"
+polyester-sdk = "0.34.0"
 ```
 
 Realtime (Centrifugo) and on-chain Funding helpers are always included. Every
@@ -184,7 +184,7 @@ To pin a git tag instead of crates.io:
 
 ```toml
 [dependencies]
-polyester-sdk = { git = "https://github.com/Fabric-Labs/polyester-sdk-rust", tag = "v0.33.0" }
+polyester-sdk = { git = "https://github.com/Fabric-Labs/polyester-sdk-rust", tag = "v0.34.0" }
 ```
 
 For development from a git checkout:
@@ -206,7 +206,7 @@ call, so set `default-features = false` and pick what you use:
 
 ```toml
 [dependencies]
-polyester-sdk = { version = "0.33.0", default-features = false, features = ["marketdata", "orderbook", "triggers"] }
+polyester-sdk = { version = "0.34.0", default-features = false, features = ["marketdata", "orderbook", "triggers"] }
 ```
 
 Always compiled, whatever the features: `Client` and `Config`, the transport,
