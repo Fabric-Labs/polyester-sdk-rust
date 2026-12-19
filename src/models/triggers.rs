@@ -45,8 +45,9 @@ pub struct CreateTriggerParams {
     pub time_in_force: Option<CreateTimeInForce>,
     pub subaccount_id: SubAccountScope,
     /// Stable identity for this logical trigger. Persist and reuse it on retries.
-    /// 1 to 36 bytes of UTF-8, sent exactly as given; an empty or longer ID is
-    /// refused before sending with `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`.
+    /// 1 to 36 bytes of UTF-8 without NUL (U+0000), sent exactly as given; an
+    /// empty or longer ID, or one with NUL, is refused before sending with
+    /// `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID`.
     pub client_trigger_id: String,
     pub post_only: bool,
     pub activation_price: Option<Price>,
@@ -386,10 +387,10 @@ pub struct ListTriggersOpts {
     /// and for 90 seconds after it ends, so it can match several triggers:
     /// add `symbol` and `trigger_type` to keep one ID's scope. An empty
     /// result does not prove a create in flight failed. It follows the
-    /// create's rule, 1 to 36 bytes of UTF-8; another ID is refused with
-    /// `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID` before sending. An OCO's legs
-    /// have no client trigger ID: find them by `client_list_id`. `None`
-    /// lists every trigger.
+    /// create's rule, 1 to 36 bytes of UTF-8 without NUL (U+0000); another ID
+    /// is refused with `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID` before sending.
+    /// An OCO's legs have no client trigger ID: find them by
+    /// `client_list_id`. `None` lists every trigger.
     pub client_trigger_id: Option<String>,
 }
 
