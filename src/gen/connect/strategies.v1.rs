@@ -2538,16 +2538,16 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// at least the quote asset its settings spend, fees included
     /// (ExplainStrategyResponse.required_funding); the funding account must hold
     /// the funding; and the caller must be under their bot cap. A
-    /// finished backtest will be required once backtests are available. A
-    /// proposal expires 24 hours after it is recorded.
+    /// finished backtest is not required yet. A proposal expires 24 hours after
+    /// it is recorded.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, FUNDING_INVALID
     /// or FUNDING_BELOW_SPEND.
     /// - NOT_FOUND: STRATEGY_NOT_FOUND, for another account's strategy as for
     /// an unknown one; REVISION_NOT_FOUND; or FUNDING_SUBACCOUNT_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID, SCENARIOS_FAILING,
-    /// BACKTEST_MISSING, MARKET_NOT_ALLOWED, INSUFFICIENT_FUNDS,
-    /// FUNDING_SOURCE_IS_BOT or BOT_CAP_REACHED.
+    /// MARKET_NOT_ALLOWED, INSUFFICIENT_FUNDS, FUNDING_SOURCE_IS_BOT or
+    /// BOT_CAP_REACHED. BACKTEST_MISSING is not returned yet.
     /// - RESOURCE_EXHAUSTED: INDICATOR_SETTINGS_LIMIT_REACHED.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original proposal stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.

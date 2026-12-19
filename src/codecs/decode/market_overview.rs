@@ -78,6 +78,7 @@ pub fn market_overview_entry_from_proto(msg: &ProtoMarketOverview) -> Result<Mar
             .stats_7d
             .as_option()
             .map(rolling_window_stats_from_proto),
+        version: msg.version,
     })
 }
 
@@ -647,5 +648,38 @@ mod tests {
 
         let none = market_overview_entry_from_proto(&ProtoMarketOverview::default()).unwrap();
         assert_eq!(none.price_band, None);
+    }
+
+    // A row's version reads exactly from the wire and from ProtoJSON, where it
+    // is a decimal string, and is 0 when the server does not send it.
+    #[test]
+    fn overview_version_reads_from_binary_and_protojson() {
+        use buffa::Message;
+        let version = 1_800_000_000_123_456_789u64;
+        let message = ProtoMarketOverview {
+            symbol_id: 1,
+            version,
+            ..Default::default()
+        };
+        let wire = ProtoMarketOverview::decode_from_slice(&message.encode_to_vec()).unwrap();
+        assert_eq!(
+            market_overview_entry_from_proto(&wire).unwrap().version,
+            version
+        );
+        let json: ProtoMarketOverview =
+            serde_json::from_str(r#"{"symbolId":1,"version":"1800000000123456789"}"#).unwrap();
+        assert_eq!(
+            market_overview_entry_from_proto(&json).unwrap().version,
+            version
+        );
+        assert_eq!(
+            serde_json::to_value(&message).unwrap()["version"],
+            "1800000000123456789"
+        );
+        let unset = ProtoMarketOverview {
+            symbol_id: 1,
+            ..Default::default()
+        };
+        assert_eq!(market_overview_entry_from_proto(&unset).unwrap().version, 0);
     }
 }

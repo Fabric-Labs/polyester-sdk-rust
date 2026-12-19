@@ -8807,7 +8807,8 @@ pub struct CreateStatementExportRequest {
     pub start_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// End of the statement period (UTC), exclusive, by
     /// 2262-04-11T23:47:16Z. A period still open when the export is created
-    /// ends at that instant; see StatementExport.complete_through.
+    /// ends at that instant; the export reports it as its complete-through
+    /// time.
     ///
     /// Field 3: `end_time`
     #[serde(
@@ -8866,8 +8867,8 @@ pub struct CreateStatementExportRequest {
     )]
     pub r#type: ::buffa::EnumValue<StatementExportType>,
     /// Trading symbol ID for ORDER_HISTORY or TRADE_HISTORY. Zero or omitted
-    /// selects all symbols. An unknown ID is refused. Leave asset_id and
-    /// reporting_currency unset for these two types.
+    /// selects all symbols. An unknown ID is refused. Leave the asset and the
+    /// reporting currency unset for these two types.
     ///
     /// Field 9: `symbol_id`
     #[serde(
@@ -23159,7 +23160,8 @@ pub mod __buffa {
             >,
             /// End of the statement period (UTC), exclusive, by
             /// 2262-04-11T23:47:16Z. A period still open when the export is created
-            /// ends at that instant; see StatementExport.complete_through.
+            /// ends at that instant; the export reports it as its complete-through
+            /// time.
             ///
             /// Field 3: `end_time`
             pub end_time: ::buffa::MessageFieldView<
@@ -23193,8 +23195,8 @@ pub mod __buffa {
             /// Field 6: `type`
             pub r#type: ::buffa::EnumValue<super::super::StatementExportType>,
             /// Trading symbol ID for ORDER_HISTORY or TRADE_HISTORY. Zero or omitted
-            /// selects all symbols. An unknown ID is refused. Leave asset_id and
-            /// reporting_currency unset for these two types.
+            /// selects all symbols. An unknown ID is refused. Leave the asset and the
+            /// reporting currency unset for these two types.
             ///
             /// Field 9: `symbol_id`
             pub symbol_id: u32,
@@ -23713,7 +23715,8 @@ pub mod __buffa {
             }
             /// End of the statement period (UTC), exclusive, by
             /// 2262-04-11T23:47:16Z. A period still open when the export is created
-            /// ends at that instant; see StatementExport.complete_through.
+            /// ends at that instant; the export reports it as its complete-through
+            /// time.
             ///
             /// Field 3: `end_time`
             #[must_use]
@@ -23768,8 +23771,8 @@ pub mod __buffa {
                 self.0.reborrow().r#type
             }
             /// Trading symbol ID for ORDER_HISTORY or TRADE_HISTORY. Zero or omitted
-            /// selects all symbols. An unknown ID is refused. Leave asset_id and
-            /// reporting_currency unset for these two types.
+            /// selects all symbols. An unknown ID is refused. Leave the asset and the
+            /// reporting currency unset for these two types.
             ///
             /// Field 9: `symbol_id`
             #[must_use]

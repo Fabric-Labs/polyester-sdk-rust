@@ -2126,6 +2126,20 @@ pub struct AssetChainVariant {
     pub supply_observed_at: ::buffa::MessageField<
         ::buffa_types::google::protobuf::Timestamp,
     >,
+    /// Zipped asset group of this route: the group_id to pass to
+    /// ChainAnalyticsService.GetZippedAssetSupplyGroup, which returns one supply
+    /// series for each enabled route in the group that belongs to a Polyester
+    /// asset. Several routes can share a group. A group ID can change when asset listings change, so read it from
+    /// this response instead of hard-coding or storing it.
+    ///
+    /// Field 17: `group_id`
+    #[serde(
+        rename = "groupId",
+        alias = "group_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub group_id: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -2148,6 +2162,7 @@ impl ::core::fmt::Debug for AssetChainVariant {
             .field("withdrawal_status", &self.withdrawal_status)
             .field("supply_status", &self.supply_status)
             .field("supply_observed_at", &self.supply_observed_at)
+            .field("group_id", &self.group_id)
             .finish()
     }
 }
@@ -2251,6 +2266,9 @@ impl ::buffa::Message for AssetChainVariant {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.group_id.is_empty() {
+            size += 2u32 + ::buffa::types::string_encoded_len(&self.group_id) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -2315,6 +2333,9 @@ impl ::buffa::Message for AssetChainVariant {
         if self.supply_observed_at.is_set() {
             ::buffa::types::put_len_delimited_header(16u32, __cache.consume_next(), buf);
             self.supply_observed_at.write_to(__cache, buf);
+        }
+        if !self.group_id.is_empty() {
+            ::buffa::types::put_string_field(17u32, &self.group_id, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -2444,6 +2465,13 @@ impl ::buffa::Message for AssetChainVariant {
                     ctx,
                 )?;
             }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.group_id, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -2467,6 +2495,7 @@ impl ::buffa::Message for AssetChainVariant {
         self.withdrawal_status = ::buffa::EnumValue::from(0);
         self.supply_status = ::buffa::EnumValue::from(0);
         self.supply_observed_at = ::buffa::MessageField::none();
+        self.group_id.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -4927,6 +4956,14 @@ pub mod __buffa {
             pub supply_observed_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// Zipped asset group of this route: the group_id to pass to
+            /// ChainAnalyticsService.GetZippedAssetSupplyGroup, which returns one supply
+            /// series for each enabled route in the group that belongs to a Polyester
+            /// asset. Several routes can share a group. A group ID can change when asset listings change, so read it from
+            /// this response instead of hard-coding or storing it.
+            ///
+            /// Field 17: `group_id`
+            pub group_id: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for AssetChainVariantView<'a> {
@@ -5089,6 +5126,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.group_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -5140,6 +5184,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    group_id: self.group_id.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -5243,6 +5288,11 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.group_id.is_empty() {
+                    size
+                        += 2u32
+                            + ::buffa::types::string_encoded_len(&self.group_id) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -5320,6 +5370,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.supply_observed_at.write_to(__cache, buf);
+                }
+                if !self.group_id.is_empty() {
+                    ::buffa::types::put_string_field(17u32, &self.group_id, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -5422,6 +5475,9 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("supplyObservedAt", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.group_id) {
+                    __map.serialize_entry("groupId", self.group_id)?;
                 }
                 __map.end()
             }
@@ -5644,6 +5700,17 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
             > {
                 &self.0.reborrow().supply_observed_at
+            }
+            /// Zipped asset group of this route: the group_id to pass to
+            /// ChainAnalyticsService.GetZippedAssetSupplyGroup, which returns one supply
+            /// series for each enabled route in the group that belongs to a Polyester
+            /// asset. Several routes can share a group. A group ID can change when asset listings change, so read it from
+            /// this response instead of hard-coding or storing it.
+            ///
+            /// Field 17: `group_id`
+            #[must_use]
+            pub fn group_id(&self) -> &'_ str {
+                self.0.reborrow().group_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<AssetChainVariantView<'static>>>

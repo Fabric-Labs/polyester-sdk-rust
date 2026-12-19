@@ -966,7 +966,8 @@ pub const __ZIPPED_ASSET_SUPPLY_SERIES_JSON_ANY: ::buffa::type_registry::JsonAny
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct GetZippedAssetSupplyGroupRequest {
-    /// Zipped asset group identifier.
+    /// Zipped asset group identifier: an AssetChainVariant.group_id from
+    /// ZipperService.GetDepositWithdrawConfig.
     ///
     /// Field 1: `group_id`
     #[serde(
@@ -1202,7 +1203,8 @@ pub const __GET_ZIPPED_ASSET_SUPPLY_GROUP_REQUEST_JSON_ANY: ::buffa::type_regist
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct GetZippedAssetSupplyGroupResponse {
-    /// Zipped asset group identifier.
+    /// Zipped asset group identifier: an AssetChainVariant.group_id from
+    /// ZipperService.GetDepositWithdrawConfig.
     ///
     /// Field 1: `group_id`
     #[serde(
@@ -3404,7 +3406,8 @@ pub mod __buffa {
         /// GetZippedAssetSupplyGroupRequest selects all zipped asset routes in one asset group.
         #[derive(Clone, Debug, Default)]
         pub struct GetZippedAssetSupplyGroupRequestView<'a> {
-            /// Zipped asset group identifier.
+            /// Zipped asset group identifier: an AssetChainVariant.group_id from
+            /// ZipperService.GetDepositWithdrawConfig.
             ///
             /// Field 1: `group_id`
             pub group_id: &'a str,
@@ -3739,7 +3742,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Zipped asset group identifier.
+            /// Zipped asset group identifier: an AssetChainVariant.group_id from
+            /// ZipperService.GetDepositWithdrawConfig.
             ///
             /// Field 1: `group_id`
             #[must_use]
@@ -3818,7 +3822,8 @@ pub mod __buffa {
         /// GetZippedAssetSupplyGroupResponse returns grouped zipped asset supply chart columns.
         #[derive(Clone, Debug, Default)]
         pub struct GetZippedAssetSupplyGroupResponseView<'a> {
-            /// Zipped asset group identifier.
+            /// Zipped asset group identifier: an AssetChainVariant.group_id from
+            /// ZipperService.GetDepositWithdrawConfig.
             ///
             /// Field 1: `group_id`
             pub group_id: &'a str,
@@ -4230,7 +4235,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Zipped asset group identifier.
+            /// Zipped asset group identifier: an AssetChainVariant.group_id from
+            /// ZipperService.GetDepositWithdrawConfig.
             ///
             /// Field 1: `group_id`
             #[must_use]

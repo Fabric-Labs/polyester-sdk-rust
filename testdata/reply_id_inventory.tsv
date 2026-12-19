@@ -214,6 +214,7 @@ chain.withdraw.v1.WalletBalance.chain_id	not_required	reference to a chain
 chain.withdraw.v1.WalletBalance.unified_asset_id	not_required	reference to an asset
 chain.withdraw.v1.WalletBalance.zipped_asset_id	not_required	reference to an asset
 chain.zipper.v1.AssetChainVariant.chain_id	not_required	reference to a chain
+chain.zipper.v1.AssetChainVariant.group_id	not_required	catalog or message key, not an object ID
 chain.zipper.v1.AssetChainVariant.zipped_asset_id	not_required	reference to an asset
 chain.zipper.v1.AssetConfig.ledger_id	not_required	reference to an asset
 chain.zipper.v1.AssetConfig.u_asset_id	not_required	reference to an asset
@@ -381,6 +382,7 @@ orders.v1.ErrorDetail.existing_order_id	not_required	reference to another order,
 orders.v1.FieldViolation.rule_id	not_required	catalog or message key, not an object ID
 orders.v1.GetBatchReplaceStatusResponse.batch_request_id	required	
 orders.v1.GetModifyOrderResultResponse.request_id	required	
+orders.v1.IntegratorFee.integrator_id	not_required	optional reference to an account; absent when the order names no integrator
 orders.v1.ModifyOrderResponse.final_order_id	required	
 orders.v1.ModifyOrderResponse.old_order_id	required	
 orders.v1.ModifyOrderResponse.stop_loss_trigger_id	not_required	reference to another order, trigger or batch; 0 when none
@@ -390,6 +392,8 @@ orders.v1.Order.batch_request_id	not_required	reference to another order, trigge
 orders.v1.Order.client_order_id	not_required	client correlation ID; empty when none was supplied
 orders.v1.Order.order_id	required	
 orders.v1.Order.symbol_id	not_required	reference to a market
+orders.v1.OrderIntent.client_order_id	not_required	client correlation ID; empty when none was supplied
+orders.v1.OrderIntent.symbol_id	not_required	reference to a market
 orders.v1.OrderLineage.id	required	
 orders.v1.OrderList.client_list_id	not_required	client correlation ID; empty when none was supplied
 orders.v1.OrderList.order_list_id	required	
@@ -425,12 +429,18 @@ strategies.v1.Bot.pause_id	not_required	opaque key of the bot's current pause; s
 strategies.v1.Bot.strategy_id	not_required	reference to the strategy the bot was deployed from; 0 when the run has no linked strategy
 strategies.v1.Bot.subaccount_id	not_required	reference to an account; 0 or empty where the contract allows
 strategies.v1.Bot.version_id	not_required	reference to another object; 0 or empty when none
+strategies.v1.BotActionMarket.symbol_id	not_required	reference to a market
+strategies.v1.BotCancelAction.client_order_id	not_required	client correlation ID; empty when none was supplied
+strategies.v1.BotCancelAction.order_id	not_required	reference to another order, trigger or batch; 0 when none
+strategies.v1.BotCancelAction.order_list_id	not_required	reference to another order, trigger or batch; 0 when none
+strategies.v1.BotCancelAction.trigger_id	not_required	reference to another order, trigger or batch; 0 when none
 strategies.v1.BotFunding.subaccount_id	not_required	reference to an account; 0 for the main account
 strategies.v1.BotFundingChange.bot_id	not_required	reference to the bot the change funds
 strategies.v1.BotFundingChange.change_id	required	
 strategies.v1.BotFundsReturn.bot_id	not_required	reference to the bot
 strategies.v1.BotFundsReturn.return_id	required	
 strategies.v1.BotRefusal.client_order_id	not_required	client correlation ID; empty when none was supplied
+strategies.v1.BotRefusedAction.client_order_id	not_required	client correlation ID
 strategies.v1.BotVersion.strategy_id	not_required	reference to the strategy the run was deployed from; 0 when the run has no linked strategy
 strategies.v1.BotVersion.version_id	required	
 strategies.v1.CommunityForkSource.listing_id	not_required	reference to the source listing; 0 once the source is not public
@@ -444,6 +454,8 @@ strategies.v1.DeployStatus.bot_id	not_required	reference to the bot; 0 until it 
 strategies.v1.DeployStatus.proposal_id	required	
 strategies.v1.DeployStatus.subaccount_id	not_required	reference to an account; 0 until it exists
 strategies.v1.ExplainStrategyResponse.version_id	required	
+strategies.v1.FilmCall.trade_id	not_required	tape sequence number, not an identity
+strategies.v1.FilmCall.update_id	not_required	tape sequence number, not an identity
 strategies.v1.FilmCause.level_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmCause.line_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmCause.other_line_id	not_required	reference to another part of the film; empty when none
@@ -457,8 +469,11 @@ strategies.v1.FilmLevel.line_id	not_required	reference to another part of the fi
 strategies.v1.FilmLine.chart_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmLine.id	required	
 strategies.v1.FilmMark.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmQuote.update_id	not_required	tape sequence number, not an identity
 strategies.v1.FilmRuleScene.level_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmSizing.stop_level_id	not_required	reference to another part of the film
+strategies.v1.FilmSnapshotQuote.update_id	not_required	tape sequence number, not an identity
+strategies.v1.FilmSnapshotTrade.trade_id	not_required	tape sequence number, not an identity
 strategies.v1.FilmStep.id	required	
 strategies.v1.FilmStep.level_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmStep.placed_by_step_id	not_required	reference to another part of the film; empty when none
@@ -468,6 +483,7 @@ strategies.v1.FilmTapeLevel.level_id	not_required	reference to another part of t
 strategies.v1.FilmTapeMoment.level_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmTapeMoment.step_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmTapeSnapshot.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmTrade.trade_id	not_required	tape sequence number, not an identity
 strategies.v1.FilmTradeMomentScene.lead_step_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmTradeMomentScene.step_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmWatchScene.near_step_id	not_required	reference to another part of the film; empty when none
@@ -479,6 +495,7 @@ strategies.v1.GetDeployProposalResponse.proposal_id	required
 strategies.v1.GetStrategyVersionResponse.version_id	required	
 strategies.v1.ProposeDeployResponse.proposal_id	required	
 strategies.v1.RunScenariosResponse.version_id	required	
+strategies.v1.ScenarioCancel.client_order_id	not_required	client correlation ID; empty when none was supplied
 strategies.v1.StartBacktestResponse.backtest_id	required	
 strategies.v1.Strategy.head_version_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.Strategy.strategy_id	required	
@@ -632,6 +649,8 @@ triggers.v1.CreateOcoResponse.take_profit_trigger_id	required
 triggers.v1.CreateTriggerResponse.client_trigger_id	not_required	client correlation ID; empty when none was supplied
 triggers.v1.CreateTriggerResponse.trigger_id	required	
 triggers.v1.ModifyTriggerResponse.trigger_id	required	
+triggers.v1.OcoIntent.client_list_id	not_required	client correlation ID; empty when none was supplied
+triggers.v1.OcoIntent.symbol_id	not_required	reference to a market
 triggers.v1.PauseTriggerResponse.trigger_id	required	
 triggers.v1.ResumeTriggerResponse.trigger_id	required	
 triggers.v1.Trigger.client_list_id	not_required	client correlation ID; empty when none was supplied
@@ -645,3 +664,5 @@ triggers.v1.TriggerEvent.child_order_id	not_required	reference to another order,
 triggers.v1.TriggerEvent.subaccount_id	not_required	reference to an account; 0 or empty where the contract allows
 triggers.v1.TriggerEvent.symbol_id	not_required	reference to a market
 triggers.v1.TriggerEvent.trigger_id	required	
+triggers.v1.TriggerIntent.client_trigger_id	not_required	client correlation ID; empty when none was supplied
+triggers.v1.TriggerIntent.symbol_id	not_required	reference to a market

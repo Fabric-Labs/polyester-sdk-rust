@@ -226,9 +226,12 @@ pub enum NotificationType {
     /// Category BOTS; detail bot.
     BOT_CALLS_RECOVERED = 18i32,
     /// A message a bot's own code sent its owner with bot.notify. Category BOTS;
-    /// detail bot, whose message holds the bot's words. A bot sends at most one
-    /// a call and ten in any hour; the others stay in its log, and the next one
-    /// sent counts them in held_back_messages.
+    /// detail bot, whose message holds the bot's words and sent_at when the bot
+    /// sent them. A bot sends at most one a call and ten in any hour, counted by
+    /// sent_at; the others stay in its log, and the next one sent counts them in
+    /// held_back_messages. created_at is when the notification was delivered,
+    /// which can follow sent_at by a varying delay, so eleven created_at values
+    /// can fall within an hour while no hour of sent_at holds more than ten.
     BOT_MESSAGE = 19i32,
 }
 impl NotificationType {
@@ -7458,8 +7461,8 @@ pub struct BotNotice {
     pub message: ::buffa::alloc::string::String,
     /// BOT_MESSAGE only: how many earlier messages of the bot stayed in its log
     /// unsent since the last one that was sent: each was a second or later
-    /// message of its call, or came when the bot had already sent ten in the
-    /// hour before it. 0 when none did.
+    /// message of its call, or came when the bot had already sent ten in an
+    /// hour of sent_at containing it. 0 when none did.
     ///
     /// Field 11: `held_back_messages`
     #[serde(
@@ -7469,6 +7472,18 @@ pub struct BotNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub held_back_messages: u32,
+    /// BOT_MESSAGE only: when the bot sent the message, the time of the event
+    /// whose handler call sent it. The limit of ten messages in any hour counts
+    /// by this time. Notification.created_at is when the notification was
+    /// delivered, which can be later by a varying delay.
+    ///
+    /// Field 12: `sent_at`
+    #[serde(
+        rename = "sentAt",
+        alias = "sent_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub sent_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -7487,6 +7502,7 @@ impl ::core::fmt::Debug for BotNotice {
             .field("call_failures", &self.call_failures)
             .field("message", &self.message)
             .field("held_back_messages", &self.held_back_messages)
+            .field("sent_at", &self.sent_at)
             .finish()
     }
 }
@@ -7573,6 +7589,14 @@ impl ::buffa::Message for BotNotice {
                 += 1u32
                     + ::buffa::types::uint32_encoded_len(self.held_back_messages) as u32;
         }
+        if self.sent_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.sent_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -7622,6 +7646,10 @@ impl ::buffa::Message for BotNotice {
         }
         if self.held_back_messages != 0u32 {
             ::buffa::types::put_uint32_field(11u32, self.held_back_messages, buf);
+        }
+        if self.sent_at.is_set() {
+            ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
+            self.sent_at.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7731,6 +7759,17 @@ impl ::buffa::Message for BotNotice {
                 )?;
                 self.held_back_messages = ::buffa::types::decode_uint32(buf)?;
             }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.sent_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7750,6 +7789,7 @@ impl ::buffa::Message for BotNotice {
         self.call_failures = ::buffa::MessageField::none();
         self.message.clear();
         self.held_back_messages = 0u32;
+        self.sent_at = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -19658,11 +19698,20 @@ pub mod __buffa {
             pub message: &'a str,
             /// BOT_MESSAGE only: how many earlier messages of the bot stayed in its log
             /// unsent since the last one that was sent: each was a second or later
-            /// message of its call, or came when the bot had already sent ten in the
-            /// hour before it. 0 when none did.
+            /// message of its call, or came when the bot had already sent ten in an
+            /// hour of sent_at containing it. 0 when none did.
             ///
             /// Field 11: `held_back_messages`
             pub held_back_messages: u32,
+            /// BOT_MESSAGE only: when the bot sent the message, the time of the event
+            /// whose handler call sent it. The limit of ten messages in any hour counts
+            /// by this time. Notification.created_at is when the notification was
+            /// delivered, which can be later by a varying delay.
+            ///
+            /// Field 12: `sent_at`
+            pub sent_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BotNoticeView<'a> {
@@ -19849,6 +19898,31 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.sent_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.sent_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -19911,6 +19985,14 @@ pub mod __buffa {
                     },
                     message: self.message.to_string(),
                     held_back_messages: self.held_back_messages,
+                    sent_at: match self.sent_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -19988,6 +20070,14 @@ pub mod __buffa {
                             + ::buffa::types::uint32_encoded_len(self.held_back_messages)
                                 as u32;
                 }
+                if self.sent_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.sent_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -20058,6 +20148,14 @@ pub mod __buffa {
                         self.held_back_messages,
                         buf,
                     );
+                }
+                if self.sent_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        12u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.sent_at.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -20144,6 +20242,11 @@ pub mod __buffa {
                             "heldBackMessages",
                             &::buffa::json_helpers::ProtoJson(&self.held_back_messages),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.sent_at.as_option() {
+                        __map.serialize_entry("sentAt", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -20345,13 +20448,27 @@ pub mod __buffa {
             }
             /// BOT_MESSAGE only: how many earlier messages of the bot stayed in its log
             /// unsent since the last one that was sent: each was a second or later
-            /// message of its call, or came when the bot had already sent ten in the
-            /// hour before it. 0 when none did.
+            /// message of its call, or came when the bot had already sent ten in an
+            /// hour of sent_at containing it. 0 when none did.
             ///
             /// Field 11: `held_back_messages`
             #[must_use]
             pub fn held_back_messages(&self) -> u32 {
                 self.0.reborrow().held_back_messages
+            }
+            /// BOT_MESSAGE only: when the bot sent the message, the time of the event
+            /// whose handler call sent it. The limit of ten messages in any hour counts
+            /// by this time. Notification.created_at is when the notification was
+            /// delivered, which can be later by a varying delay.
+            ///
+            /// Field 12: `sent_at`
+            #[must_use]
+            pub fn sent_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().sent_at
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<BotNoticeView<'static>>>

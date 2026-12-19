@@ -1500,6 +1500,21 @@ pub struct MarketOverview {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub price_band: ::buffa::MessageField<super::super::marketdata::v1::LivePriceBand>,
+    /// Change version of this row. Every change to the row's values, sparklines
+    /// excepted, gives the row a strictly greater version; a row sent again
+    /// unchanged keeps its version. Versions are not contiguous. The list
+    /// response and the market overview stream carry the same version for the
+    /// same row values. Never 0. A row is versioned from the moment it is
+    /// listed. When merging a list snapshot with the stream rows buffered while
+    /// it loaded: Apply a buffered row only when its version is strictly greater.
+    ///
+    /// Field 26: `version`
+    #[serde(
+        rename = "version",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub version: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -1531,6 +1546,7 @@ impl ::core::fmt::Debug for MarketOverview {
             .field("sparklines", &self.sparklines)
             .field("index_price_ticks", &self.index_price_ticks)
             .field("price_band", &self.price_band)
+            .field("version", &self.version)
             .finish()
     }
 }
@@ -1700,6 +1716,9 @@ impl ::buffa::Message for MarketOverview {
         if let Some(v) = self.vwap_24h_ticks {
             size += 2u32 + ::buffa::types::int64_encoded_len(v) as u32;
         }
+        if self.version != 0u64 {
+            size += 2u32 + ::buffa::types::uint64_encoded_len(self.version) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -1786,6 +1805,9 @@ impl ::buffa::Message for MarketOverview {
         }
         if let Some(v) = self.vwap_24h_ticks {
             ::buffa::types::put_int64_field(25u32, v, buf);
+        }
+        if self.version != 0u64 {
+            ::buffa::types::put_uint64_field(26u32, self.version, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -1994,6 +2016,13 @@ impl ::buffa::Message for MarketOverview {
                     ::buffa::types::decode_int64(buf)?,
                 );
             }
+            26u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.version = ::buffa::types::decode_uint64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -2026,6 +2055,7 @@ impl ::buffa::Message for MarketOverview {
         self.open_utc_day_ticks = 0i64;
         self.trade_count_24h = 0u64;
         self.vwap_24h_ticks = ::core::option::Option::None;
+        self.version = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6574,6 +6604,16 @@ pub mod __buffa {
                     'a,
                 >,
             >,
+            /// Change version of this row. Every change to the row's values, sparklines
+            /// excepted, gives the row a strictly greater version; a row sent again
+            /// unchanged keeps its version. Versions are not contiguous. The list
+            /// response and the market overview stream carry the same version for the
+            /// same row values. Never 0. A row is versioned from the moment it is
+            /// listed. When merging a list snapshot with the stream rows buffered while
+            /// it loaded: Apply a buffered row only when its version is strictly greater.
+            ///
+            /// Field 26: `version`
+            pub version: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for MarketOverviewView<'a> {
@@ -6854,6 +6894,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    26u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.version = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
                     13u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -6954,6 +7001,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    version: self.version,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -7109,6 +7157,11 @@ pub mod __buffa {
                 if let Some(v) = self.vwap_24h_ticks {
                     size += 2u32 + ::buffa::types::int64_encoded_len(v) as u32;
                 }
+                if self.version != 0u64 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint64_encoded_len(self.version) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -7224,6 +7277,9 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.vwap_24h_ticks {
                     ::buffa::types::put_int64_field(25u32, v, buf);
+                }
+                if self.version != 0u64 {
+                    ::buffa::types::put_uint64_field(26u32, self.version, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -7415,6 +7471,13 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("priceBand", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.version) {
+                    __map
+                        .serialize_entry(
+                            "version",
+                            &::buffa::json_helpers::ProtoJson(&self.version),
+                        )?;
                 }
                 __map.end()
             }
@@ -7753,6 +7816,19 @@ pub mod __buffa {
                 >,
             > {
                 &self.0.reborrow().price_band
+            }
+            /// Change version of this row. Every change to the row's values, sparklines
+            /// excepted, gives the row a strictly greater version; a row sent again
+            /// unchanged keeps its version. Versions are not contiguous. The list
+            /// response and the market overview stream carry the same version for the
+            /// same row values. Never 0. A row is versioned from the moment it is
+            /// listed. When merging a list snapshot with the stream rows buffered while
+            /// it loaded: Apply a buffered row only when its version is strictly greater.
+            ///
+            /// Field 26: `version`
+            #[must_use]
+            pub fn version(&self) -> u64 {
+                self.0.reborrow().version
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<MarketOverviewView<'static>>>

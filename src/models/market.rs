@@ -380,6 +380,12 @@ pub struct MarketOverviewEntry {
     pub stats_4h: Option<RollingWindowStats>,
     /// Rolling 7-day stats; `None` under the same conditions as `stats_1h`.
     pub stats_7d: Option<RollingWindowStats>,
+    /// The row's version. Every change to the row's values, sparklines aside,
+    /// gives it a strictly greater version, and a row sent again unchanged
+    /// keeps its version. The list and the stream carry the same version for
+    /// the same row. 0 means the server did not set it. A server that sets it
+    /// never sends 0.
+    pub version: u64,
 }
 
 /// A pair's live price band. Prices are exact price ticks (quote units

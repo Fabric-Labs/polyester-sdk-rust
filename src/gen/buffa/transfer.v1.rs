@@ -1225,6 +1225,8 @@ pub struct CreateInternalTransferRequest {
     )]
     pub amount_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
     /// Stable client-supplied idempotency key used to collapse safe retries.
+    /// 1 to 128 characters of UTF-8 without NUL (U+0000); other keys are
+    /// refused with INVALID_ARGUMENT.
     ///
     /// Field 7: `idempotency_key`
     #[serde(
@@ -2862,7 +2864,9 @@ pub struct BatchCreateInternalTransfersRequest {
     /// Stable client-supplied idempotency key used to collapse safe retries of
     /// the whole batch. It is scoped to the authenticated caller: the session's
     /// account, or the API key. A retry must send the same legs in the same
-    /// order; different legs under the same key are refused.
+    /// order; different legs under the same key are refused. 1 to 128
+    /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+    /// INVALID_ARGUMENT.
     ///
     /// Field 2: `idempotency_key`
     #[serde(
@@ -3644,7 +3648,8 @@ pub struct GetInternalTransferBatchRequest {
     /// Idempotency key the caller sent to BatchCreateInternalTransfers, scoped
     /// to the authenticated caller as that request scoped it: the session's
     /// account, or the API key. Reads the batch's stored outcome when its answer
-    /// was lost.
+    /// was lost. At most 128 characters of UTF-8 without NUL (U+0000); other
+    /// keys are refused with INVALID_ARGUMENT.
     ///
     /// Field 2: `idempotency_key`
     #[serde(
@@ -4066,7 +4071,9 @@ pub const __GET_INTERNAL_TRANSFER_BATCH_RESPONSE_JSON_ANY: ::buffa::type_registr
 pub struct AbandonInternalTransferBatchRequest {
     /// Idempotency key the caller sends, or may have sent, to
     /// BatchCreateInternalTransfers, scoped to the authenticated caller as that
-    /// request scopes it: the session's account, or the API key.
+    /// request scopes it: the session's account, or the API key. 1 to 128
+    /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+    /// INVALID_ARGUMENT.
     ///
     /// Field 1: `idempotency_key`
     #[serde(
@@ -7562,7 +7569,9 @@ pub struct CreateDustConversionRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub subaccount_id: u64,
-    /// Stable client-supplied key collapsing retries for the account.
+    /// Stable client-supplied key collapsing retries for the account. 1 to 128
+    /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+    /// INVALID_ARGUMENT.
     ///
     /// Field 2: `idempotency_key`
     #[serde(
@@ -8868,6 +8877,8 @@ pub mod __buffa {
                 >,
             >,
             /// Stable client-supplied idempotency key used to collapse safe retries.
+            /// 1 to 128 characters of UTF-8 without NUL (U+0000); other keys are
+            /// refused with INVALID_ARGUMENT.
             ///
             /// Field 7: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -9360,6 +9371,8 @@ pub mod __buffa {
                 &self.0.reborrow().amount_e18
             }
             /// Stable client-supplied idempotency key used to collapse safe retries.
+            /// 1 to 128 characters of UTF-8 without NUL (U+0000); other keys are
+            /// refused with INVALID_ARGUMENT.
             ///
             /// Field 7: `idempotency_key`
             #[must_use]
@@ -11287,7 +11300,9 @@ pub mod __buffa {
             /// Stable client-supplied idempotency key used to collapse safe retries of
             /// the whole batch. It is scoped to the authenticated caller: the session's
             /// account, or the API key. A retry must send the same legs in the same
-            /// order; different legs under the same key are refused.
+            /// order; different legs under the same key are refused. 1 to 128
+            /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+            /// INVALID_ARGUMENT.
             ///
             /// Field 2: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -11578,7 +11593,9 @@ pub mod __buffa {
             /// Stable client-supplied idempotency key used to collapse safe retries of
             /// the whole batch. It is scoped to the authenticated caller: the session's
             /// account, or the API key. A retry must send the same legs in the same
-            /// order; different legs under the same key are refused.
+            /// order; different legs under the same key are refused. 1 to 128
+            /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+            /// INVALID_ARGUMENT.
             ///
             /// Field 2: `idempotency_key`
             #[must_use]
@@ -12733,7 +12750,8 @@ pub mod __buffa {
             /// Idempotency key the caller sent to BatchCreateInternalTransfers, scoped
             /// to the authenticated caller as that request scoped it: the session's
             /// account, or the API key. Reads the batch's stored outcome when its answer
-            /// was lost.
+            /// was lost. At most 128 characters of UTF-8 without NUL (U+0000); other
+            /// keys are refused with INVALID_ARGUMENT.
             ///
             /// Field 2: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -13036,7 +13054,8 @@ pub mod __buffa {
             /// Idempotency key the caller sent to BatchCreateInternalTransfers, scoped
             /// to the authenticated caller as that request scoped it: the session's
             /// account, or the API key. Reads the batch's stored outcome when its answer
-            /// was lost.
+            /// was lost. At most 128 characters of UTF-8 without NUL (U+0000); other
+            /// keys are refused with INVALID_ARGUMENT.
             ///
             /// Field 2: `idempotency_key`
             #[must_use]
@@ -13521,7 +13540,9 @@ pub mod __buffa {
         pub struct AbandonInternalTransferBatchRequestView<'a> {
             /// Idempotency key the caller sends, or may have sent, to
             /// BatchCreateInternalTransfers, scoped to the authenticated caller as that
-            /// request scopes it: the session's account, or the API key.
+            /// request scopes it: the session's account, or the API key. 1 to 128
+            /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+            /// INVALID_ARGUMENT.
             ///
             /// Field 1: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -13789,7 +13810,9 @@ pub mod __buffa {
             }
             /// Idempotency key the caller sends, or may have sent, to
             /// BatchCreateInternalTransfers, scoped to the authenticated caller as that
-            /// request scopes it: the session's account, or the API key.
+            /// request scopes it: the session's account, or the API key. 1 to 128
+            /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+            /// INVALID_ARGUMENT.
             ///
             /// Field 1: `idempotency_key`
             #[must_use]
@@ -19148,7 +19171,9 @@ pub mod __buffa {
             ///
             /// Field 1: `subaccount_id`
             pub subaccount_id: u64,
-            /// Stable client-supplied key collapsing retries for the account.
+            /// Stable client-supplied key collapsing retries for the account. 1 to 128
+            /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+            /// INVALID_ARGUMENT.
             ///
             /// Field 2: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -19432,7 +19457,9 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> u64 {
                 self.0.reborrow().subaccount_id
             }
-            /// Stable client-supplied key collapsing retries for the account.
+            /// Stable client-supplied key collapsing retries for the account. 1 to 128
+            /// characters of UTF-8 without NUL (U+0000); other keys are refused with
+            /// INVALID_ARGUMENT.
             ///
             /// Field 2: `idempotency_key`
             #[must_use]
