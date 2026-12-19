@@ -5035,6 +5035,11 @@ mod tests {
                 266,
                 "ERROR_CODE_TWAP_DURATION_INVALID",
             ),
+            (
+                OrderErrorCode::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID,
+                343,
+                "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID",
+            ),
         ] {
             assert_eq!(code.to_i32(), number, "{want}");
             let connect = map_connect_error(

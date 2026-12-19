@@ -4210,7 +4210,7 @@ The codecs are generated from the schema with Real Logic's sbe-tool
 server speaks exactly one schema version: a message of another schema or
 version stops the session with `TradeError::Schema`, and a message whose bytes
 do not match its layout ends the connection with `TradeError::Frame`. Version
-54 (semantic version 5.0.0) replaces version 53: a server that speaks it
+54 (semantic version 5.1.0) replaces version 53: a server that speaks it
 refuses frames of version 53 or of any other version, so a client of an
 earlier release cannot trade against it. Order entry names no integrator:
 `CreateOrder` and each `BatchCreateOrders` item send `integratorId` and

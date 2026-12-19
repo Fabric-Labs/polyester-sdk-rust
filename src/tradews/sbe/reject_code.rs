@@ -221,6 +221,7 @@ pub enum RejectCode {
     ORDER_LIST_NOT_SUPPORTED = 0x155_u16,
     ORDER_LIST_MEMBER_NOT_MODIFIABLE = 0x154_u16,
     OCO_EXIT_WORKING = 0x151_u16,
+    TWAP_SIZE_VARIANCE_INVALID = 0x157_u16,
     #[default]
     NullVal = 0xffff_u16,
 }
@@ -448,6 +449,7 @@ impl From<u16> for RejectCode {
             0x155_u16 => Self::ORDER_LIST_NOT_SUPPORTED,
             0x154_u16 => Self::ORDER_LIST_MEMBER_NOT_MODIFIABLE,
             0x151_u16 => Self::OCO_EXIT_WORKING,
+            0x157_u16 => Self::TWAP_SIZE_VARIANCE_INVALID,
             _ => Self::NullVal,
         }
     }
@@ -676,6 +678,7 @@ impl From<RejectCode> for u16 {
             RejectCode::ORDER_LIST_NOT_SUPPORTED => 0x155_u16,
             RejectCode::ORDER_LIST_MEMBER_NOT_MODIFIABLE => 0x154_u16,
             RejectCode::OCO_EXIT_WORKING => 0x151_u16,
+            RejectCode::TWAP_SIZE_VARIANCE_INVALID => 0x157_u16,
             RejectCode::NullVal => 0xffff_u16,
         }
     }
@@ -916,6 +919,7 @@ impl core::str::FromStr for RejectCode {
             "ORDER_LIST_NOT_SUPPORTED" => Ok(Self::ORDER_LIST_NOT_SUPPORTED),
             "ORDER_LIST_MEMBER_NOT_MODIFIABLE" => Ok(Self::ORDER_LIST_MEMBER_NOT_MODIFIABLE),
             "OCO_EXIT_WORKING" => Ok(Self::OCO_EXIT_WORKING),
+            "TWAP_SIZE_VARIANCE_INVALID" => Ok(Self::TWAP_SIZE_VARIANCE_INVALID),
             _ => Ok(Self::NullVal),
         }
     }
@@ -1172,6 +1176,7 @@ impl core::fmt::Display for RejectCode {
             Self::ORDER_LIST_NOT_SUPPORTED => write!(f, "ORDER_LIST_NOT_SUPPORTED"),
             Self::ORDER_LIST_MEMBER_NOT_MODIFIABLE => write!(f, "ORDER_LIST_MEMBER_NOT_MODIFIABLE"),
             Self::OCO_EXIT_WORKING => write!(f, "OCO_EXIT_WORKING"),
+            Self::TWAP_SIZE_VARIANCE_INVALID => write!(f, "TWAP_SIZE_VARIANCE_INVALID"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }

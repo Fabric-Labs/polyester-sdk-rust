@@ -71,6 +71,16 @@ pub struct CreateTriggerParams {
     pub twap_duration_ms: Option<i64>,
     /// Required for a TWAP: at least 100, and no longer than the duration.
     pub twap_slice_interval_ms: Option<i64>,
+    /// A TWAP only: `Some(true)` starts each slice at a random time within
+    /// its own interval; slices still run in order, one per interval. Left
+    /// out, slices start on the interval.
+    pub twap_jitter_enabled: Option<bool>,
+    /// A TWAP only: varies each slice's size around the even slice by up to
+    /// this many basis points of it, in whole lots of the pair's step size,
+    /// keeping the total quantity. 0 to 2000 (20%); another value is refused
+    /// before sending with `ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`, after the
+    /// duration and interval. Left out or 0, slices are even.
+    pub twap_slice_size_variance_bps: Option<i32>,
     /// A ladder's lowest price, for a ladder priced by range: with
     /// `ladder_price_max` and `ladder_levels`, and without `ladder_prices`.
     /// Both bounds must be on the pair's tick size.
@@ -143,6 +153,8 @@ impl CreateTriggerParams {
             max_slippage_bps: None,
             twap_duration_ms: None,
             twap_slice_interval_ms: None,
+            twap_jitter_enabled: None,
+            twap_slice_size_variance_bps: None,
             ladder_price_min: None,
             ladder_price_max: None,
             ladder_levels: None,
@@ -443,6 +455,12 @@ pub struct TriggerTwapDetails {
     pub slice_idx: i32,
     pub slice_count: i32,
     pub executed_qty: Option<Quantity>,
+    /// Whether each slice starts at a random time within its interval, from
+    /// the TWAP's configuration (`Trigger.twap`).
+    pub jitter_enabled: bool,
+    /// How far each slice's size may vary around the even slice, in basis
+    /// points of it (0 for even slices), from the TWAP's configuration.
+    pub slice_size_variance_bps: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

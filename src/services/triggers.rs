@@ -61,6 +61,11 @@ const TWAP_DURATION_MS_MIN: i64 = 1_000;
 /// `int64.gte` rule on `TwapTrigger.slice_interval_ms` (whose CEL rule also
 /// caps it at the duration). A test pins it to the generated field docs.
 const TWAP_SLICE_INTERVAL_MS_MIN: i64 = 100;
+/// TWAP slice size variances the contract takes, in basis points of the even
+/// slice: the `int32.gte`/`lte` rule on `TwapTrigger.slice_size_variance_bps`.
+/// A test pins them to the generated field docs.
+const TWAP_SLICE_SIZE_VARIANCE_BPS_MIN: i32 = 0;
+const TWAP_SLICE_SIZE_VARIANCE_BPS_MAX: i32 = 2_000;
 /// Ladder level counts the contract takes: `LadderTrigger` creates 2 to 100
 /// orders, a range's `levels` or its custom prices. A test pins them to the
 /// generated message docs.
@@ -144,6 +149,7 @@ mod refusal_codes {
     pub const TRIGGER_QTY_INVALID: &str = "ERROR_CODE_TRIGGER_QTY_INVALID";
     pub const TWAP_DURATION_INVALID: &str = "ERROR_CODE_TWAP_DURATION_INVALID";
     pub const TWAP_INTERVAL_INVALID: &str = "ERROR_CODE_TWAP_INTERVAL_INVALID";
+    pub const TWAP_SIZE_VARIANCE_INVALID: &str = "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID";
 }
 use refusal_codes as codes;
 
@@ -262,7 +268,8 @@ fn mark_source_refusal() -> Error {
 /// A TWAP's duration and slice interval, refused as the server's shape
 /// check refuses them, the duration first: a missing or short duration with
 /// `ERROR_CODE_TWAP_DURATION_INVALID`, a missing, short or overlong interval
-/// with `ERROR_CODE_TWAP_INTERVAL_INVALID`.
+/// with `ERROR_CODE_TWAP_INTERVAL_INVALID`, then a slice size variance
+/// outside 0 to 2000 with `ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`.
 fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
     let duration_ms = params.twap_duration_ms.ok_or_else(|| {
         field_refusal(
@@ -295,6 +302,18 @@ fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
         return Err(field_refusal(
             codes::TWAP_INTERVAL_INVALID,
             "twap_slice_interval_ms must not exceed twap_duration_ms",
+        ));
+    }
+    if let Some(variance) = params.twap_slice_size_variance_bps
+        && !(TWAP_SLICE_SIZE_VARIANCE_BPS_MIN..=TWAP_SLICE_SIZE_VARIANCE_BPS_MAX)
+            .contains(&variance)
+    {
+        return Err(field_refusal(
+            codes::TWAP_SIZE_VARIANCE_INVALID,
+            format!(
+                "twap_slice_size_variance_bps {variance} is outside \
+                 {TWAP_SLICE_SIZE_VARIANCE_BPS_MIN}..{TWAP_SLICE_SIZE_VARIANCE_BPS_MAX}"
+            ),
         ));
     }
     Ok((duration_ms, slice_interval_ms))
@@ -447,6 +466,18 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
         (
             p.twap_slice_interval_ms.is_some(),
             "twap_slice_interval_ms",
+            Twap,
+            "twap",
+        ),
+        (
+            p.twap_jitter_enabled.is_some(),
+            "twap_jitter_enabled",
+            Twap,
+            "twap",
+        ),
+        (
+            p.twap_slice_size_variance_bps.is_some(),
+            "twap_slice_size_variance_bps",
             Twap,
             "twap",
         ),
@@ -978,6 +1009,8 @@ impl TriggersService {
             side: side.into(),
             duration_ms,
             slice_interval_ms,
+            jitter_enabled: params.twap_jitter_enabled.unwrap_or(false),
+            slice_size_variance_bps: params.twap_slice_size_variance_bps.unwrap_or(0),
             ..Default::default()
         };
         twap.execution = Some(match params.order_type {
@@ -2768,6 +2801,8 @@ mod tests {
             max_slippage_bps: None,
             twap_duration_ms: None,
             twap_slice_interval_ms: None,
+            twap_jitter_enabled: None,
+            twap_slice_size_variance_bps: None,
             ladder_price_min: None,
             ladder_price_max: None,
             ladder_levels: None,
@@ -4016,9 +4051,24 @@ mod tests {
             docs.contains(&interval),
             "slice interval docs changed: {interval}"
         );
+        let variance = format!(
+            "/// too small to move by a whole lot places even slices. {TWAP_SLICE_SIZE_VARIANCE_BPS_MIN}, the default,\n    \
+             /// places even slices. At most {TWAP_SLICE_SIZE_VARIANCE_BPS_MAX} (20 %).\n"
+        );
+        assert!(
+            docs.contains(&variance),
+            "slice size variance docs changed: {variance}"
+        );
         assert_eq!(
             (TWAP_DURATION_MS_MIN, TWAP_SLICE_INTERVAL_MS_MIN),
             (1_000, 100)
+        );
+        assert_eq!(
+            (
+                TWAP_SLICE_SIZE_VARIANCE_BPS_MIN,
+                TWAP_SLICE_SIZE_VARIANCE_BPS_MAX
+            ),
+            (0, 2_000)
         );
     }
 
@@ -4199,7 +4249,7 @@ mod tests {
         // The contract's code where it names the mistake; an option a POV
         // has no field for stays a validation error.
         const TIF: Option<&str> = Some("ERROR_CODE_INVALID_TIME_IN_FORCE");
-        let cases: [(&str, Option<&str>, Edit); 9] = [
+        let cases: [(&str, Option<&str>, Edit); 11] = [
             ("order_type=market", None, |p| {
                 p.order_type = CreateOrderType::Market
             }),
@@ -4224,6 +4274,12 @@ mod tests {
             }),
             ("twap_duration_ms", None, |p| {
                 p.twap_duration_ms = Some(60_000)
+            }),
+            ("twap_jitter_enabled", None, |p| {
+                p.twap_jitter_enabled = Some(false)
+            }),
+            ("twap_slice_size_variance_bps", None, |p| {
+                p.twap_slice_size_variance_bps = Some(0)
             }),
         ];
         for (mention, code, edit) in cases {
@@ -4332,6 +4388,64 @@ mod tests {
             "ladder levels docs changed: {levels}"
         );
         assert_eq!((LADDER_LEVELS_MIN, LADDER_LEVELS_MAX), (2, 100));
+    }
+
+    /// A TWAP's jitter and slice size variance are sent as given; a variance
+    /// outside 0 to 2000 is refused before sending with
+    /// `ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`, after the duration and
+    /// interval, as the server's shape check orders them.
+    #[test]
+    fn twap_jitter_and_slice_size_variance() {
+        let client = client();
+        let encoded = |params: &CreateTriggerParams| {
+            let req = client.triggers.encode_create_params(params).unwrap();
+            let Some(trigger_intent::Strategy::Twap(twap)) =
+                req.trigger.as_option().and_then(|t| t.strategy.as_ref())
+            else {
+                panic!("expected twap strategy");
+            };
+            (twap.jitter_enabled, twap.slice_size_variance_bps)
+        };
+        let params = twap_create(CreateOrderType::Market);
+        assert_eq!(encoded(&params), (false, 0), "left out");
+        for (jitter, variance) in [(true, 0), (true, 1), (false, 1_999), (true, 2_000)] {
+            let mut params = twap_create(CreateOrderType::Limit);
+            params.twap_jitter_enabled = Some(jitter);
+            params.twap_slice_size_variance_bps = Some(variance);
+            assert_eq!(encoded(&params), (jitter, variance), "{jitter}/{variance}");
+        }
+        const VARIANCE: &str = "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID";
+        for variance in [2_001, -1, i32::MIN, i32::MAX] {
+            let mut params = twap_create(CreateOrderType::Market);
+            params.twap_slice_size_variance_bps = Some(variance);
+            expect_refusal(
+                &client,
+                &params,
+                VARIANCE,
+                "twap_slice_size_variance_bps",
+                &format!("variance {variance}"),
+            );
+        }
+        // The window is refused first, as the server checks it first.
+        let mut params = twap_create(CreateOrderType::Market);
+        params.twap_slice_size_variance_bps = Some(2_001);
+        params.twap_duration_ms = Some(999);
+        expect_refusal(
+            &client,
+            &params,
+            "ERROR_CODE_TWAP_DURATION_INVALID",
+            "twap_duration_ms",
+            "duration first",
+        );
+        params.twap_duration_ms = Some(60_000);
+        params.twap_slice_interval_ms = Some(99);
+        expect_refusal(
+            &client,
+            &params,
+            "ERROR_CODE_TWAP_INTERVAL_INVALID",
+            "twap_slice_interval_ms",
+            "interval first",
+        );
     }
 
     /// A TWAP duration or slice interval the contract refuses is refused

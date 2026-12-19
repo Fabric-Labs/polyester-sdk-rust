@@ -238,6 +238,10 @@ fn trigger_details_from_proto(
                     symbol_id_opt,
                     "Trigger.twap_state.executed_qty_scaled",
                 )?,
+                // twap_state carries neither: they are the configuration's.
+                jitter_enabled: twap_configuration(msg).is_some_and(|c| c.jitter_enabled),
+                slice_size_variance_bps: twap_configuration(msg)
+                    .map_or(0, |c| c.slice_size_variance_bps),
             }))
         }
         Some(trigger::RuntimeDetails::PovState(pov)) => {
@@ -294,6 +298,14 @@ fn trigger_details_from_proto(
             _ => None,
         },
     })
+}
+
+/// A TWAP's configuration (`Trigger.twap`), when the trigger carries one.
+fn twap_configuration(msg: &ProtoTrigger) -> Option<&crate::proto::triggers::v1::TwapTrigger> {
+    match msg.configuration.as_ref() {
+        Some(trigger::Configuration::Twap(twap)) => Some(twap),
+        _ => None,
+    }
 }
 
 /// A POV's details with the settings its configuration carries and no
@@ -1471,6 +1483,56 @@ mod tests {
         assert_eq!(twap.slice_idx, 2);
         assert_eq!(twap.slice_count, 12);
         assert_eq!(twap.executed_qty.as_ref().unwrap().as_scaled(), 25_000_000);
+        // Left out of the configuration, no jitter and even slices.
+        assert!(!twap.jitter_enabled);
+        assert_eq!(twap.slice_size_variance_bps, 0);
+    }
+
+    /// A TWAP's jitter and slice size variance read back from its
+    /// configuration, since `twap_state` carries neither; a TWAP that failed
+    /// for its variance reads that reason.
+    #[test]
+    fn trigger_from_proto_reads_twap_jitter_and_variance() {
+        use crate::proto::triggers::v1::{TriggerFailureReason, TwapDetails, TwapTrigger};
+
+        for (jitter, variance) in [(true, 2_000), (true, 0), (false, 750)] {
+            let msg = ProtoTrigger {
+                trigger_id: 12,
+                symbol_id: 1,
+                configuration: Some(trigger::Configuration::Twap(Box::new(TwapTrigger {
+                    side: Side::Sell.into(),
+                    duration_ms: 60_000,
+                    slice_interval_ms: 10_000,
+                    execution: Some(twap_trigger::Execution::MarketIoc(Box::default())),
+                    jitter_enabled: jitter,
+                    slice_size_variance_bps: variance,
+                    ..Default::default()
+                }))),
+                runtime_details: Some(trigger::RuntimeDetails::TwapState(Box::new(TwapDetails {
+                    twap_duration_ms: 60_000,
+                    twap_slice_interval_ms: 10_000,
+                    slice_count: 6,
+                    ..Default::default()
+                }))),
+                terminal_reason: Some(trigger::TerminalReason::FailureReason(
+                    TriggerFailureReason::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID.into(),
+                )),
+                ..Default::default()
+            };
+            let t = trigger_from_proto(&msg).unwrap();
+            let Some(TriggerDetails::Twap(twap)) = t.details.as_ref() else {
+                panic!("expected twap details");
+            };
+            assert_eq!(
+                (twap.jitter_enabled, twap.slice_size_variance_bps),
+                (jitter, variance)
+            );
+            assert_eq!(t.failure_reason, "twap_size_variance_invalid");
+        }
+        assert_eq!(
+            TriggerFailureReason::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID.to_i32(),
+            329
+        );
     }
 
     /// A POV with 1.5 BTC done of 2^64 + 5 scaled units of eligible volume:
@@ -1636,6 +1698,8 @@ mod tests {
             slice_idx: 1,
             slice_count: 12,
             executed_qty: None,
+            jitter_enabled: false,
+            slice_size_variance_bps: 0,
         });
         assert_eq!(twap.participation(), None);
     }
