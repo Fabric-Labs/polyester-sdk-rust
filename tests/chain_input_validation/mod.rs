@@ -82,6 +82,47 @@ fn predict_safe_address_accepts_every_address_spelling() {
     }
 }
 
+/// The Safe contract refuses a repeated owner at setup, so a Safe predicted for
+/// one could never be deployed. Two spellings of one address are one owner.
+const OWNER_A: &str = "0x52908400098527886E0F7030069857D2E4169EE7";
+const OWNER_B: &str = "0x8617E340B3D01FA5F11F306F4090FD50E238070D";
+
+fn assert_repeated_owner_refused(owners: &[&str], field: &str) {
+    match predict_safe_address_with_data(owners, 0, None, None, None) {
+        Err(Error::Validation(message)) => {
+            assert!(message.starts_with(field), "owners {owners:?}: {message}")
+        }
+        Ok(predicted) => panic!(
+            "owners {owners:?}: predicted {}, want Error::Validation naming {field}",
+            predicted.address
+        ),
+        Err(other) => panic!("owners {owners:?}: {other:?}, want Error::Validation naming {field}"),
+    }
+}
+
+#[test]
+fn predict_safe_address_with_data_refuses_an_owner_spelled_twice() {
+    assert_repeated_owner_refused(&[&OWNER_A.to_lowercase(), OWNER_A], "owners[1] ");
+}
+
+#[test]
+fn predict_safe_address_with_data_refuses_a_repeated_owner() {
+    assert_repeated_owner_refused(&[OWNER_A, OWNER_B, OWNER_A], "owners[2] ");
+}
+
+#[test]
+fn predict_safe_address_with_data_two_distinct_owners() {
+    for (threshold, address) in [
+        (1, "0x5F0f873872997F4bA791C3015bE8deC6E77644F7"),
+        (2, "0xb9314459ff19E433fD3f08e62a370B99f1fc2f54"),
+    ] {
+        let predicted =
+            predict_safe_address_with_data(&[OWNER_A, OWNER_B], 0, Some(threshold), None, None)
+                .unwrap();
+        assert_eq!(predicted.address, address, "threshold {threshold}");
+    }
+}
+
 /// A smart account whose RPC endpoint answers every `eth_call` with `result`.
 async fn account_answering(result: Value) -> (MockHttpServer, PolyesterSmartAccount) {
     let http = MockHttpServer::spawn(move |request| {
