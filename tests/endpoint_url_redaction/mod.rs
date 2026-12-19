@@ -190,6 +190,10 @@ impl tracing::Subscriber for Events {
 fn the_plaintext_endpoint_warning_prints_no_credential() {
     let events = Events::default();
     let _guard = tracing::subscriber::set_default(events.clone());
+    // Another test's thread may have registered the warning's callsite while
+    // no subscriber listened, caching that it is never enabled: recompute it
+    // with this subscriber in place.
+    tracing::callsite::rebuild_interest_cache();
     for (_, url) in leaky_urls("http://127.0.0.1:8545") {
         let _ = JsonRpcClient::new(url.as_str(), Duration::from_secs(1));
     }

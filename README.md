@@ -243,7 +243,7 @@ that holds it. A feature turns on the ones whose types it uses.
 | `vip` | `client.vip` | |
 | `fees` | `client.fees` | |
 | `changelog` | `client.changelog` | |
-| `ai`, `checkpoints`, `integrators`, `lending`, `notifications`, `rewards`, `strategies`, `swap` | the generated types and Connect clients only, with no SDK wrapper | `ai`: `alerts`, `deposit`, `triggers`; `notifications`: `alerts`, `strategies`, `quickswap`, `lending` |
+| `ai`, `checkpoints`, `integrators`, `lending`, `notifications`, `rewards`, `strategies`, `swap` | the generated types and Connect clients only, with no SDK wrapper | `ai`: `alerts`, `deposit`, `triggers`; `notifications`: `alerts`, `strategies`, `quickswap`, `lending`; `strategies`: `triggers` |
 | `quickswap` | the generated message types only (`polyester::proto::swap::quickswap::v1`), which notifications carry, with no Connect client and no SDK wrapper | `withdraw`, `swap` |
 | `full` (default) | every feature above | |
 

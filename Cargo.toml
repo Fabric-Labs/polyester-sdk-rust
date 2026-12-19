@@ -63,7 +63,7 @@ pnl = []
 privatews = ["orders-write", "swap"]
 quickswap = ["withdraw", "swap"]
 rewards = []
-strategies = []
+strategies = ["triggers"]
 swap = []
 # lending: the generated tradews.v1 messages carry lending.v1 types (supply
 # and withdraw requests and responses, lending error details).
