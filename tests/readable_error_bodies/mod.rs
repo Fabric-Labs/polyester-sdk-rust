@@ -290,6 +290,59 @@ async fn bare_404_stays_a_missing_route_with_outcome_unknown() {
     }
 }
 
+/// `AUTH_OWNER_GRANT_REQUIRED`, a change only the account owner may make,
+/// is final for the request over REST (HTTP 403) and ConnectRPC
+/// (`permission_denied`): one request, never retried, never an unknown
+/// outcome, and named by its code.
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_grant_required_is_final_and_never_retried() {
+    use buffa::Enumeration as _;
+    use polyester::errors::auth_codes;
+    use polyester::proto::auth::v1::{AuthErrorCode as Auth, AuthErrorDetail};
+    let rest = json!({
+        "code": auth_codes::OWNER_GRANT_REQUIRED,
+        "title": "Owner Grant Required",
+        "detail": "only the owner may grant it",
+        "status": 403,
+    })
+    .to_string();
+    let detail = AuthErrorDetail {
+        code: Auth::AUTH_OWNER_GRANT_REQUIRED.into(),
+        message: "only the owner may grant it".into(),
+        ..Default::default()
+    };
+    let connect = json!({
+        "code": "permission_denied",
+        "message": "only the owner may grant it",
+        "details": [{
+            "type": "auth.v1.AuthErrorDetail",
+            "value": base64::engine::general_purpose::STANDARD.encode(detail.encode_to_bytes()),
+        }],
+    })
+    .to_string();
+    for (shape, content_type, body) in [
+        ("rest", PROBLEM, rest.as_str()),
+        ("connect", JSON, connect.as_str()),
+    ] {
+        for op in OPS {
+            let case = format!("{shape}/{op}");
+            let (err, calls) = call(op, 403, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                err.auth_code(),
+                Some(Auth::AUTH_OWNER_GRANT_REQUIRED),
+                "{case}: {err:?}"
+            );
+            assert_eq!(
+                Auth::AUTH_OWNER_GRANT_REQUIRED.proto_name(),
+                auth_codes::OWNER_GRANT_REQUIRED
+            );
+            assert_flags(&err, false, false, &case);
+            assert_eq!(calls, 1, "{case}");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn status_401_and_403_stay_definite_auth_refusals() {
     for status in [401, 403] {
