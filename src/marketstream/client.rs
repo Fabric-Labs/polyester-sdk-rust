@@ -213,7 +213,7 @@ impl Config {
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Config")
-            .field("url", &crate::transport::url_without_userinfo(&self.url))
+            .field("url", &crate::transport::url_for_error(&self.url))
             .field("history", &self.history.is_some())
             .field("queue_size", &self.queue_size)
             .field("ping_interval", &self.ping_interval)

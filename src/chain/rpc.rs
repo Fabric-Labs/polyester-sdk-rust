@@ -28,11 +28,21 @@ async fn http_client(http: bool) -> Result<&'static HyperClient> {
 }
 
 /// JSON-RPC HTTP client (async; matches the SDK's tokio/hyper stack).
-#[derive(Debug)]
 pub struct JsonRpcClient {
     url: String,
     timeout: Duration,
     next_id: Arc<AtomicU64>,
+}
+
+impl std::fmt::Debug for JsonRpcClient {
+    /// The URL with its scheme, host and port only: the rest can carry a
+    /// credential, such as a hosted RPC provider's key in the path.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JsonRpcClient")
+            .field("url", &crate::transport::url_for_error(&self.url))
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Clone for JsonRpcClient {

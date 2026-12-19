@@ -46,7 +46,7 @@ impl WireFormat {
 }
 
 /// Transport configuration.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     pub api_url: String,
     pub ws_url: String,
@@ -59,6 +59,21 @@ pub struct Config {
     /// sent as the signed `X-API-RECV-WINDOW` header. `None` sends none, and
     /// the server applies 5000.
     pub recv_window_ms: Option<u32>,
+}
+
+impl std::fmt::Debug for Config {
+    /// The endpoint URLs with their scheme, host and port only: the rest can
+    /// carry a credential.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("api_url", &url_for_error(&self.api_url))
+            .field("ws_url", &url_for_error(&self.ws_url))
+            .field("timeout", &self.timeout)
+            .field("wire_format", &self.wire_format)
+            .field("allow_insecure_http", &self.allow_insecure_http)
+            .field("recv_window_ms", &self.recv_window_ms)
+            .finish()
+    }
 }
 
 impl Default for Config {
@@ -114,19 +129,16 @@ pub(crate) fn url_without_userinfo(raw: &str) -> String {
     }
 }
 
-/// `raw` as an error may name it: scheme, host, port and path, without its
-/// userinfo, query or fragment, any of which can carry a credential. A URL
-/// that does not parse becomes `[REDACTED INVALID URL]`.
+/// `raw` as the SDK prints an endpoint URL (the API, WebSocket, chain RPC,
+/// bundler or paymaster URL) in an error, a `Debug` rendering or a log line:
+/// its scheme, host and port only. Its userinfo, path, query and fragment are
+/// dropped, as any of them can carry a credential: hosted RPC providers put
+/// their key in the path (`/v2/<key>`). A URL that does not parse, or has no
+/// host, becomes `[REDACTED INVALID URL]`.
 pub(crate) fn url_for_error(raw: &str) -> String {
     match url::Url::parse(raw) {
-        Ok(mut parsed) => {
-            let _ = parsed.set_username("");
-            let _ = parsed.set_password(None);
-            parsed.set_query(None);
-            parsed.set_fragment(None);
-            parsed.to_string()
-        }
-        Err(_) => "[REDACTED INVALID URL]".to_owned(),
+        Ok(parsed) if parsed.has_host() => parsed.origin().ascii_serialization(),
+        _ => "[REDACTED INVALID URL]".to_owned(),
     }
 }
 
@@ -337,7 +349,7 @@ fn redact_url_for_log(url: &url::Url) -> String {
 fn accept_plaintext(url: &url::Url, allow_insecure: bool, kind: &str) -> Result<()> {
     if allow_insecure || host_is_loopback(url) {
         tracing::warn!(
-            url = %redact_url_for_log(url),
+            url = %url_for_error(url.as_str()),
             "{kind} is plaintext; credentials or tokens may travel in the clear"
         );
         return Ok(());
@@ -1992,16 +2004,22 @@ mod url_userinfo_tests {
     use super::{proxy_secrets, url_without_userinfo};
 
     #[test]
-    fn url_for_error_keeps_only_scheme_host_port_and_path() {
+    fn url_for_error_keeps_only_scheme_host_and_port() {
         for (raw, want) in [
             (
                 "https://api.example.test/v1/rt/token",
-                "https://api.example.test/v1/rt/token",
+                "https://api.example.test",
             ),
             (
-                "https://fake-user:fake-password@api.example.test:8443/v1?token=fake-token#fake-fragment",
-                "https://api.example.test:8443/v1",
+                "https://rpc.example.test/v2/fake-rpc-key",
+                "https://rpc.example.test",
             ),
+            ("http://[::1]:8545/v2/fake-rpc-key", "http://[::1]:8545"),
+            (
+                "https://fake-user:fake-password@api.example.test:8443/v1?token=fake-token#fake-fragment",
+                "https://api.example.test:8443",
+            ),
+            ("mailto:fake-user@example.test", "[REDACTED INVALID URL]"),
             (
                 "http://fake-user:fake-password@127.0.0.1:notaport/v1?token=fake-token",
                 "[REDACTED INVALID URL]",
