@@ -741,6 +741,8 @@ received (including millisecond-shaped values if a producer emits them).
 
 ## Create and cancel orders
 
+Margin borrowing is not available yet: every order is a cash order, and the SDK has no option to borrow.
+
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
 use polyester::models::{CreateOrderType, CreateSide, CreateTimeInForce, SubAccountScope};

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- A transfer, dust conversion or withdraw string that holds NUL (U+0000) is refused before sending, as the API refuses it: `Error::Api` with `code` `ERROR_CODE_INVALID_REQUEST`, no field violation and the API's message, `<field>: must not contain NUL (U+0000)`. It covers the strings the SDK already checks locally: the idempotency key of `internal_transfers.create`, `batch_create`, `get_batch_by_key`, `abandon_batch` and `abandon_batch_matching`, the quote ID and idempotency key of `dust.convert` and the page token of `dust.list_conversions`, a trading withdraw's idempotency key and destination address (`payload.idempotency_key`, `payload.destination_address`) and `withdraw.validate_destination`'s destination address. Such a string could never be stored, so the request could never succeed. As in the API, the field's own length and pattern rules come first, and the NUL refusal comes before any refusal of the API's handler. Other characters, spaces, control characters and non-ASCII text included, are sent as given.
+
 ## 0.34.0
 
 Package version: `0.34.0`. Git tag: `v0.34.0`. Released 2026-12-19. Built on public contract `d4cd947`.

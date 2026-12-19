@@ -186,6 +186,16 @@ impl DustConversionService {
             idempotency_key,
             IDEMPOTENCY_KEY_MAX_LEN,
         )?;
+        // After the fields' own rules: a string that holds NUL is refused.
+        for (path, value) in [("quote_id", quote_id), ("idempotency_key", idempotency_key)] {
+            if let Some(err) = super::violation_text::nul_refusal(
+                crate::errors::transfer_codes::INVALID_REQUEST,
+                path,
+                value,
+            ) {
+                return Err(err);
+            }
+        }
         let req = CreateDustConversionRequest {
             subaccount_id: self.subaccount(subaccount_id)?,
             idempotency_key: idempotency_key.to_owned(),
@@ -254,6 +264,13 @@ impl DustConversionService {
         check_limit(OP, limit, LIST_DUST_CONVERSIONS_LIMIT_MAX)?;
         let page_token = page_token.unwrap_or_default();
         check_page_token(OP, page_token, DUST_PAGE_TOKEN_MAX_LEN)?;
+        if let Some(err) = super::violation_text::nul_refusal(
+            crate::errors::transfer_codes::INVALID_REQUEST,
+            "page_token",
+            page_token,
+        ) {
+            return Err(err);
+        }
         let req = ListDustConversionsRequest {
             subaccount_id: self.subaccount(subaccount_id)?,
             limit,

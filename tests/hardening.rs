@@ -182,6 +182,8 @@ mod subaccount_get_expansions;
 mod subaccount_selector;
 #[path = "symbol_and_id_without_catalogs/mod.rs"]
 mod symbol_and_id_without_catalogs;
+#[path = "transfer_nul_refusal/mod.rs"]
+mod transfer_nul_refusal;
 #[path = "trigger_oco_and_batch_cancel/mod.rs"]
 mod trigger_oco_and_batch_cancel;
 #[path = "trigger_reads_and_filters/mod.rs"]
@@ -8159,6 +8161,73 @@ async fn l2_admission_error_classification() {
             }
             if err.is_retryable() != retryable || err.mutation_outcome_unknown() {
                 failures.push(format!("{name}/{shape}: {err:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The margin order codes 347 to 350 are final refusals, never retried.
+/// Margin trading is not available yet: an order that sets `allow_borrow` is
+/// refused with `ERROR_CODE_ROLE_MARGIN_TRADE_DENY` (347),
+/// `ERROR_CODE_API_KEY_MARGIN_TRADE_DENY` (348) or
+/// `ERROR_CODE_POLICY_MARGIN_TRADE_DENY` (349), answered permission denied
+/// (REST 403), or `ERROR_CODE_BORROW_NOT_AVAILABLE` (350), answered failed
+/// precondition (REST 400). Each reads by its name over ConnectRPC and REST,
+/// as a refusal that changed nothing: sending the same order again fails the
+/// same way.
+#[tokio::test]
+async fn margin_codes_are_final_refusals() {
+    use base64::Engine;
+    use buffa::{Enumeration, Message};
+    use polyester::proto::orders::v1::{ErrorCode, ErrorDetail};
+    let mut failures = Vec::new();
+    for (number, name, connect_code, status) in [
+        (347, "ROLE_MARGIN_TRADE_DENY", "permission_denied", 403),
+        (348, "API_KEY_MARGIN_TRADE_DENY", "permission_denied", 403),
+        (349, "POLICY_MARGIN_TRADE_DENY", "permission_denied", 403),
+        (350, "BORROW_NOT_AVAILABLE", "failed_precondition", 400),
+    ] {
+        let full = format!("ERROR_CODE_{name}");
+        let code = ErrorCode::from_proto_name(&full).expect("a generated code");
+        assert_eq!(code.to_i32(), number, "{full}");
+        for shape in ["rest", "connect_detail"] {
+            let (http_status, content_type, body) = if shape == "rest" {
+                (
+                    status,
+                    "application/problem+json",
+                    json!({"code": name, "status": status, "detail": "margin trading is not available yet"}),
+                )
+            } else {
+                let detail = ErrorDetail {
+                    code: code.into(),
+                    ..Default::default()
+                };
+                (
+                    status,
+                    "application/json",
+                    json!({
+                        "code": connect_code,
+                        "message": "margin trading is not available yet",
+                        "details": [{"type": "orders.v1.ErrorDetail", "value": base64::engine::general_purpose::STANDARD.encode(detail.encode_to_vec())}],
+                    }),
+                )
+            };
+            let body = body.to_string();
+            let http =
+                MockHttpServer::spawn(move |_| json_body(http_status, content_type, &body)).await;
+            let err = orders_read_error(&http).await;
+            let actual = match &err {
+                Error::Api { code, .. } | Error::PermissionDenied { code, .. } => {
+                    Some(code.as_str())
+                }
+                _ => None,
+            };
+            if actual != Some(full.as_str()) {
+                failures.push(format!("{full}/{shape} code={actual:?}: {err:?}"));
+            }
+            if err.is_retryable() || err.mutation_outcome_unknown() {
+                failures.push(format!("{full}/{shape} is not final: {err:?}"));
             }
         }
     }
