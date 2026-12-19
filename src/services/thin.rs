@@ -307,7 +307,8 @@ const SMART_ACCOUNT_ADDRESS_MAX_LEN: usize = 128;
 /// The refusal of an abandon's idempotency key, as the API refuses it,
 /// `ERROR_CODE_INVALID_REQUEST`: by its schema when it breaks the contract's
 /// length bounds (`idempotency_key` / `string.min_len` or `string.max_len`),
-/// then by its handler when it is only spaces, naming no field.
+/// then after them when it holds NUL, then by its handler when it is only
+/// spaces, naming no field.
 fn abandon_key_refusal(idempotency_key: &str) -> crate::errors::Result<()> {
     const OP: &str = "abandon_internal_transfer_batch";
     if let Some((message, rule, detail)) = length_refusal(
@@ -322,6 +323,13 @@ fn abandon_key_refusal(idempotency_key: &str) -> crate::errors::Result<()> {
             rule,
             detail,
         ));
+    }
+    if let Some(err) = super::violation_text::nul_refusal(
+        crate::errors::transfer_codes::INVALID_REQUEST,
+        "idempotency_key",
+        idempotency_key,
+    ) {
+        return Err(err);
     }
     if idempotency_key.trim().is_empty() {
         return Err(crate::errors::Error::code_refusal(
@@ -798,6 +806,12 @@ impl InternalTransfersService {
                 transfer_place::field(None, 7),
                 transfer_schema_refusal(message, "idempotency_key", rule, detail),
             );
+        } else if let Some(err) = super::violation_text::nul_refusal(
+            transfer_codes::INVALID_REQUEST,
+            "idempotency_key",
+            key,
+        ) {
+            held.hold_at(transfer_place::field(None, 7), err);
         } else if key.trim().is_empty() {
             held.hold_at(
                 transfer_place::BLANK_KEY,
@@ -1123,6 +1137,13 @@ impl InternalTransfersService {
                 transfer_schema_refusal(message, "idempotency_key", rule, detail)
             });
         }
+        if let Some(err) = super::violation_text::nul_refusal(
+            transfer_codes::INVALID_REQUEST,
+            "idempotency_key",
+            idempotency_key,
+        ) {
+            return Err(err);
+        }
         if idempotency_key.trim().is_empty() {
             return Err(Error::code_refusal(
                 transfer_codes::INVALID_REQUEST,
@@ -1244,6 +1265,12 @@ impl InternalTransfersService {
                 transfer_place::BATCH_KEY,
                 transfer_schema_refusal(message, "idempotency_key", rule, detail),
             );
+        } else if let Some(err) = super::violation_text::nul_refusal(
+            transfer_codes::INVALID_REQUEST,
+            "idempotency_key",
+            key,
+        ) {
+            held.hold_at(transfer_place::BATCH_KEY, err);
         } else if key.trim().is_empty() {
             held.hold_at(
                 transfer_place::BATCH_BLANK_KEY,

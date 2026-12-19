@@ -21,6 +21,23 @@ use std::fmt::Display;
 /// The code of a mistake only a validation rule names.
 const VALIDATION_ERROR: &str = "ERROR_CODE_VALIDATION_ERROR";
 
+/// The API's message, after the field path, for a request string that holds
+/// NUL (U+0000).
+pub(crate) const NUL_TEXT: &str = "must not contain NUL (U+0000)";
+
+/// The refusal of `value`, the request string at `path`, when it holds NUL
+/// (U+0000); `None` otherwise. The API refuses NUL in every string a request
+/// carries, after the field's own rules and before its handler, with `code`
+/// and the message `<path>: must not contain NUL (U+0000)`, naming no field
+/// violation. Such a string could never be stored, so the request could never
+/// succeed. Rank it right after the field's own refusals.
+#[allow(dead_code)] // Used by the features that wrap transfers and withdraws.
+pub(crate) fn nul_refusal(code: &str, path: &str, value: &str) -> Option<Error> {
+    value
+        .contains('\0')
+        .then(|| Error::code_refusal(code, format!("{path}: {NUL_TEXT}")))
+}
+
 // The contract's standard rules.
 
 /// `<type>.gt`: a number not greater than `bound`.

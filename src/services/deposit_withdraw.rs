@@ -500,6 +500,22 @@ impl WithdrawService {
                 ),
             );
         }
+        // After the fields' own rules, in field order: a string that holds
+        // NUL is refused.
+        for (field, path, value) in [
+            (
+                7,
+                "payload.destination_address",
+                payload.destination_address.as_str(),
+            ),
+            (8, "payload.idempotency_key", opts.idempotency_key.as_str()),
+        ] {
+            if let Some(err) =
+                super::violation_text::nul_refusal(withdraw_codes::INVALID_REQUEST, path, value)
+            {
+                held.hold_at(place::payload(field), err);
+            }
+        }
         payload.idempotency_key = opts.idempotency_key;
         let external = opts.action == TradingWithdrawAction::ToExternalChain;
         if external && opts.destination_chain_id == 0 {
@@ -753,6 +769,13 @@ impl WithdrawService {
                 "string.min_len",
                 super::violation_text::min_len(1),
             ));
+        }
+        if let Some(err) = super::violation_text::nul_refusal(
+            withdraw_codes::INVALID_REQUEST,
+            "destination_address",
+            &destination_address,
+        ) {
+            return Err(err);
         }
         if destination_address.trim().is_empty() {
             return Err(Error::validation("destination_address is required"));
