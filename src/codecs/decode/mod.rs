@@ -30,6 +30,7 @@ mod market_data;
 #[cfg(feature = "marketoverview")]
 mod market_overview;
 mod money;
+mod order_lists;
 #[cfg(feature = "orderbook")]
 mod orderbook;
 mod orders;
@@ -84,6 +85,7 @@ pub use market_data::*;
 #[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 pub use market_overview::*;
 pub use money::*;
+pub use order_lists::*;
 #[cfg(feature = "orderbook")]
 #[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
 pub use orderbook::*;

@@ -89,6 +89,10 @@ pub(crate) const TRIGGER_READ_RETRY: UnavailableRetry = UnavailableRetry {
     budget: Duration::from_secs(2),
 };
 
+/// The order list read (`GetOrderList`), which the contract says to retry
+/// on `unavailable` while history catches up: the trigger reads' backoff.
+pub(crate) const ORDER_LIST_READ_RETRY: UnavailableRetry = TRIGGER_READ_RETRY;
+
 impl UnavailableRetry {
     pub(crate) fn next_delay(&self, delay: Duration) -> Duration {
         delay.saturating_mul(2).min(self.max_delay)

@@ -330,19 +330,3 @@ reason = "new in this contract release; wrapper to follow"
 [[allowlist]]
 procedure = "/lending.v1.LendingService/Withdraw"
 reason = "new in this contract release; wrapper to follow"
-
-[[allowlist]]
-procedure = "/orders.v1.OrdersReadService/GetOrderList"
-reason = "new in this contract release; wrapper to follow"
-
-[[allowlist]]
-procedure = "/orders.v1.OrdersReadService/ListOrderLists"
-reason = "new in this contract release; wrapper to follow"
-
-[[allowlist]]
-procedure = "/orders.v1.OrdersService/CancelOrderList"
-reason = "new in this contract release; wrapper to follow"
-
-[[allowlist]]
-procedure = "/orders.v1.OrdersService/CreateOrderList"
-reason = "new in this contract release; wrapper to follow"

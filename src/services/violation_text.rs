@@ -67,6 +67,12 @@ pub(crate) const VALUE_REQUIRED: &str = "value is required";
 /// `enum.defined_only`.
 pub(crate) const DEFINED_ONLY: &str = "value must be one of the defined enum values";
 
+/// `<type>.not_in`: a value among `values`.
+pub(crate) fn not_in(values: &[i32]) -> String {
+    let values: Vec<String> = values.iter().map(i32::to_string).collect();
+    format!("must not be in list [{}]", values.join(", "))
+}
+
 /// `message.oneof` with none of `fields` set.
 pub(crate) fn message_oneof(fields: &[&str]) -> String {
     format!("one of {} must be set", fields.join(", "))
@@ -163,8 +169,8 @@ mod tests {
 
     /// Each standard rule's wording, as protovalidate v1.3.0's native rules
     /// write it (`native_string.go`, `native_bytes.go`, `native_numeric.go`,
-    /// `native_repeated.go`, `field.go`, `enum.go`, `oneof.go`,
-    /// `message_oneof.go`).
+    /// `native_enum.go`, `native_repeated.go`, `field.go`, `enum.go`,
+    /// `oneof.go`, `message_oneof.go`).
     #[test]
     fn standard_rules_read_as_request_validation_writes_them() {
         for (got, want) in [
@@ -181,6 +187,8 @@ mod tests {
                 DEFINED_ONLY.to_owned(),
                 "value must be one of the defined enum values",
             ),
+            (not_in(&[4]), "must not be in list [4]"),
+            (not_in(&[1, 2]), "must not be in list [1, 2]"),
             (
                 message_oneof(&["request_id", "idempotency_key"]),
                 "one of request_id, idempotency_key must be set",
