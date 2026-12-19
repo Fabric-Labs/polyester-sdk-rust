@@ -158,6 +158,8 @@ mod reserved_client_order_id;
 mod retry_after_http_date;
 #[path = "sdk_version_header/mod.rs"]
 mod sdk_version_header;
+#[path = "send_calls_nonce_key/mod.rs"]
+mod send_calls_nonce_key;
 #[path = "send_calls_outcome/mod.rs"]
 mod send_calls_outcome;
 #[path = "session_only_refusal/mod.rs"]
