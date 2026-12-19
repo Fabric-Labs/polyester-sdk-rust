@@ -181,7 +181,7 @@ impl Config {
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Config")
-            .field("url", &crate::transport::url_without_userinfo(&self.url))
+            .field("url", &crate::transport::url_for_error(&self.url))
             .field("credentials", &self.credentials)
             .field("cancel_on_disconnect", &self.cancel_on_disconnect)
             .field("timer_gate", &self.timer_gate)
