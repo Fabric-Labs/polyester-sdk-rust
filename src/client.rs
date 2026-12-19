@@ -260,7 +260,10 @@ pub struct Client {
     #[cfg(feature = "ledger-reads")]
     #[cfg_attr(docsrs, doc(cfg(feature = "ledger-reads")))]
     /// Account statement exports (CSV); signed like the other ledger reads.
-    /// An API key needs `READ_STATEMENTS` on its policy.
+    /// An API key's policy needs `READ_STATEMENTS` for an account statement,
+    /// ledger or balances export, and `READ_SPOT` with `EXPORT_ORDER_HISTORY`
+    /// for an order history export or with `EXPORT_TRADE_HISTORY` for a trade
+    /// history export.
     pub statements: StatementsService,
     #[cfg(feature = "pnl")]
     #[cfg_attr(docsrs, doc(cfg(feature = "pnl")))]
