@@ -816,9 +816,8 @@ fn overview_stream_callbacks(
 #[cfg(feature = "marketoverview")]
 /// Merges `rows` into a managed market overview's set, keeping only the
 /// markets in `symbol_ids` (all when empty). With `guard`, while a snapshot is
-/// merged, a row whose last trade is older than the row it would replace was
-/// published before that row and does not replace it. An equal last-trade time
-/// still does, with the index, volume and book changes made since.
+/// merged, a row that predates the row it would replace does not replace it
+/// (see [`overview_row_is_stale`]).
 fn merge_overview_rows(
     map: &mut std::collections::HashMap<u32, MarketOverviewEntry>,
     symbol_ids: &std::collections::HashSet<u32>,
@@ -832,7 +831,7 @@ fn merge_overview_rows(
         if guard
             && map
                 .get(&row.symbol_id)
-                .is_some_and(|previous| trade_ts_ns(&row) < trade_ts_ns(previous))
+                .is_some_and(|previous| overview_row_is_stale(&row, previous))
         {
             continue;
         }
@@ -847,10 +846,13 @@ fn merge_overview_rows(
 }
 
 #[cfg(feature = "marketoverview")]
-/// A row's last-trade time in epoch nanoseconds; 0 when the market has no
-/// trade.
-fn trade_ts_ns(row: &MarketOverviewEntry) -> u64 {
-    row.last_trade_ts_ns.parse().unwrap_or(0)
+/// Whether a row buffered while the snapshot loaded predates the held row it
+/// would replace. Every change to a row gives it a strictly greater version,
+/// so it replaces the held row only with a greater version: an equal one is
+/// the same row sent again. A held row without a version (0) takes the
+/// buffered row.
+fn overview_row_is_stale(row: &MarketOverviewEntry, held: &MarketOverviewEntry) -> bool {
+    held.version != 0 && row.version <= held.version
 }
 
 #[cfg(feature = "marketoverview")]
@@ -1938,14 +1940,21 @@ mod tests {
 
     const SNAPSHOT_TRADE: u64 = 1_795_721_087_978_971_514;
     const OLDER_TRADE: u64 = 1_795_721_087_185_742_363;
-    const NEWER_TRADE: u64 = 1_795_721_088_000_000_000;
 
-    fn overview_row(symbol_id: u32, trade: u64, change: i32) -> MarketOverviewEntry {
+    // Row versions. Every change to a row gives it a strictly greater version.
+    // A buffered or drained row replaces the held row for its market only when
+    // the held row has no version (0) or the buffered row's version is greater.
+    const V_SNAPSHOT: u64 = 1_800_000_000_123_456_789;
+    const V_OLDER: u64 = V_SNAPSHOT - 1_000;
+    const V_NEWER: u64 = V_SNAPSHOT + 1_000;
+
+    fn overview_row(symbol_id: u32, version: u64, change: i32) -> MarketOverviewEntry {
         crate::codecs::decode::market_overview_entry_from_proto(
             &crate::proto::marketoverview::v1::MarketOverview {
                 symbol_id,
-                last_trade_ts_ns: trade,
+                last_trade_ts_ns: SNAPSHOT_TRADE,
                 change_24h_bps: change,
+                version,
                 ..Default::default()
             },
         )
@@ -1979,11 +1988,12 @@ mod tests {
         )
     }
 
-    fn overview_row_with_stats(trade: u64, open_1h: i64, count: u64) -> MarketOverviewEntry {
+    fn overview_row_with_stats(version: u64, open_1h: i64, count: u64) -> MarketOverviewEntry {
         use crate::proto::marketoverview::v1::{MarketOverview, RollingWindowStats};
         crate::codecs::decode::market_overview_entry_from_proto(&MarketOverview {
             symbol_id: 1,
-            last_trade_ts_ns: trade,
+            last_trade_ts_ns: SNAPSHOT_TRADE,
+            version,
             open_24h_ticks: 5,
             trade_count_24h: count,
             stats_1h: RollingWindowStats {
@@ -2013,60 +2023,50 @@ mod tests {
         };
         let (callbacks, view) = overview_test_callbacks();
         (callbacks.apply_snapshot)(
-            overview_batch(vec![overview_row(1, SNAPSHOT_TRADE, 0)]),
+            overview_batch(vec![overview_row(1, V_SNAPSHOT, 0)]),
             vec![overview_batch(vec![overview_row_with_stats(
-                NEWER_TRADE,
-                100,
-                3,
+                V_NEWER, 100, 3,
             )])],
         );
         assert_eq!(open(&view), (Some(100), 3));
         (callbacks.apply_drained)(vec![overview_batch(vec![overview_row_with_stats(
-            NEWER_TRADE,
+            V_NEWER + 1,
             110,
             4,
         )])]);
         assert_eq!(open(&view), (Some(110), 4));
         (callbacks.apply_live)(vec![overview_batch(vec![overview_row_with_stats(
-            NEWER_TRADE + 1,
+            V_NEWER + 2,
             120,
             5,
         )])]);
         assert_eq!(open(&view), (Some(120), 5));
         // A row without stats clears them: they are the server's current ones.
-        (callbacks.apply_live)(vec![overview_batch(vec![overview_row(
-            1,
-            NEWER_TRADE + 2,
-            0,
-        )])]);
+        (callbacks.apply_live)(vec![overview_batch(vec![overview_row(1, V_NEWER + 3, 0)])]);
         assert_eq!(open(&view), (None, 0));
     }
 
-    // Rows buffered while the snapshot loaded are merged by freshness: an older
-    // one does not replace the snapshot's newer row; a newer one does, and so
-    // does one with the same last-trade time, with its changes; a market the
-    // snapshot did not have is added.
+    // Rows buffered while the snapshot loaded are merged by version: an older
+    // or equal one does not replace the snapshot's row, a newer one does with
+    // its changes, and a market the snapshot did not have is added.
     #[test]
-    fn overview_buffered_rows_are_merged_by_freshness() {
-        let mut equal = overview_row(1, SNAPSHOT_TRADE, 7);
-        equal.volume_24h_usd_scaled = Some("250".to_owned());
-        for (name, buffered, want_trade, want_change) in [
-            ("older", overview_row(1, OLDER_TRADE, 3), SNAPSHOT_TRADE, 0),
-            ("newer", overview_row(1, NEWER_TRADE, 5), NEWER_TRADE, 5),
-            ("equal timestamp", equal, SNAPSHOT_TRADE, 7),
+    fn overview_buffered_rows_are_merged_by_version() {
+        let mut newer = overview_row(1, V_NEWER, 5);
+        newer.volume_24h_usd_scaled = Some("250".to_owned());
+        for (name, buffered, want_version, want_change) in [
+            ("older", overview_row(1, V_OLDER, 3), V_SNAPSHOT, 0),
+            ("equal", overview_row(1, V_SNAPSHOT, 7), V_SNAPSHOT, 0),
+            ("newer", newer, V_NEWER, 5),
         ] {
             let (callbacks, view) = overview_test_callbacks();
             (callbacks.apply_snapshot)(
-                overview_batch(vec![overview_row(1, SNAPSHOT_TRADE, 0)]),
-                vec![overview_batch(vec![
-                    buffered,
-                    overview_row(2, OLDER_TRADE, 1),
-                ])],
+                overview_batch(vec![overview_row(1, V_SNAPSHOT, 0)]),
+                vec![overview_batch(vec![buffered, overview_row(2, V_OLDER, 1)])],
             );
             let view = view.lock().expect("view");
-            assert_eq!(view[&1].last_trade_ts_ns, want_trade.to_string(), "{name}");
+            assert_eq!(view[&1].version, want_version, "{name}");
             assert_eq!(view[&1].change_24h_bps, want_change, "{name}");
-            if name == "equal timestamp" {
+            if name == "newer" {
                 assert_eq!(view[&1].volume_24h_usd_scaled.as_deref(), Some("250"));
             }
             assert!(view.contains_key(&2), "{name}: buffered market 2 not added");
@@ -2074,29 +2074,171 @@ mod tests {
     }
 
     // Publications the coordinator drains while the snapshot is being applied
-    // are merged with the same guard; publications it dispatched live apply as
-    // they come, an older last-trade time included.
+    // are merged with the same rule; publications it dispatched live apply as
+    // they come, an older version included.
     #[test]
     fn overview_drained_publications_are_guarded_and_live_ones_are_not() {
         let (callbacks, view) = overview_test_callbacks();
         (callbacks.apply_snapshot)(
-            overview_batch(vec![overview_row(1, SNAPSHOT_TRADE, 0)]),
+            overview_batch(vec![overview_row(1, V_SNAPSHOT, 0)]),
             Vec::new(),
         );
         let row = |view: &OverviewView| view.lock().expect("view")[&1].clone();
 
-        (callbacks.apply_drained)(vec![overview_batch(vec![overview_row(1, OLDER_TRADE, 3)])]);
-        assert_eq!(row(&view).last_trade_ts_ns, SNAPSHOT_TRADE.to_string());
-        (callbacks.apply_drained)(vec![overview_batch(vec![overview_row(
-            1,
-            SNAPSHOT_TRADE,
-            7,
-        )])]);
+        (callbacks.apply_drained)(vec![overview_batch(vec![overview_row(1, V_OLDER, 3)])]);
+        assert_eq!(row(&view).version, V_SNAPSHOT);
+        (callbacks.apply_drained)(vec![overview_batch(vec![overview_row(1, V_NEWER, 7)])]);
         assert_eq!(row(&view).change_24h_bps, 7);
-        (callbacks.apply_live)(vec![overview_batch(vec![overview_row(1, OLDER_TRADE, 9)])]);
+        (callbacks.apply_live)(vec![overview_batch(vec![overview_row(1, V_OLDER, 9)])]);
         let live = row(&view);
-        assert_eq!(live.last_trade_ts_ns, OLDER_TRADE.to_string());
+        assert_eq!(live.version, V_OLDER);
         assert_eq!(live.change_24h_bps, 9);
+    }
+
+    // The version rule, with the original report's case: a buffered row with
+    // the same last-trade time, a trade or none, and an older price band.
+
+    fn versioned_row(
+        trade: u64,
+        change: i32,
+        band_update_id: u64,
+        version: u64,
+    ) -> MarketOverviewEntry {
+        use crate::proto::marketdata::v1::LivePriceBand;
+        use crate::proto::marketoverview::v1::MarketOverview;
+        crate::codecs::decode::market_overview_entry_from_proto(&MarketOverview {
+            symbol_id: 1,
+            last_trade_ts_ns: trade,
+            change_24h_bps: change,
+            price_band: LivePriceBand {
+                symbol_id: 1,
+                epoch: 1,
+                update_id: band_update_id,
+                ..Default::default()
+            }
+            .into(),
+            version,
+            ..Default::default()
+        })
+        .expect("row")
+    }
+
+    fn merged_row(
+        snapshot: MarketOverviewEntry,
+        buffered: MarketOverviewEntry,
+    ) -> MarketOverviewEntry {
+        let (callbacks, view) = overview_test_callbacks();
+        (callbacks.apply_snapshot)(
+            overview_batch(vec![snapshot]),
+            vec![overview_batch(vec![buffered])],
+        );
+        view.lock().expect("view")[&1].clone()
+    }
+
+    fn band_update_id(row: &MarketOverviewEntry) -> Option<u64> {
+        row.price_band.as_ref().map(|band| band.update_id)
+    }
+
+    #[test]
+    fn overview_older_version_with_an_equal_trade_time_does_not_replace_the_snapshot_row() {
+        for trade in [SNAPSHOT_TRADE, 0] {
+            let got = merged_row(
+                versioned_row(trade, 7, 200, V_SNAPSHOT),
+                versioned_row(trade, 3, 100, V_OLDER),
+            );
+            assert_eq!(
+                (got.version, band_update_id(&got), got.change_24h_bps),
+                (V_SNAPSHOT, Some(200), 7),
+                "trade {trade}"
+            );
+        }
+    }
+
+    #[test]
+    fn overview_older_version_drained_while_the_snapshot_is_applied_does_not_replace_it() {
+        let (callbacks, view) = overview_test_callbacks();
+        (callbacks.apply_snapshot)(
+            overview_batch(vec![versioned_row(SNAPSHOT_TRADE, 7, 200, V_SNAPSHOT)]),
+            Vec::new(),
+        );
+        (callbacks.apply_drained)(vec![overview_batch(vec![versioned_row(
+            SNAPSHOT_TRADE,
+            3,
+            100,
+            V_OLDER,
+        )])]);
+        let got = view.lock().expect("view")[&1].clone();
+        assert_eq!((got.version, got.change_24h_bps), (V_SNAPSHOT, 7));
+    }
+
+    #[test]
+    fn overview_newer_version_replaces_the_snapshot_row() {
+        let got = merged_row(
+            versioned_row(SNAPSHOT_TRADE, 7, 100, V_SNAPSHOT),
+            versioned_row(SNAPSHOT_TRADE, 3, 200, V_NEWER),
+        );
+        assert_eq!(
+            (got.version, band_update_id(&got), got.change_24h_bps),
+            (V_NEWER, Some(200), 3)
+        );
+    }
+
+    #[test]
+    fn overview_equal_version_does_not_replace_the_snapshot_row() {
+        let got = merged_row(
+            versioned_row(SNAPSHOT_TRADE, 7, 200, V_SNAPSHOT),
+            versioned_row(SNAPSHOT_TRADE, 3, 100, V_SNAPSHOT),
+        );
+        assert_eq!((band_update_id(&got), got.change_24h_bps), (Some(200), 7));
+    }
+
+    #[test]
+    fn overview_held_row_without_a_version_takes_the_incoming_row() {
+        for incoming in [V_OLDER, 0] {
+            let got = merged_row(
+                versioned_row(SNAPSHOT_TRADE, 7, 200, 0),
+                versioned_row(SNAPSHOT_TRADE, 3, 100, incoming),
+            );
+            assert_eq!(
+                (got.version, got.change_24h_bps),
+                (incoming, 3),
+                "incoming {incoming}"
+            );
+        }
+    }
+
+    #[test]
+    fn overview_incoming_row_without_a_version_does_not_replace_a_versioned_row() {
+        let got = merged_row(
+            versioned_row(SNAPSHOT_TRADE, 7, 200, V_SNAPSHOT),
+            versioned_row(SNAPSHOT_TRADE, 3, 100, 0),
+        );
+        assert_eq!((got.version, got.change_24h_bps), (V_SNAPSHOT, 7));
+    }
+
+    #[test]
+    fn overview_newer_version_with_an_older_trade_time_still_replaces_the_snapshot_row() {
+        let got = merged_row(
+            versioned_row(SNAPSHOT_TRADE, 7, 200, V_SNAPSHOT),
+            versioned_row(OLDER_TRADE, 3, 100, V_NEWER),
+        );
+        assert_eq!(got.version, V_NEWER);
+    }
+
+    #[test]
+    fn overview_live_rows_apply_whatever_their_version() {
+        let (callbacks, view) = overview_test_callbacks();
+        (callbacks.apply_snapshot)(
+            overview_batch(vec![versioned_row(SNAPSHOT_TRADE, 7, 200, V_SNAPSHOT)]),
+            Vec::new(),
+        );
+        (callbacks.apply_live)(vec![overview_batch(vec![versioned_row(
+            SNAPSHOT_TRADE,
+            3,
+            100,
+            V_OLDER,
+        )])]);
+        assert_eq!(view.lock().expect("view")[&1].version, V_OLDER);
     }
     use std::sync::{Arc, Mutex};
     use tokio::sync::mpsc;

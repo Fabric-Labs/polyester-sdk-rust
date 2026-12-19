@@ -419,6 +419,7 @@ notifications.v1.BotNotice.paused_at	omitted	notifications are not wrapped by th
 notifications.v1.BotNotice.refusals	omitted	notifications are not wrapped by this SDK
 notifications.v1.BotNotice.resumed_at	omitted	notifications are not wrapped by this SDK
 notifications.v1.BotNotice.subaccount_id	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.sent_at	omitted	notifications are not wrapped by this SDK
 orderbook.v1.GetOrderBookRequest.depth	covered	OrderbookService::get depth (sent as its DepthTier; None sends DEPTH_UNSPECIFIED, the default 50)
 orderbook.v1.GetOrderBookRequest.symbol_id	covered	OrderbookService::get symbol (resolved from the catalog)
 orderbook.v1.GetOrderBookResponse.asks	covered	OrderbookData.asks
