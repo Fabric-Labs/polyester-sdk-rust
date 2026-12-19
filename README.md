@@ -3751,9 +3751,10 @@ for market in newest.markets {
 # }
 ```
 
-Merged market overview stream (snapshot + live updates). An update buffered
-while the snapshot loads replaces the snapshot's row for its market only if its
-`version` is greater, or the snapshot's row has none:
+Merged market overview stream (snapshot + live updates). An update, buffered
+while the snapshot loads, drained while it is applied or live after it, replaces
+the row held for its market only if its `version` is greater, or the held row
+has none:
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {

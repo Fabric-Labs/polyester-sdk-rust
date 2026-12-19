@@ -762,17 +762,17 @@ struct OverviewCallbacks {
 
 #[cfg(feature = "marketoverview")]
 /// Builds the callbacks that merge a managed market overview into `rows`,
-/// calling `emit` after each merge. The snapshot replaces the set; the
-/// publications buffered while it loaded, and the ones the coordinator drains
-/// while it is applied, are merged by freshness; publications it dispatches
-/// live apply as they come.
+/// calling `emit` after each merge. The snapshot replaces the set. The
+/// publications buffered while it loaded, the ones the coordinator drains
+/// while it is applied and the ones it dispatches live are merged by version
+/// (see [`overview_row_is_stale`]).
 fn overview_stream_callbacks(
     rows: OverviewRows,
     symbol_ids: std::collections::HashSet<u32>,
     emit: std::sync::Arc<dyn Fn() + Send + Sync>,
 ) -> OverviewCallbacks {
     let symbol_ids = std::sync::Arc::new(symbol_ids);
-    let merge = |guard: bool| -> OverviewBatchesFn {
+    let merge = || -> OverviewBatchesFn {
         let rows = rows.clone();
         let symbol_ids = symbol_ids.clone();
         let emit = emit.clone();
@@ -780,14 +780,14 @@ fn overview_stream_callbacks(
             {
                 let mut map = crate::realtime::lock_unpoisoned(&rows);
                 for batch in batches {
-                    merge_overview_rows(&mut map, &symbol_ids, batch.markets, guard);
+                    merge_overview_rows(&mut map, &symbol_ids, batch.markets);
                 }
             }
             emit();
         })
     };
-    let apply_drained = merge(true);
-    let apply_live = merge(false);
+    let apply_drained = merge();
+    let apply_live = merge();
     let apply_snapshot = {
         let rows = rows.clone();
         let symbol_ids = symbol_ids.clone();
@@ -797,9 +797,9 @@ fn overview_stream_callbacks(
                 {
                     let mut map = crate::realtime::lock_unpoisoned(&rows);
                     map.clear();
-                    merge_overview_rows(&mut map, &symbol_ids, snapshot.markets, false);
+                    merge_overview_rows(&mut map, &symbol_ids, snapshot.markets);
                     for batch in buffered {
-                        merge_overview_rows(&mut map, &symbol_ids, batch.markets, true);
+                        merge_overview_rows(&mut map, &symbol_ids, batch.markets);
                     }
                 }
                 emit();
@@ -815,23 +815,20 @@ fn overview_stream_callbacks(
 
 #[cfg(feature = "marketoverview")]
 /// Merges `rows` into a managed market overview's set, keeping only the
-/// markets in `symbol_ids` (all when empty). With `guard`, while a snapshot is
-/// merged, a row that predates the row it would replace does not replace it
-/// (see [`overview_row_is_stale`]).
+/// markets in `symbol_ids` (all when empty). A row that predates the row it
+/// would replace does not replace it (see [`overview_row_is_stale`]).
 fn merge_overview_rows(
     map: &mut std::collections::HashMap<u32, MarketOverviewEntry>,
     symbol_ids: &std::collections::HashSet<u32>,
     rows: Vec<MarketOverviewEntry>,
-    guard: bool,
 ) {
     for mut row in rows {
         if !symbol_ids.is_empty() && !symbol_ids.contains(&row.symbol_id) {
             continue;
         }
-        if guard
-            && map
-                .get(&row.symbol_id)
-                .is_some_and(|previous| overview_row_is_stale(&row, previous))
+        if map
+            .get(&row.symbol_id)
+            .is_some_and(|previous| overview_row_is_stale(&row, previous))
         {
             continue;
         }
@@ -846,11 +843,11 @@ fn merge_overview_rows(
 }
 
 #[cfg(feature = "marketoverview")]
-/// Whether a row buffered while the snapshot loaded predates the held row it
-/// would replace. Every change to a row gives it a strictly greater version,
-/// so it replaces the held row only with a greater version: an equal one is
-/// the same row sent again. A held row without a version (0) takes the
-/// buffered row.
+/// Whether a buffered, drained or live row predates the held row it would
+/// replace. Every change to a row gives it a strictly greater version, so it
+/// replaces the held row only with a greater version: an equal one is the
+/// same row sent again, an older one arrived out of order. A held row without
+/// a version (0) takes the incoming row.
 fn overview_row_is_stale(row: &MarketOverviewEntry, held: &MarketOverviewEntry) -> bool {
     held.version != 0 && row.version <= held.version
 }
@@ -2073,11 +2070,10 @@ mod tests {
         }
     }
 
-    // Publications the coordinator drains while the snapshot is being applied
-    // are merged with the same rule; publications it dispatched live apply as
-    // they come, an older version included.
+    // Publications the coordinator drains while the snapshot is being applied,
+    // and the ones it dispatches live, are merged with the same rule.
     #[test]
-    fn overview_drained_publications_are_guarded_and_live_ones_are_not() {
+    fn overview_drained_and_live_publications_are_merged_by_version() {
         let (callbacks, view) = overview_test_callbacks();
         (callbacks.apply_snapshot)(
             overview_batch(vec![overview_row(1, V_SNAPSHOT, 0)]),
@@ -2091,8 +2087,10 @@ mod tests {
         assert_eq!(row(&view).change_24h_bps, 7);
         (callbacks.apply_live)(vec![overview_batch(vec![overview_row(1, V_OLDER, 9)])]);
         let live = row(&view);
-        assert_eq!(live.version, V_OLDER);
-        assert_eq!(live.change_24h_bps, 9);
+        assert_eq!((live.version, live.change_24h_bps), (V_NEWER, 7));
+        (callbacks.apply_live)(vec![overview_batch(vec![overview_row(1, V_NEWER + 1, 9)])]);
+        let live = row(&view);
+        assert_eq!((live.version, live.change_24h_bps), (V_NEWER + 1, 9));
     }
 
     // The version rule, with the original report's case: a buffered row with
@@ -2225,20 +2223,74 @@ mod tests {
         assert_eq!(got.version, V_NEWER);
     }
 
-    #[test]
-    fn overview_live_rows_apply_whatever_their_version() {
+    /// The row held after a snapshot of `held` and then `live`, one by one.
+    fn live_row(held: MarketOverviewEntry, live: Vec<MarketOverviewEntry>) -> MarketOverviewEntry {
         let (callbacks, view) = overview_test_callbacks();
-        (callbacks.apply_snapshot)(
-            overview_batch(vec![versioned_row(SNAPSHOT_TRADE, 7, 200, V_SNAPSHOT)]),
-            Vec::new(),
+        (callbacks.apply_snapshot)(overview_batch(vec![held]), Vec::new());
+        for row in live {
+            (callbacks.apply_live)(vec![overview_batch(vec![row])]);
+        }
+        view.lock().expect("view")[&1].clone()
+    }
+
+    #[test]
+    fn overview_an_older_live_row_after_a_newer_one_is_skipped() {
+        let got = live_row(
+            versioned_row(SNAPSHOT_TRADE, 7, 100, V_SNAPSHOT),
+            vec![
+                versioned_row(SNAPSHOT_TRADE, 5, 200, V_NEWER),
+                versioned_row(SNAPSHOT_TRADE, 3, 150, V_NEWER - 1),
+            ],
         );
-        (callbacks.apply_live)(vec![overview_batch(vec![versioned_row(
-            SNAPSHOT_TRADE,
-            3,
-            100,
-            V_OLDER,
-        )])]);
-        assert_eq!(view.lock().expect("view")[&1].version, V_OLDER);
+        assert_eq!(
+            (got.version, got.change_24h_bps, band_update_id(&got)),
+            (V_NEWER, 5, Some(200))
+        );
+    }
+
+    #[test]
+    fn overview_an_equal_version_live_resend_is_skipped() {
+        let got = live_row(
+            versioned_row(SNAPSHOT_TRADE, 7, 200, V_SNAPSHOT),
+            vec![versioned_row(SNAPSHOT_TRADE, 3, 100, V_SNAPSHOT)],
+        );
+        assert_eq!((got.change_24h_bps, band_update_id(&got)), (7, Some(200)));
+    }
+
+    #[test]
+    fn overview_a_newer_live_row_applies() {
+        let got = live_row(
+            versioned_row(SNAPSHOT_TRADE, 7, 100, V_SNAPSHOT),
+            vec![versioned_row(SNAPSHOT_TRADE, 3, 200, V_NEWER)],
+        );
+        assert_eq!(
+            (got.version, got.change_24h_bps, band_update_id(&got)),
+            (V_NEWER, 3, Some(200))
+        );
+    }
+
+    #[test]
+    fn overview_a_held_row_without_a_version_takes_any_live_row() {
+        for incoming in [V_OLDER, 0] {
+            let got = live_row(
+                versioned_row(SNAPSHOT_TRADE, 7, 200, 0),
+                vec![versioned_row(SNAPSHOT_TRADE, 3, 100, incoming)],
+            );
+            assert_eq!(
+                (got.version, got.change_24h_bps),
+                (incoming, 3),
+                "incoming {incoming}"
+            );
+        }
+    }
+
+    #[test]
+    fn overview_a_live_row_without_a_version_does_not_replace_a_versioned_row() {
+        let got = live_row(
+            versioned_row(SNAPSHOT_TRADE, 7, 200, V_SNAPSHOT),
+            vec![versioned_row(SNAPSHOT_TRADE, 3, 100, 0)],
+        );
+        assert_eq!((got.version, got.change_24h_bps), (V_SNAPSHOT, 7));
     }
     use std::sync::{Arc, Mutex};
     use tokio::sync::mpsc;
