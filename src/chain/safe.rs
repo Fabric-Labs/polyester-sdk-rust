@@ -137,10 +137,11 @@ fn get_initializer(
 
 /// Deterministic CREATE2 Safe address + factory deploy data (zero RPC).
 ///
-/// Each owner must be a 20-byte hex address, with or without `0x`, and not the
-/// zero address, which the Safe contract refuses as an owner. Any other owner is
-/// an [`Error::Validation`] naming it, such as `owners[1]`: a Safe is never
-/// predicted for an address nobody controls.
+/// Each owner must be a 20-byte hex address, with or without `0x`, not the zero
+/// address, which the Safe contract refuses as an owner, and not repeated, which
+/// the Safe contract refuses at setup (two spellings of one address are one
+/// owner). Any other owner is an [`Error::Validation`] naming it, such as
+/// `owners[1]`: a Safe is never predicted that could not be deployed.
 pub fn predict_safe_address_with_data(
     owners: &[&str],
     salt_nonce: u64,
@@ -153,11 +154,16 @@ pub fn predict_safe_address_with_data(
     }
     let env = environment.unwrap_or(&POLYESTER_DEVNET_ENVIRONMENT);
     let cfg = safe.unwrap_or(&env.account_abstraction.safe);
-    let owner_addrs = owners
-        .iter()
-        .enumerate()
-        .map(|(i, owner)| parse_owner(owner, &format!("owners[{i}]")))
-        .collect::<Result<Vec<Address>>>()?;
+    let mut owner_addrs = Vec::with_capacity(owners.len());
+    for (i, owner) in owners.iter().enumerate() {
+        let owner = parse_owner(owner, &format!("owners[{i}]"))?;
+        if owner_addrs.contains(&owner) {
+            return Err(Error::validation(format!(
+                "owners[{i}] must not repeat an earlier owner: the Safe contract refuses a repeated owner"
+            )));
+        }
+        owner_addrs.push(owner);
+    }
     let thresh = threshold.unwrap_or(owner_addrs.len() as u64);
     let initializer = get_initializer(&owner_addrs, thresh, cfg)?;
     let singleton = parse_address(&cfg.safe_singleton_address)?;
