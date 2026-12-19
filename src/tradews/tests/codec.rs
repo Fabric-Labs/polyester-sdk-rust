@@ -1300,6 +1300,7 @@ fn pov_reject_codes_are_the_order_error_codes() {
         (317, ErrorCode::ERROR_CODE_POV_DURATION_INVALID),
         (320, ErrorCode::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED),
         (266, ErrorCode::ERROR_CODE_TWAP_DURATION_INVALID),
+        (343, ErrorCode::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID),
     ] {
         let reject = RejectCode::from_raw(raw);
         let name = code.proto_name().trim_start_matches("ERROR_CODE_");
@@ -1830,11 +1831,11 @@ fn oco_exit_working_is_named() {
     );
 }
 
-/// Version 54, semantic version 5.0.0: a breaking version, since the server
-/// reads exactly one.
+/// Version 54, semantic version 5.1.0: a breaking version, since the server
+/// reads exactly one. 5.1.0 adds reject code 343 and keeps every layout.
 #[test]
 fn the_schema_is_version_54() {
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "5.0.0");
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "5.1.0");
     assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 54);
     assert_eq!(codec::SCHEMA_VERSION, 54);
 }
