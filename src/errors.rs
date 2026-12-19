@@ -1034,11 +1034,6 @@ pub mod order_codes {
         let prefixed = format!("ERROR_CODE_{code}");
         let known =
             ErrorCode::from_proto_name(code).or_else(|| ErrorCode::from_proto_name(&prefixed));
-        if known.is_none()
-            && let Some(name) = super::unpublished_order_code(code)
-        {
-            return Some(name.to_owned());
-        }
         Some(known.map_or_else(
             || code.to_owned(),
             |known| super::order_error_code(buffa::EnumValue::Known(known)),
@@ -1467,8 +1462,7 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
         .find(|candidate| T::from_proto_name(candidate).is_some_and(|c| c.to_i32() != 0))
     }
     match package {
-        ORDERS_PACKAGE => named::<OrderErrorCode>(code)
-            .or_else(|| unpublished_order_code(code).map(str::to_owned)),
+        ORDERS_PACKAGE => named::<OrderErrorCode>(code),
         #[cfg(feature = "withdraw")]
         WITHDRAW_PACKAGE => named::<WithdrawErrorCode>(code),
         #[cfg(feature = "transfers")]
@@ -4623,30 +4617,10 @@ pub(crate) fn order_error_code(code: buffa::EnumValue<OrderErrorCode>) -> String
     known_or_unknown_code(order_code_name(code), code.to_i32())
 }
 
-/// `orders.v1.ErrorCode` values the contract defines that this SDK's
-/// generated `orders.v1` does not name yet, by number. The next generation
-/// from the published protos names them; until then these names read them.
-const UNPUBLISHED_ORDER_CODES: [(i32, &str); 1] = crate::unpublished::ORDER_CODES;
-
-/// The full name of an [`UNPUBLISHED_ORDER_CODES`] code named `code`, with
-/// or without its `ERROR_CODE_` prefix.
-fn unpublished_order_code(code: &str) -> Option<&'static str> {
-    let name = code.trim_start_matches("ERROR_CODE_");
-    UNPUBLISHED_ORDER_CODES
-        .iter()
-        .map(|(_, full)| *full)
-        .find(|full| full.trim_start_matches("ERROR_CODE_") == name)
-}
-
-/// The full `orders.v1.ErrorCode` name of `code`, from the generated enum or
-/// [`UNPUBLISHED_ORDER_CODES`]; `None` for a number this SDK does not know.
+/// The full `orders.v1.ErrorCode` name of `code`; `None` for a number this
+/// SDK does not know.
 pub(crate) fn order_code_name(code: buffa::EnumValue<OrderErrorCode>) -> Option<&'static str> {
-    code.as_known().map(|c| c.proto_name()).or_else(|| {
-        UNPUBLISHED_ORDER_CODES
-            .iter()
-            .find(|(number, _)| *number == code.to_i32())
-            .map(|(_, name)| *name)
-    })
+    code.as_known().map(|c| c.proto_name())
 }
 
 /// A batch item's refusal as [`order_error_code`] names it: from the code of
@@ -5145,14 +5119,9 @@ mod tests {
             .collect();
         let listed: std::collections::BTreeSet<&str> =
             UNAVAILABLE_STATUS_NAMES.into_iter().collect();
-        // The codes the generated `orders.v1` does not name yet are newer
-        // than the catalog too.
+        // CELL_BOOK_FULL (338) is newer than the catalog.
         let mut contract = contract;
-        contract.extend(
-            UNPUBLISHED_ORDER_CODES
-                .iter()
-                .map(|(_, name)| name.trim_start_matches("ERROR_CODE_")),
-        );
+        contract.insert("CELL_BOOK_FULL");
         assert_eq!(listed, contract);
     }
 
@@ -6160,14 +6129,14 @@ mod tests {
         }
     }
 
-    /// `ERROR_CODE_CELL_BOOK_FULL` (338) is named before the generated
-    /// `orders.v1` names it: answered `unavailable` it is a definite refusal
-    /// to retry with backoff, as `PAIR_BACKLOGGED` is, never an unknown
-    /// outcome or a future code; under another status it keeps its name.
+    /// `ERROR_CODE_CELL_BOOK_FULL` (338), as read from the wire: answered
+    /// `unavailable` it is a definite refusal to retry with backoff, as
+    /// `PAIR_BACKLOGGED` is, never an unknown outcome or a future code; under
+    /// another status it keeps its name.
     #[test]
     fn cell_book_full_reads_as_an_admission_refusal() {
         let detail = OrderErrorDetail {
-            code: EnumValue::Unknown(338),
+            code: EnumValue::from(338),
             ..Default::default()
         };
         let error = ErrorDetail::from_message("orders.v1.ErrorDetail", &detail);
@@ -6191,7 +6160,7 @@ mod tests {
             Some(order_codes::CELL_BOOK_FULL)
         );
         assert_eq!(
-            crate::codecs::decode::order_reject_reason(EnumValue::Unknown(338)).as_deref(),
+            crate::codecs::decode::order_reject_reason(EnumValue::from(338)).as_deref(),
             Some("cell_book_full")
         );
     }

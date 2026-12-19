@@ -1,7 +1,7 @@
 //! Over the JSON wire format the server names `ERROR_CODE_CELL_BOOK_FULL`
-//! and `TRIGGER_FAILURE_REASON_CELL_BOOK_FULL`, which the generated enums do
-//! not name yet: an order's reject reason and a trigger event's failure and
-//! fire refusal reasons still read `cell_book_full`, as over binary.
+//! and `TRIGGER_FAILURE_REASON_CELL_BOOK_FULL`: an order's reject reason and
+//! a trigger event's failure and fire refusal reasons read `cell_book_full`,
+//! as over binary.
 
 use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
@@ -108,29 +108,4 @@ async fn json_trigger_events_keep_the_cell_book_full_reasons() {
         .events;
     assert_eq!(events[0].failure_reason, "cell_book_full");
     assert_eq!(events[1].fire_refusal_reason, "cell_book_full");
-}
-
-/// Reading the names keeps the JSON parse as strict as it is: an answer with
-/// a repeated field or trailing data is refused, named or not.
-#[tokio::test]
-async fn json_answers_naming_cell_book_full_stay_strict() {
-    for body in [
-        r#"{"order":{"orderId":"41","orderId":"42","status":"ORDER_STATUS_REJECTED","rejectReason":"ERROR_CODE_CELL_BOOK_FULL"}}"#,
-        r#"{"order":{"orderId":"42","status":"ORDER_STATUS_REJECTED","rejectReason":"ERROR_CODE_CELL_BOOK_FULL"}}{}"#,
-    ] {
-        let (client, _http) = json_client(body.as_bytes().to_vec()).await;
-        let read = client
-            .orders
-            .get_with(GetOrderOpts {
-                key: OrderKey::OrderId(pid(IdKind::Order, 42)),
-                subaccount_id: SubAccountScope::Default,
-                include_attached_risk: false,
-                include_attached_risk_state: false,
-                include_execution_history: None,
-                limit: None,
-                page_token: None,
-            })
-            .await;
-        assert!(read.is_err(), "{body}: {read:?}");
-    }
 }

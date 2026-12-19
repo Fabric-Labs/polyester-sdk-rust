@@ -96,7 +96,6 @@ mod tls;
 pub mod tradews;
 pub mod transport;
 pub mod types;
-mod unpublished;
 pub mod update_warning;
 pub mod user_agent;
 
