@@ -110,6 +110,7 @@ pub fn deposit_withdraw_config_from_proto(
                                 network_fee: v.network_fee.clone(),
                                 deposit_min_amount: v.deposit_min_amount.clone(),
                                 withdraw_min_amount: v.withdraw_min_amount.clone(),
+                                group_id: v.group_id.clone(),
                                 // supply_q is scaled by the parent asset's quantity_scale,
                                 // and means something only while the status carries it.
                                 supply: carries
@@ -504,5 +505,40 @@ mod tests {
         assert_eq!(absent.deposit_status, "");
         assert!(!absent.accepts_deposits());
         assert!(absent.accepts_withdrawals());
+    }
+    /// A route carries its zipped-asset group ID as the server sends it, the
+    /// ID `get_zipped_asset_supply_group` reads; a route without one keeps it
+    /// empty.
+    #[test]
+    fn variant_carries_its_group_id() {
+        use crate::proto::chain::zipper::v1::AssetChainVariant;
+
+        let msg = GetDepositWithdrawConfigResponse {
+            assets: vec![AssetConfig {
+                asset: "USDT".into(),
+                variants: vec![
+                    AssetChainVariant {
+                        zipped_asset_id: 3,
+                        chain_id: 1,
+                        group_id: "usdt-stable-group".into(),
+                        ..Default::default()
+                    },
+                    AssetChainVariant {
+                        zipped_asset_id: 4,
+                        chain_id: 2,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let cfg = deposit_withdraw_config_from_proto(&msg).unwrap();
+        let ids: Vec<&str> = cfg.assets[0]
+            .variants
+            .iter()
+            .map(|v| v.group_id.as_str())
+            .collect();
+        assert_eq!(ids, ["usdt-stable-group", ""]);
     }
 }

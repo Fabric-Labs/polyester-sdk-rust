@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- A deposit and withdraw route (`ZipperAssetChainVariant`, from `zipper.get_deposit_withdraw_config` and the catalogs) carries its zipped-asset group ID, `group_id`, the ID `chain_analytics.get_zipped_asset_supply_group` reads. The server sends it on every route and the SDK dropped it. It is empty when the server sends none. Migration: a `ZipperAssetChainVariant` built with a struct literal must set `group_id`.
 - A transfer, dust conversion or withdraw string that holds NUL (U+0000) is refused before sending, as the API refuses it: `Error::Api` with `code` `ERROR_CODE_INVALID_REQUEST`, no field violation and the API's message, `<field>: must not contain NUL (U+0000)`. It covers the strings the SDK already checks locally: the idempotency key of `internal_transfers.create`, `batch_create`, `get_batch_by_key`, `abandon_batch` and `abandon_batch_matching`, the quote ID and idempotency key of `dust.convert` and the page token of `dust.list_conversions`, a trading withdraw's idempotency key and destination address (`payload.idempotency_key`, `payload.destination_address`) and `withdraw.validate_destination`'s destination address. Such a string could never be stored, so the request could never succeed. As in the API, the field's own length and pattern rules come first, and the NUL refusal comes before any refusal of the API's handler. Other characters, spaces, control characters and non-ASCII text included, are sent as given.
 
 ## 0.34.0
