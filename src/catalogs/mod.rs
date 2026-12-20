@@ -2003,6 +2003,7 @@ mod tests {
             network_fee: String::new(),
             deposit_min_amount: String::new(),
             withdraw_min_amount: String::new(),
+            group_id: String::new(),
             supply: supply.map(str::to_owned),
             supply_status: status.to_owned(),
             supply_observed_at: supply.map(|_| Timestamp {

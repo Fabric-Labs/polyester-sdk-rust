@@ -16,6 +16,10 @@ pub struct ZipperAssetChainVariant {
     pub network_fee: String,
     pub deposit_min_amount: String,
     pub withdraw_min_amount: String,
+    /// The route's zipped-asset group, the ID
+    /// `chain_analytics.get_zipped_asset_supply_group` reads; empty when the
+    /// server sends none.
+    pub group_id: String,
     /// Latest zToken supply of this variant: `supply_q` at the asset's
     /// `quantity_scale`, such as `97.08173223`. Set only while
     /// `supply_status` is [`SUPPLY_STATUS_AVAILABLE`] or
