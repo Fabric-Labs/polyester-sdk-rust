@@ -2628,8 +2628,15 @@ impl TriggersService {
             .any(|price| price.symbol().is_some());
         // A blank symbol is refused before any wait, as for every market filter.
         crate::catalogs::Manager::check_optional_symbol(params.symbol.as_deref())?;
-        if params.symbol.is_some() || (params.symbol_id.is_some() && bound_price) {
-            self.ctx.wait_for_catalogs().await?;
+        // The API authorizes the sub-account before it looks up the pair: a
+        // configured default that is no public ID is refused before the wait,
+        // and a sub-account of 0 answers before a catalog load that failed.
+        let mut account = HeldRule::default();
+        scope::resolve_write_subaccount(&self.ctx, params.subaccount_id, &mut account)?;
+        if (params.symbol.is_some() || (params.symbol_id.is_some() && bound_price))
+            && let Err(err) = self.ctx.wait_for_catalogs().await
+        {
+            return Err(account.take_refusal().unwrap_or(err));
         }
         let req = self.encode_modify_params(&params)?;
         let client = self.client();
