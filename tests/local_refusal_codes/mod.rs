@@ -1235,9 +1235,11 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "buying trailing_stop limit below its activation",
         p,
-        want(
+        want_at(
             "BAD_PRICE",
             "a buy trailing_stop limit_price (its maximum price) must be at least its activation_price",
+            TRAILING_LIMIT,
+            "buy_at_least_activation",
         ),
     ));
     let mut p = trigger(Trailing, Sell, Market);
@@ -6069,4 +6071,161 @@ async fn the_order_check_answers_before_a_quantity_past_the_step() {
         "{}\nsent: {sent:?}",
         failures.join("\n")
     );
+}
+
+/// A standalone trailing stop is refused before sending as the Triggers API
+/// answers it, as the Python SDK refuses it: a SELL's maximum price with
+/// `ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` / `sell_unset`, a BUY's
+/// maximum below its activation price with `ERROR_CODE_BAD_PRICE` /
+/// `buy_at_least_activation`, both at the trailing stop's
+/// `limit_price_ticks`, and a slippage cap of 10000 with
+/// `ERROR_CODE_MAX_SLIPPAGE_INVALID`, the API's side-specific message and
+/// `sell_below_10000` or `buy_below_10000` at its `max_slippage_bps`. The
+/// API checks the maximum's side rule, then the distance and the activation
+/// price, then the cap. A modify that names no field to change is
+/// `ERROR_CODE_TRIGGER_PATCH_EMPTY` with the request-level `patch_empty`
+/// violation. Nothing is sent, and a cap of 9999 is.
+#[tokio::test]
+async fn a_standalone_trailing_stop_is_refused_as_the_triggers_api_answers() {
+    use CreateOrderType::Market;
+    use CreateSide::{Buy, Sell};
+    use CreateTriggerType::TrailingStop as Trailing;
+    const SLIPPAGE: &str = "trigger.trailing_stop.max_slippage_bps";
+    const SELL_UNSET: &str =
+        "limit_price is only valid for a buy trailing_stop (its maximum price)";
+    const BELOW_ACTIVATION: &str =
+        "a buy trailing_stop limit_price (its maximum price) must be at least its activation_price";
+    const BUY_REQUIRED: &str =
+        "a buy trailing_stop requires limit_price: the maximum price its child pays";
+    let sell_unset = || {
+        want_at(
+            "TRAILING_LIMIT_PRICE_BUY_ONLY",
+            SELL_UNSET,
+            TRAILING_LIMIT,
+            "sell_unset",
+        )
+    };
+    let below_activation = || {
+        want_at(
+            "BAD_PRICE",
+            BELOW_ACTIVATION,
+            TRAILING_LIMIT,
+            "buy_at_least_activation",
+        )
+    };
+    let (client, seen, _http) = client().await;
+    let t = &client.triggers;
+    let sell = |edit: fn(&mut CreateTriggerParams)| {
+        let mut p = trigger(Trailing, Sell, Market);
+        edit(&mut p);
+        p
+    };
+    let buy = |edit: fn(&mut CreateTriggerParams)| {
+        let mut p = trigger(Trailing, Buy, Market);
+        edit(&mut p);
+        p
+    };
+    let cases = [
+        (
+            "sell with a maximum",
+            sell(|p| p.limit_price = Some(px("100"))),
+            sell_unset(),
+        ),
+        (
+            "buy with a maximum below its activation price",
+            buy(|p| p.activation_price = Some(px("120"))),
+            below_activation(),
+        ),
+        (
+            "sell with a slippage cap of 10000",
+            sell(|p| p.max_slippage_bps = Some(10_000)),
+            want_at(
+                "MAX_SLIPPAGE_INVALID",
+                "max_slippage_bps must be below 10000 for a SELL trailing stop",
+                SLIPPAGE,
+                "sell_below_10000",
+            ),
+        ),
+        (
+            "buy with a slippage cap of 10000",
+            buy(|p| p.max_slippage_bps = Some(10_000)),
+            want_at(
+                "MAX_SLIPPAGE_INVALID",
+                "max_slippage_bps must be below 10000 for a BUY trailing stop",
+                SLIPPAGE,
+                "buy_below_10000",
+            ),
+        ),
+        (
+            "sell with a maximum and a slippage cap of 10000",
+            sell(|p| {
+                p.limit_price = Some(px("100"));
+                p.max_slippage_bps = Some(10_000);
+            }),
+            sell_unset(),
+        ),
+        (
+            "buy below its activation price with a slippage cap of 10000",
+            buy(|p| {
+                p.activation_price = Some(px("120"));
+                p.max_slippage_bps = Some(10_000);
+            }),
+            below_activation(),
+        ),
+        (
+            "buy without a maximum and a slippage cap of 10000",
+            buy(|p| {
+                p.limit_price = None;
+                p.max_slippage_bps = Some(10_000);
+            }),
+            want_at(
+                "TRIGGER_BUY_REQUIRES_LIMIT",
+                BUY_REQUIRED,
+                TRAILING_LIMIT,
+                "buy_required",
+            ),
+        ),
+        (
+            "sell with a maximum and a distance of 10000",
+            sell(|p| {
+                p.limit_price = Some(px("100"));
+                p.trailing_distance_bps = Some(10_000);
+            }),
+            sell_unset(),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (name, params, want) in cases {
+        if let Some(why) = mismatch(done(t.create(params).await), &want) {
+            failures.push(format!("{name}: {why}"));
+        }
+    }
+    let mut empty = modify_trigger();
+    empty.trailing_distance_bps = None;
+    const PATCH_EMPTY: &str = "modify requires at least one of trigger_price, trailing_distance_ticks, trailing_distance_bps, activation_price, max_slippage_ticks, or max_slippage_bps";
+    if let Some(why) = mismatch(
+        done(t.modify(empty).await),
+        &want_at("TRIGGER_PATCH_EMPTY", PATCH_EMPTY, "", "patch_empty"),
+    ) {
+        failures.push(format!("modify with no field to change: {why}"));
+    }
+    assert!(
+        failures.is_empty() && seen.lock().unwrap().is_empty(),
+        "{}\nsent: {:?}",
+        failures.join("\n"),
+        seen.lock().unwrap()
+    );
+    // A cap of 9999 is sent, on either side.
+    for p in [
+        sell(|p| p.max_slippage_bps = Some(9_999)),
+        buy(|p| p.max_slippage_bps = Some(9_999)),
+    ] {
+        let before = seen.lock().unwrap().len();
+        let _ = t.create(p).await;
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            before + 1,
+            "a cap of 9999 was not sent"
+        );
+    }
 }
