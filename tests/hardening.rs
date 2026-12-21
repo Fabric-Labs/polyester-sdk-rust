@@ -95,6 +95,8 @@ mod modify_zero_values;
 mod optional_market_filters;
 #[path = "order_by_symbol_id/mod.rs"]
 mod order_by_symbol_id;
+#[path = "order_check_vectors/mod.rs"]
+mod order_check_vectors;
 #[path = "order_lists/mod.rs"]
 mod order_lists;
 #[path = "order_read_filters/mod.rs"]
