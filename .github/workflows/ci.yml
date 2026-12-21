@@ -166,6 +166,13 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --no-deps --all-features
 
+      # The API's published order-check vectors (testdata, copied from
+      # polyester-proto) against the SDK's own refusals: code, field path and
+      # rule ID. A new vector or a changed refusal fails until it is triaged in
+      # tests/order_check_vectors/mod.rs. The test step below runs it too.
+      - name: Published order-check vectors
+        run: cargo test --all-features --test hardening order_check_vectors
+
       # Required PR gate: unit/UI plus deterministic local HTTP/WS L2 tests.
       # Credentialed staging tests remain a separate fail-closed release job.
       - name: Test unit and local L2
