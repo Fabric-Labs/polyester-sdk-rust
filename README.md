@@ -3118,7 +3118,8 @@ says to retry the code. An answer is read in one order, and the first step that 
    `Error::RateLimit`.
 7. A code whose own contract status is unavailable, answered ConnectRPC `unavailable` or HTTP 503 by
    an orders, triggers, withdraw, internal transfer, ledger or alerts call, changed nothing and is a
-   retryable `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`, the QuickSwap
+   retryable `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`,
+   `ERROR_CODE_CELL_BACKLOGGED` and `ERROR_CODE_SHARD_BACKLOGGED`, the QuickSwap
    broker codes, withdraw and internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
    `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, withdraw `ERROR_CODE_CHAIN_METADATA_UNAVAILABLE` and ledger
    `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code

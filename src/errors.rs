@@ -228,6 +228,11 @@ pub enum Error {
     /// the last failure as its [`std::error::Error::source`].
     #[error(transparent)]
     CatalogLoad(Box<CatalogLoadFailure>),
+    /// A network or deadline failure: a call that got no complete HTTP
+    /// answer, such as a connection refused or reset, a request dropped
+    /// without an answer or a success answer whose body was cut short, or a
+    /// call whose deadline passed. The request may or may not have reached
+    /// the server: not retryable, and its outcome is unknown.
     #[error("{message}")]
     Transport {
         message: String,
@@ -328,8 +333,8 @@ pub enum Error {
         /// first); `None` otherwise. Read it with [`Error::level_index`].
         level_index: Option<u32>,
     },
-    /// A server-side failure, or an HTTP error that can't prove a refusal: a
-    /// 5xx, or a 4xx other than 401 and 403 with no code (a gateway or an
+    /// A server-side failure, or an HTTP error answer that can't prove a
+    /// refusal: a 5xx, or a 4xx other than 401 and 403 with no code (a gateway or an
     /// edge can send those too), and the generic codes
     /// [`Error::mutation_outcome_unknown`] lists. Its outcome is unknown.
     /// `code` keeps the answer's code (a service detail's code, a generic
@@ -1341,11 +1346,12 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 28] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 30] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
     "BATCH_OUTCOME_UNAVAILABLE",
     "CAPITAL_VIEW_UNAVAILABLE",
+    "CELL_BACKLOGGED",
     "CELL_BOOK_FULL",
     "CHAIN_METADATA_UNAVAILABLE",
     "DESTINATION_VALIDATION_UNAVAILABLE",
@@ -1363,6 +1369,7 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 28] = [
     "RATE_LIMIT_POLICY_UNAVAILABLE",
     "SERVICE_UNAVAILABLE",
     "SETTLEMENT_BACKLOGGED",
+    "SHARD_BACKLOGGED",
     "STEP_UP_UNAVAILABLE",
     "SUPPLY_UNAVAILABLE",
     "TRIGGER_CONTROLS_BUSY",
@@ -3360,6 +3367,8 @@ fn known_admission_refusal(code: &str) -> bool {
             | "POLICY_UNAVAILABLE"
             | "RATE_LIMIT_POLICY_UNAVAILABLE"
             | "PAIR_BACKLOGGED"
+            | "CELL_BACKLOGGED"
+            | "SHARD_BACKLOGGED"
             | "CELL_BOOK_FULL"
             | "SETTLEMENT_BACKLOGGED"
             | "ORDER_MODIFY_IN_PROGRESS"
@@ -3500,6 +3509,15 @@ fn retry_after_seconds(err: &ConnectError) -> Option<f64> {
 
 /// Map a ConnectRPC error into an SDK error.
 pub fn map_connect_error(err: ConnectError) -> Error {
+    if err
+        .details
+        .iter()
+        .any(|d| d.type_url == crate::transport::NO_ANSWER_TYPE)
+    {
+        // No answer, so no server error: the request may or may not have
+        // reached the server.
+        return Error::transport(err.to_string()).redacted();
+    }
     let problem = err
         .details
         .iter()
@@ -4904,6 +4922,8 @@ mod tests {
             "ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE",
             "ERROR_CODE_UNAVAILABLE",
             "ERROR_CODE_PAIR_BACKLOGGED",
+            "ERROR_CODE_CELL_BACKLOGGED",
+            "ERROR_CODE_SHARD_BACKLOGGED",
             "ERROR_CODE_ORDER_MODIFY_IN_PROGRESS",
             "ERROR_CODE_ORDER_PLACEMENT_PENDING",
             "ERROR_CODE_SETTLEMENT_BACKLOGGED",
@@ -5153,9 +5173,10 @@ mod tests {
             .collect();
         let listed: std::collections::BTreeSet<&str> =
             UNAVAILABLE_STATUS_NAMES.into_iter().collect();
-        // CELL_BOOK_FULL (338) is newer than the catalog.
+        // CELL_BOOK_FULL (338), CELL_BACKLOGGED (332) and SHARD_BACKLOGGED
+        // (333) are newer than the catalog.
         let mut contract = contract;
-        contract.insert("CELL_BOOK_FULL");
+        contract.extend(["CELL_BOOK_FULL", "CELL_BACKLOGGED", "SHARD_BACKLOGGED"]);
         assert_eq!(listed, contract);
     }
 
