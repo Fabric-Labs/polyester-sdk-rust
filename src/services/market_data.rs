@@ -37,9 +37,9 @@ use crate::proto::marketdata::v1::{
 };
 #[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::{
-    GetCurrencyConversionConfigRequest, GetCurrencyConversionRatesRequest,
-    GetSpotVolumeHistoryRequest, ListMarketOverviewRequest, MarketOrderBy, SortDirection,
-    SparklineInterval,
+    BpsRange, GetCurrencyConversionConfigRequest, GetCurrencyConversionRatesRequest,
+    GetSpotVolumeHistoryRequest, ListMarketOverviewRequest, MarketOrderBy, PriceTicksRange,
+    SortDirection, SparklineInterval, UsdVolumeRange,
 };
 #[cfg(feature = "orderbook")]
 use crate::proto::orderbook::v1::GetOrderBookRequest;
@@ -871,15 +871,19 @@ fn check_blank_symbols(op: &str, symbols: Option<&[String]>) -> Result<()> {
 #[cfg(feature = "marketoverview")]
 #[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 /// Options for [`MarketOverviewService::list`].
+///
+/// `symbols` and the range filters (`last_price`, `change_24h`,
+/// `volume_24h`) combine: a market is listed only when it matches every
+/// filter given. Filters apply before sorting and paging.
 #[derive(Debug, Clone, Default)]
 pub struct ListMarketOverviewOptions {
     /// Markets by name; `None` or empty selects every market. A blank entry
     /// is refused before sending, never read as every market.
     pub symbols: Option<Vec<String>>,
     pub limit: Option<u32>,
-    /// Opaque token from the previous page. It is bound to the symbols,
-    /// `order_by` and `sort` it was returned for: reuse the same ones, or the
-    /// server refuses it.
+    /// Opaque token from the previous page. It is bound to the symbols, range
+    /// filters, `order_by` and `sort` it was returned for: reuse the same
+    /// ones, or the server refuses it.
     pub page_token: Option<String>,
     pub include_sparklines: bool,
     /// Sort key; `None` sends none, and the server sorts by descending 24h
@@ -890,6 +894,19 @@ pub struct ListMarketOverviewOptions {
     /// The sparklines `include_sparklines` returns; empty asks for the
     /// server's default, the 24h one.
     pub sparkline_intervals: Vec<crate::models::MarketOverviewSparklineInterval>,
+    /// Only markets whose last price is within these inclusive bounds, in
+    /// price ticks; `None` sends no range. With a bound set, a market with
+    /// no trade yet never matches.
+    pub last_price: Option<crate::models::MarketOverviewPriceTicksRange>,
+    /// Only markets whose signed 24h change is within these inclusive
+    /// bounds, in basis points; `None` sends no range. With a bound set, a
+    /// market whose 24h open is unknown never matches. Sorting by
+    /// `change_24h_bps` still uses the absolute change.
+    pub change_24h: Option<crate::models::MarketOverviewBpsRange>,
+    /// Only markets whose 24h USD volume is within these inclusive bounds,
+    /// in USD scaled by 10^6; `None` sends no range. With a bound set, a
+    /// market without a USD volume never matches.
+    pub volume_24h: Option<crate::models::MarketOverviewUsdVolumeRange>,
 }
 
 #[cfg(feature = "marketoverview")]
@@ -961,6 +978,30 @@ impl MarketOverviewService {
                 .iter()
                 .map(|interval| sparkline_interval(*interval).into())
                 .collect(),
+            last_price: opts
+                .last_price
+                .map(|range| PriceTicksRange {
+                    min_ticks: range.min_ticks,
+                    max_ticks: range.max_ticks,
+                    ..Default::default()
+                })
+                .into(),
+            change_24h: opts
+                .change_24h
+                .map(|range| BpsRange {
+                    min_bps: range.min_bps,
+                    max_bps: range.max_bps,
+                    ..Default::default()
+                })
+                .into(),
+            volume_24h: opts
+                .volume_24h
+                .map(|range| UsdVolumeRange {
+                    min_usd_scaled: range.min_usd_scaled,
+                    max_usd_scaled: range.max_usd_scaled,
+                    ..Default::default()
+                })
+                .into(),
             ..Default::default()
         };
         let client = MarketOverviewServiceClient::new(

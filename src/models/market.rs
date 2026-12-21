@@ -476,6 +476,38 @@ impl MarketOverviewOrderBy {
     }
 }
 
+/// A last-price range of a market overview list, the contract's
+/// `PriceTicksRange` ([`crate::services::ListMarketOverviewOptions::last_price`]).
+///
+/// Inclusive bounds in price ticks; a bound left `None` leaves that side open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct MarketOverviewPriceTicksRange {
+    pub min_ticks: Option<i64>,
+    pub max_ticks: Option<i64>,
+}
+
+/// A signed 24h change range of a market overview list, the contract's
+/// `BpsRange` ([`crate::services::ListMarketOverviewOptions::change_24h`]).
+///
+/// Inclusive bounds in basis points; a bound left `None` leaves that side open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct MarketOverviewBpsRange {
+    pub min_bps: Option<i32>,
+    pub max_bps: Option<i32>,
+}
+
+/// A 24h USD volume range of a market overview list, the contract's
+/// `UsdVolumeRange` ([`crate::services::ListMarketOverviewOptions::volume_24h`]).
+///
+/// Inclusive bounds in USD scaled by 10^6, as
+/// [`MarketOverviewEntry::volume_24h_usd_scaled`] reads it; a bound left
+/// `None` leaves that side open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct MarketOverviewUsdVolumeRange {
+    pub min_usd_scaled: Option<i64>,
+    pub max_usd_scaled: Option<i64>,
+}
+
 /// Sort direction of a market overview list, the contract's `SortDirection`
 /// ([`crate::services::ListMarketOverviewOptions::sort`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
