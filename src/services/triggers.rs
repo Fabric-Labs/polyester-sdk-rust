@@ -1890,9 +1890,14 @@ impl TriggersService {
                 }))
             }
             (CreateOrderType::Limit, None) => {
-                return Err(field_refusal(
+                // Sent without one, the leg's limit price is 0, which the
+                // contract's int64.gt refuses there.
+                return Err(violation_text::refusal(
                     codes::BAD_PRICE,
+                    format!("oco.{field}.child.limit_gtc.price_ticks"),
+                    "int64.gt",
                     format!("{field} limit leg requires limit_price"),
+                    violation_text::greater_than(0),
                 ));
             }
         };
@@ -6220,6 +6225,13 @@ mod tests {
             ),
             (
                 Box::new(move |p| p.take_profit.limit_price = Some(price(0))),
+                "ERROR_CODE_BAD_PRICE",
+                "oco.take_profit.child.limit_gtc.price_ticks",
+                "int64.gt",
+                gt0,
+            ),
+            (
+                Box::new(|p| p.take_profit.limit_price = None),
                 "ERROR_CODE_BAD_PRICE",
                 "oco.take_profit.child.limit_gtc.price_ticks",
                 "int64.gt",
