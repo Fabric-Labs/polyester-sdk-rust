@@ -285,7 +285,10 @@ pub struct CancelAllOrders {
     /// take-profit, trailing stop, TWAP, ladder, POV and attached legs
     /// created before the request was accepted): each ends canceled with reason
     /// `cancel_all` and places no order after the answer. `false`, the
-    /// default, cancels only orders. It is part of the request's criteria:
+    /// default, leaves triggers as `orders.cancel_all` describes: unfired
+    /// stops stay armed and TWAPs and POVs keep running, though canceling the
+    /// orders triggers placed can end ladders, OCOs and attached legs. It is
+    /// part of the request's criteria:
     /// a retry under the same `correlation_id` must keep it.
     pub include_triggers: bool,
 }
@@ -314,8 +317,9 @@ impl CancelAllOrders {
 pub struct CancelAllAfterOptions {
     /// When the timer expires, also stop the account's waiting triggers
     /// created before its expiry time, as [`CancelAllOrders::include_triggers`]
-    /// does; `false`, the default, cancels only orders. Set it on every arm
-    /// and refresh: each one replaces the timer's scope. A disarm ignores it.
+    /// does; `false`, the default, leaves triggers as a cancel-all without it
+    /// does. Set it on every arm and refresh: each one replaces the timer's
+    /// scope. A disarm ignores it.
     pub include_triggers: bool,
 }
 
@@ -1025,8 +1029,10 @@ pub struct CancelAllAck {
     pub correlation_id: u64,
     /// Open orders that matched.
     pub matched_orders: u32,
-    /// With [`CancelAllOrders::include_triggers`], the triggers that matched,
-    /// each stopped; zero without it.
+    /// The matching order lists whose working order already filled and, with
+    /// [`CancelAllOrders::include_triggers`], also the matching triggers and
+    /// the lists still waiting on their working order, each stopped unless it
+    /// is a dry run.
     pub matched_triggers: u32,
     pub submitted_cancels: u32,
     pub failed_cancels: u32,

@@ -597,9 +597,12 @@ pub struct CancelAllOrdersResult {
     pub total_cancelled: u32,
     /// True when more orders were canceled than `cancelled_orders` lists.
     pub truncated: bool,
-    /// With [`CancelAllOpts::include_triggers`], the number of triggers that
-    /// matched the filters when the request was accepted, each stopped unless
-    /// it was a dry run. Zero without `include_triggers`.
+    /// The number of matching order lists whose working order already filled
+    /// and, with [`CancelAllOpts::include_triggers`], also of matching
+    /// triggers and of lists still waiting on their working order, as they
+    /// were when the request was accepted. Each is stopped unless it was a dry
+    /// run. A list whose working order this request cancels shows as that
+    /// order in `cancelled_orders`.
     pub matched_triggers: u32,
     /// Whether `cancelled_orders` is available: `included` on the first
     /// response, `not_retained_read_open_orders` when a retry with the same
@@ -1226,8 +1229,8 @@ pub struct CancelAllAfterOpts {
     /// before the expiry time, even when the expiry is processed later, and
     /// none of them places an order once it is processed. A trigger created
     /// at or after the expiry time is not stopped. `false` (the default)
-    /// cancels orders only. Every arm or refresh sets it again; a disarm
-    /// ignores it.
+    /// leaves triggers as a cancel-all without it does. Every arm or refresh
+    /// sets it again; a disarm ignores it.
     pub include_triggers: bool,
     /// Generated when omitted. Reuse a stable non-empty value when retrying
     /// the same arm, refresh or disarm.
@@ -1403,9 +1406,9 @@ pub struct CancelAllOpts {
     /// matched symbols whose orders trade on the side filter, created before
     /// the request was accepted. Each ends canceled with cancel reason
     /// `cancel_all` and releases its reserved funds, and none places an order
-    /// after the response. `false` (the default) cancels orders only and
-    /// leaves triggers running. Keep it unchanged when retrying with the same
-    /// `request_id`.
+    /// after the response. `false` (the default) leaves triggers as
+    /// `orders.cancel_all` describes. Keep it unchanged when retrying with the
+    /// same `request_id`.
     pub include_triggers: bool,
     /// Optional mutation request id (API-required on the wire).
     ///

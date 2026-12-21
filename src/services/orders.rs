@@ -3085,13 +3085,13 @@ impl OrdersService {
 
     /// Schedules cancel-all-after for the account scope.
     ///
-    /// When it fires, the dead-man switch cancels open orders, never
-    /// triggers: standalone stop-loss, take-profit and trailing triggers,
-    /// TWAPs and POVs stay live and can place new orders; a ladder stops once
-    /// its levels are canceled. An attached stop-loss, take-profit or trailing
-    /// leg whose working exit order is canceled ends, and with `oco` so do the
-    /// parent's other legs, so the position loses that protection. To stop
-    /// triggers on expiry too, arm it with
+    /// When it fires, the dead-man switch cancels matching orders as
+    /// [`Self::cancel_all`] does, those triggers placed included. Without
+    /// `include_triggers`, unfired stop-loss, take-profit and trailing stops
+    /// stay armed and TWAPs and POVs can still place slices. A ladder ends
+    /// once none of its levels is open. An attached leg whose working exit is
+    /// canceled ends canceled, and with `oco` so do the parent's other legs.
+    /// To stop every matching trigger on expiry too, arm it with
     /// [`CancelAllAfterOpts::include_triggers`] through
     /// [`Self::cancel_all_after_with`].
     ///
@@ -3322,14 +3322,18 @@ impl OrdersService {
 
     /// Cancels all matching open orders for the account scope (optional symbol / dry-run).
     ///
-    /// Open orders only, never triggers: orders that triggers placed (a TWAP
-    /// or POV slice, ladder levels, a fired stop's order, an attached leg's working
-    /// exit) are canceled like any other, but the triggers stay live and keep
-    /// their reserved funds. An attached stop-loss, take-profit or trailing
-    /// leg whose working exit order is canceled ends, with its OCO siblings,
-    /// so the position loses that protection; other attached legs keep
-    /// protecting the parent's filled quantity. `matched_orders` counts
-    /// orders, never triggers. To stop triggers in the same request, set
+    /// It cancels matching orders, those triggers placed included (a TWAP or
+    /// POV slice, a ladder's levels, a fired stop's order, a working OCO or
+    /// attached exit), and canceling them can end their strategies. Matching
+    /// order lists that have not placed their pending member end too.
+    /// `matched_orders` counts orders. Without `include_triggers`, an unfired
+    /// stop-loss, take-profit or trailing stop stays armed, a running TWAP or
+    /// POV can still place slices and a paused trigger stays paused. A ladder
+    /// ends once none of its levels is open, and canceling a standalone OCO's
+    /// working exit ends both legs. An attached leg whose working exit is
+    /// canceled ends canceled, with the parent's other legs when `oco` is
+    /// set. Attached legs without a working exit keep protecting the filled
+    /// position. To stop every matching trigger in the same request, set
     /// [`CancelAllOpts::include_triggers`] through [`Self::cancel_all_with`];
     /// [`crate::Client::stop_all_trading`] also stops them.
     ///

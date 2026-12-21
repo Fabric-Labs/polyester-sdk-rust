@@ -2406,8 +2406,9 @@ malformed sub-account ID is refused with the ledger code
 `ERROR_CODE_INVALID_SUBACCOUNT_ID` (11), read from `Error::Api`'s `code`.
 
 To stop all automated trading, call `client.stop_all_trading(scope)`. Cancel-all
-and the dead-man switch cancel open orders only, unless asked to stop triggers
-too: by default an unfired stop stays armed, a TWAP keeps running. With
+and the dead-man switch cancel matching orders, those triggers placed included,
+which can end ladders, standalone OCOs and attached legs. Unless asked to stop
+triggers too, an unfired stop stays armed and a TWAP or POV keeps running. With
 `CancelAllOpts { include_triggers: true, .. }` (`orders.cancel_all_with`) a
 cancel-all also stops every trigger in its scope that was created before the
 request was accepted: stop-loss, take-profit, trailing stop, TWAP, ladder, POV
