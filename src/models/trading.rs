@@ -172,6 +172,9 @@ pub struct Order {
     pub lineage: Option<OrderLineage>,
     /// How the order was created; `None` when the read does not say.
     pub origin: Option<OrderOrigin>,
+    /// The order list that placed the order and its role in it; `None` for an
+    /// order no list placed. Order history keeps it once the order ends.
+    pub order_list: Option<OrderListMembership>,
     /// Reference price a MARKET order's slippage protection was measured
     /// from; `None` when none was supplied.
     pub market_client_ref_price: Option<Price>,
@@ -378,6 +381,17 @@ pub struct OrderOrigin {
     pub parent_order_id: String,
     pub child_seq: u32,
     pub swap_id: String,
+}
+
+/// The order list that placed an order. `order_list_id` is the list's public
+/// ID, as [`crate::services::OrdersService::get_order_list`] takes it.
+/// `role` is `working` for the list's working limit or `pending` for its second
+/// limit, placed once the working one settles, and `UNKNOWN(<number>)` for a
+/// role newer than this SDK.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OrderListMembership {
+    pub order_list_id: String,
+    pub role: String,
 }
 
 /// Stable replacement-chain identity. `id` is the first generation's public
@@ -1284,10 +1298,11 @@ pub struct ListOrderHistoryOpts {
     /// When set, only child orders created by this trigger are returned.
     pub trigger_id: Option<String>,
     /// Inclusive start of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). One call reads at most 31 days: `None` (or 0) reads the 7 days
-    /// before the end. Every filter reads within the range, and a page token
-    /// keeps its first page's range: send the same bounds with it, and step
-    /// the range back to read older history.
+    /// (UTC). `None` (or 0) sets no lower bound: the list covers the whole
+    /// order history up to the end, and the page tokens lead through all of
+    /// it. A set start limits the range to at most 31 days. Every filter reads
+    /// within the range, and a page token keeps its first page's range: send
+    /// the same bounds with it.
     pub start_ts_ns: Option<u64>,
     /// Inclusive end of the time range, in nanoseconds since the Unix epoch
     /// (UTC). `None` ends it at the server's clock (or at `start_ts_ns`, when
@@ -1342,10 +1357,11 @@ pub struct ListUserTradesOpts {
     pub limit: Option<u32>,
     pub page_token: Option<String>,
     /// Inclusive start of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). One call reads at most 31 days: `None` (or 0) reads the 7 days
-    /// before the end. Every filter reads within the range, and a page token
-    /// keeps its first page's range: send the same bounds with it, and step
-    /// the range back to read older history.
+    /// (UTC). `None` (or 0) sets no lower bound: the list covers the whole
+    /// trade history up to the end, and the page tokens lead through all of
+    /// it. A set start limits the range to at most 31 days. Every filter reads
+    /// within the range, and a page token keeps its first page's range: send
+    /// the same bounds with it.
     pub start_ts_ns: Option<u64>,
     /// Inclusive end of the time range, in nanoseconds since the Unix epoch
     /// (UTC). `None` ends it at the server's clock (or at `start_ts_ns`, when

@@ -6883,6 +6883,7 @@ mod tests {
                 cancel_reason: None,
                 lineage: None,
                 origin: None,
+                order_list: None,
                 market_client_ref_price: None,
                 market_max_slippage: None,
                 market_max_slippage_bps: 0,
