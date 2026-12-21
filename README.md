@@ -1322,7 +1322,13 @@ They can differ: with scale 8 and step `0.000001`, `123.45678912` fits the scale
 but is off the step. `orders.create` and the other order calls never round. A
 quantity with more decimals than the scale is refused where it is built
 (`Quantity::from_decimal_str`, `Quantity::from_decimal`), and one off the step
-is sent and refused by the server with `ERROR_CODE_QTY_STEP_SIZE`.
+is sent and refused by the server with `ERROR_CODE_QTY_STEP_SIZE`. A `Quantity`
+built at a finer scale than the pair's with a digit past it never fits: the
+order calls refuse it before sending as the server does, `Error::Api` with
+`ERROR_CODE_QTY_STEP_SIZE` and the `step_size` violation at the field, after
+every other mistake of the order check (an iceberg `display_quantity`:
+`ERROR_CODE_ICEBERG_DISPLAY_INVALID`). Any other scale than the pair's is the
+`quantity scale mismatch` validation error.
 
 `catalogs.floor_quantity_for_symbol(symbol, qty)` rounds `qty` down to the
 largest multiple of the step, in whole units of the scale, that is not larger
