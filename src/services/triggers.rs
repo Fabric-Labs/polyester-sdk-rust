@@ -1532,8 +1532,10 @@ impl TriggersService {
         {
             hold_handler(
                 held,
-                field_refusal(
+                field_rule_refusal(
                     codes::BAD_PRICE,
+                    LIMIT_PATH,
+                    "buy_at_least_activation",
                     "a buy trailing_stop limit_price (its maximum price) must be at least its activation_price",
                 ),
             );
@@ -1555,7 +1557,23 @@ impl TriggersService {
             if bps <= 0 {
                 return Err(field_refusal(codes::SLIPPAGE_BPS_INVALID, message));
             }
-            if bps > MAX_SELLING_SLIPPAGE_BPS {
+            if bps == MAX_BPS {
+                // The one cap the schema allows and the handler refuses, with
+                // its words and rule for the side.
+                let (side, rule) = match params.side {
+                    CreateSide::Sell => ("SELL", "sell_below_10000"),
+                    CreateSide::Buy => ("BUY", "buy_below_10000"),
+                };
+                hold_handler(
+                    held,
+                    field_rule_refusal(
+                        codes::MAX_SLIPPAGE_INVALID,
+                        "trigger.trailing_stop.max_slippage_bps",
+                        rule,
+                        &format!("max_slippage_bps must be below 10000 for a {side} trailing stop"),
+                    ),
+                );
+            } else if bps > MAX_SELLING_SLIPPAGE_BPS {
                 handler_within_range(
                     held,
                     bps,
@@ -2084,8 +2102,10 @@ impl TriggersService {
             // sub-account.
             hold_handler(
                 held,
-                field_refusal(
+                field_rule_refusal(
                     codes::TRIGGER_PATCH_EMPTY,
+                    "",
+                    "patch_empty",
                     "modify requires at least one of trigger_price, trailing_distance_ticks, trailing_distance_bps, activation_price, max_slippage_ticks, or max_slippage_bps",
                 ),
             );
@@ -3435,12 +3455,15 @@ mod tests {
             max_slippage_ticks: None,
             max_slippage_bps: None,
         };
-        // A modify that names no field to change carries the code the
-        // Triggers API and the trading engine answer for it.
+        // A modify that names no field to change carries the code and the
+        // request-level violation the Triggers API answers for it.
         let err = client.triggers.encode_modify_params(&params).unwrap_err();
         assert!(
             matches!(&err, Error::Api { code, violations, .. }
-                if code == "ERROR_CODE_TRIGGER_PATCH_EMPTY" && violations.is_empty()),
+                if code == "ERROR_CODE_TRIGGER_PATCH_EMPTY"
+                    && violations.len() == 1
+                    && violations[0].field_path.is_empty()
+                    && violations[0].rule_id == "patch_empty"),
             "{err:?}"
         );
 
@@ -4101,9 +4124,11 @@ mod tests {
             }) => {
                 assert_eq!(got, code, "{label}: {message}");
                 assert!(message.contains(mention), "{label}: {message}");
-                // Only a trailing stop's maximum names its field here.
+                // Only a trailing stop's maximum and its cap of 10000 name
+                // their field here.
                 assert!(
-                    violations.iter().all(|v| v.field_path == TRAILING_LIMIT),
+                    violations.iter().all(|v| v.field_path == TRAILING_LIMIT
+                        || v.field_path == "trigger.trailing_stop.max_slippage_bps"),
                     "{label}: {violations:?}"
                 );
             }
