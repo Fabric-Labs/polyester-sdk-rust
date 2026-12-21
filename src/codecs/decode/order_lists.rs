@@ -252,6 +252,7 @@ pub fn cancel_order_list_from_proto(
         symbol: String::new(),
         updated_ts_ns: msg.updated_at_ts_ns,
         client_list_id: msg.client_list_id.clone(),
+        dry_run_result: super::orders::optional_dry_run("CancelOrderList", &msg.dry_run_result)?,
     })
 }
 
@@ -608,6 +609,7 @@ mod tests {
                 symbol: String::new(),
                 updated_ts_ns: 1_700_000_000_000_000_004,
                 client_list_id: "oto-1".into(),
+                dry_run_result: None,
             }
         );
     }

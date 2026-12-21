@@ -19,8 +19,8 @@ use crate::codecs::decode::{
     batch_replace_from_proto, batch_replace_status_from_proto, cancel_all_after_from_proto,
     cancel_all_from_proto, get_order_from_proto, modify_order_from_proto,
     modify_order_result_status_from_proto, order_mutation_from_cancel, order_mutation_from_create,
-    orders_list_from_history, orders_list_from_open, preview_order_from_proto, require_echoed_id,
-    user_trades_list_from_proto,
+    orders_list_from_history, orders_list_from_open, preview_order_from_proto, require_dry_run,
+    require_echoed_id, user_trades_list_from_proto,
 };
 use crate::connect::orders::v1::{OrdersReadServiceClient, OrdersServiceClient};
 use crate::errors::{Error, Result};
@@ -29,9 +29,9 @@ use crate::models::{
     AttachedRisk, BatchCancelItem, BatchCancelOrdersResult, BatchCreateOrdersResult,
     BatchReplaceItem, BatchReplaceOrdersResult, BatchReplaceStatusResult, CancelAllAfterOpts,
     CancelAllAfterResult, CancelAllOpts, CancelAllOrdersResult, CancelOrderParams,
-    CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset, GetOrderOpts,
-    GetOrderResult, ListOpenOrdersOpts, ListOrderHistoryOpts, ListUserTradesOpts, MaxSlippage,
-    ModifyOrderParams, ModifyOrderResult, ModifyOrderResultStatus, Order, OrderKey,
+    CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce, DryRunResult, FeeAsset,
+    GetOrderOpts, GetOrderResult, ListOpenOrdersOpts, ListOrderHistoryOpts, ListUserTradesOpts,
+    MaxSlippage, ModifyOrderParams, ModifyOrderResult, ModifyOrderResultStatus, Order, OrderKey,
     OrderMutationResult, OrdersList, PegReference, PreviewOrderParams, PreviewOrderResult, RiskLeg,
     TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade, UserTradesList,
 };
@@ -3321,6 +3321,10 @@ impl OrdersService {
     /// client order ID key follows the typed helpers' rule: 1 to 36 of
     /// `A-Z a-z 0-9 . _ : / -`, as given and never trimmed, and refused
     /// before sending otherwise.
+    ///
+    /// With `req.dry_run` set, nothing is canceled: the answer's status reads
+    /// `dry_run` and its `dry_run_result` says what the cancel would do, as
+    /// [`Self::preview_cancel`] returns it.
     pub async fn cancel(&self, mut req: CancelOrderRequest) -> Result<OrderMutationResult> {
         if let Some(cancel_order_request::Key::ClientOrderId(cid)) = &mut req.key {
             *cid = order_key_client_order_id(
@@ -3351,6 +3355,30 @@ impl OrdersService {
     }
 
     pub async fn cancel_with(&self, params: CancelOrderParams) -> Result<OrderMutationResult> {
+        self.send_cancel_with(params, false).await
+    }
+
+    /// What [`Self::cancel_with`] with `params` would do now, without
+    /// changing anything: the same cancel sent as a dry run (`dry_run`). The
+    /// returned [`DryRunResult`] says whether a submit would be admitted (a
+    /// refusal it would get, `ERROR_CODE_ORDER_ALREADY_TERMINAL` included, is
+    /// in `rejection` with the same code), the orders it would end (the order
+    /// and its replacement in flight) and the attached legs that would end
+    /// with it, and what it would release. Nothing is canceled or released.
+    /// It is charged to the account's trading read budget, not the cancel
+    /// rate limit. Only a failure of the dry run itself is an error. To dry
+    /// run a [`CancelOrderRequest`] as built, set its `dry_run` and send it
+    /// with [`Self::cancel`]: the answer's `dry_run_result` carries it.
+    pub async fn preview_cancel(&self, params: CancelOrderParams) -> Result<DryRunResult> {
+        let result = self.send_cancel_with(params, true).await?;
+        require_dry_run("CancelOrder", result.dry_run_result)
+    }
+
+    async fn send_cancel_with(
+        &self,
+        params: CancelOrderParams,
+        dry_run: bool,
+    ) -> Result<OrderMutationResult> {
         // The key is checked first, as the server checks it before the
         // market.
         let key = Self::encode_cancel_order_key(&params.key)?;
@@ -3369,6 +3397,7 @@ impl OrdersService {
             symbol_id,
             subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
             key: Some(key),
+            dry_run,
             ..Default::default()
         };
         self.cancel_scoped(req).await
@@ -3585,8 +3614,32 @@ impl OrdersService {
     /// with the retryable `ERROR_CODE_ORDER_MODIFY_IN_PROGRESS`: retry it once the legs have
     /// ended.
     pub async fn modify(&self, params: ModifyOrderParams) -> Result<ModifyOrderResult> {
+        self.send_modify(params, false).await
+    }
+
+    /// What [`Self::modify`] with `params` would do now, without changing
+    /// anything: the same request sent as a dry run (`dry_run`). It runs the
+    /// modify's checks and reports, in the returned [`DryRunResult`], whether
+    /// a submit would be admitted (a refusal it would get is in `rejection`,
+    /// with the same code), the action it would take, the orders and legs it
+    /// would change and what it would reserve and release. Nothing is
+    /// amended, replaced, reserved or released, and a `request_id` is not
+    /// consumed. It is charged to the account's trading read budget, not its
+    /// order budget, and needs only the key's spot read permission. Only a
+    /// failure of the dry run itself is an error.
+    pub async fn preview_modify(&self, params: ModifyOrderParams) -> Result<DryRunResult> {
+        let result = self.send_modify(params, true).await?;
+        require_dry_run("ModifyOrder", result.dry_run_result)
+    }
+
+    async fn send_modify(
+        &self,
+        params: ModifyOrderParams,
+        dry_run: bool,
+    ) -> Result<ModifyOrderResult> {
         self.ctx.wait_for_catalogs().await?;
-        let req = self.encode_modify_params(params)?;
+        let mut req = self.encode_modify_params(params)?;
+        req.dry_run = dry_run;
         let client = self.write_client();
         let resp = unary::await_auth(
             &self.ctx.factory,

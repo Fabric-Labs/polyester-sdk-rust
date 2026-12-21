@@ -7,7 +7,7 @@ use super::unary;
 use super::violation_text;
 use crate::codecs::decode::{
     attach_trigger_scale, batch_cancel_triggers_from_proto, cancel_all_triggers_from_proto,
-    cancel_oco_from_proto, create_oco_from_proto, get_trigger_from_proto,
+    cancel_oco_from_proto, create_oco_from_proto, get_trigger_from_proto, require_dry_run,
     trigger_events_list_from_proto, trigger_mutation_from_cancel, trigger_mutation_from_create,
     trigger_mutation_from_modify, trigger_mutation_from_pause, trigger_mutation_from_resume,
     triggers_list_from_proto,
@@ -18,7 +18,7 @@ use crate::models::SubAccountScope;
 use crate::models::{
     BatchCancelTriggersResult, CancelAllTriggersOpts, CancelAllTriggersResult, CancelOcoResult,
     CreateOcoParams, CreateOcoResult, CreateOrderType, CreateSide, CreateTimeInForce,
-    CreateTriggerParams, CreateTriggerType, FeeAsset, LadderSizeDistribution,
+    CreateTriggerParams, CreateTriggerType, DryRunResult, FeeAsset, LadderSizeDistribution,
     ListTriggerEventsOpts, ListTriggersOpts, ModifyTriggerParams, OcoLegParams,
     ResumeTriggerParams, Trigger, TriggerEvent, TriggerEventsList, TriggerMutationResult,
     TriggersList,
@@ -2432,6 +2432,36 @@ impl TriggersService {
         trigger_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<TriggerMutationResult> {
+        self.cancel_by_id_as(trigger_id, subaccount_id, false).await
+    }
+
+    /// What [`Self::cancel_by_id`] would do now, without changing anything:
+    /// the same cancel sent as a dry run (`dry_run`). The returned
+    /// [`DryRunResult`] says whether a submit would be admitted (a refusal it
+    /// would get is in `rejection`, with the same code), the trigger and the
+    /// orders it would end (up to 100, a ladder's levels) and what it would
+    /// release. Nothing is canceled or released. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    /// To dry run a [`CancelTriggerRequest`] as built, set its `dry_run` and
+    /// send it with [`Self::cancel`].
+    pub async fn preview_cancel_by_id(
+        &self,
+        trigger_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<DryRunResult> {
+        let result = self
+            .cancel_by_id_as(trigger_id, subaccount_id, true)
+            .await?;
+        require_dry_run("CancelTrigger", result.dry_run_result)
+    }
+
+    async fn cancel_by_id_as(
+        &self,
+        trigger_id: &str,
+        subaccount_id: SubAccountScope,
+        dry_run: bool,
+    ) -> Result<TriggerMutationResult> {
         self.cancel_scoped(CancelTriggerRequest {
             trigger_id: write_trigger_id(
                 f::cancel_trigger_request::TRIGGER_ID,
@@ -2440,6 +2470,7 @@ impl TriggersService {
                 "trigger_id",
             )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            dry_run,
             ..Default::default()
         })
         .await
@@ -2506,6 +2537,35 @@ impl TriggersService {
         order_list_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<CancelOcoResult> {
+        self.cancel_oco_by_id_as(order_list_id, subaccount_id, false)
+            .await
+    }
+
+    /// What [`Self::cancel_oco_by_id`] would do now, without changing
+    /// anything: the same cancel sent as a dry run (`dry_run`). The returned
+    /// [`DryRunResult`] says whether a submit would be admitted (a refusal it
+    /// would get is in `rejection`, with the same code), the legs and orders
+    /// it would end and what it would release. Nothing is canceled or
+    /// released. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    pub async fn preview_cancel_oco_by_id(
+        &self,
+        order_list_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<DryRunResult> {
+        let result = self
+            .cancel_oco_by_id_as(order_list_id, subaccount_id, true)
+            .await?;
+        require_dry_run("CancelOco", result.dry_run_result)
+    }
+
+    async fn cancel_oco_by_id_as(
+        &self,
+        order_list_id: &str,
+        subaccount_id: SubAccountScope,
+        dry_run: bool,
+    ) -> Result<CancelOcoResult> {
         let order_list_id = write_trigger_id(
             f::cancel_oco_request::ORDER_LIST_ID,
             order_list_id,
@@ -2515,6 +2575,7 @@ impl TriggersService {
         self.cancel_oco_scoped(CancelOcoRequest {
             order_list_id,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            dry_run,
             ..Default::default()
         })
         .await
@@ -2639,6 +2700,33 @@ impl TriggersService {
         trigger_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<TriggerMutationResult> {
+        self.pause_by_id_as(trigger_id, subaccount_id, false).await
+    }
+
+    /// What [`Self::pause_by_id`] would do now, without changing anything:
+    /// the same pause sent as a dry run (`dry_run`). The returned
+    /// [`DryRunResult`] says whether a submit would be admitted (a refusal it
+    /// would get is in `rejection`, with the same code) and the triggers it
+    /// would pause. Nothing is paused. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    /// To dry run a [`PauseTriggerRequest`] as built, set its `dry_run` and
+    /// send it with [`Self::pause`].
+    pub async fn preview_pause_by_id(
+        &self,
+        trigger_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<DryRunResult> {
+        let result = self.pause_by_id_as(trigger_id, subaccount_id, true).await?;
+        require_dry_run("PauseTrigger", result.dry_run_result)
+    }
+
+    async fn pause_by_id_as(
+        &self,
+        trigger_id: &str,
+        subaccount_id: SubAccountScope,
+        dry_run: bool,
+    ) -> Result<TriggerMutationResult> {
         self.pause_scoped(PauseTriggerRequest {
             trigger_id: write_trigger_id(
                 f::pause_trigger_request::TRIGGER_ID,
@@ -2647,6 +2735,7 @@ impl TriggersService {
                 "trigger_id",
             )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            dry_run,
             ..Default::default()
         })
         .await
@@ -2718,6 +2807,28 @@ impl TriggersService {
     /// A trigger that has already ended is refused as for
     /// [`Self::resume_by_id`].
     pub async fn resume_with(&self, params: ResumeTriggerParams) -> Result<TriggerMutationResult> {
+        self.send_resume_with(params, false).await
+    }
+
+    /// What [`Self::resume_with`] with `params` would do now, without
+    /// changing anything: the same resume sent as a dry run (`dry_run`). The
+    /// returned [`DryRunResult`] says whether a submit would be admitted (a
+    /// refusal it would get is in `rejection`, with the same code) and the
+    /// triggers it would resume. Nothing is resumed. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    /// To dry run a [`ResumeTriggerRequest`] as built, set its `dry_run` and
+    /// send it with [`Self::resume`].
+    pub async fn preview_resume_with(&self, params: ResumeTriggerParams) -> Result<DryRunResult> {
+        let result = self.send_resume_with(params, true).await?;
+        require_dry_run("ResumeTrigger", result.dry_run_result)
+    }
+
+    async fn send_resume_with(
+        &self,
+        params: ResumeTriggerParams,
+        dry_run: bool,
+    ) -> Result<TriggerMutationResult> {
         // A blank symbol is refused before any wait, as for every market filter.
         crate::catalogs::Manager::check_optional_symbol(params.symbol.as_deref())?;
         if params.symbol.is_some() {
@@ -2751,6 +2862,7 @@ impl TriggersService {
                     .unwrap_or_default(),
                 // The handler's check, after the request's own fields.
                 subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
+                dry_run,
                 ..Default::default()
             })
         })();
@@ -2771,6 +2883,27 @@ impl TriggersService {
     /// [`Self::get_by_id`] for how it ended. `TRIGGER_NOT_FOUND` also names an
     /// ID that is none of the account's triggers.
     pub async fn modify(&self, params: ModifyTriggerParams) -> Result<TriggerMutationResult> {
+        self.send_modify(params, false).await
+    }
+
+    /// What [`Self::modify`] with `params` would do now, without changing
+    /// anything: the same modification sent as a dry run (`dry_run`). The
+    /// returned [`DryRunResult`] says whether a submit would be admitted (a
+    /// refusal it would get is in `rejection`, with the same code), the
+    /// triggers and orders it would change and what it would reserve and
+    /// release. Nothing changes. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    pub async fn preview_modify(&self, params: ModifyTriggerParams) -> Result<DryRunResult> {
+        let result = self.send_modify(params, true).await?;
+        require_dry_run("ModifyTrigger", result.dry_run_result)
+    }
+
+    async fn send_modify(
+        &self,
+        params: ModifyTriggerParams,
+        dry_run: bool,
+    ) -> Result<TriggerMutationResult> {
         // A symbol is resolved through the catalogs; a symbol ID needs them to
         // check a price bound to a market.
         let bound_price = [&params.trigger_price, &params.activation_price]
@@ -2789,7 +2922,8 @@ impl TriggersService {
         {
             return Err(account.take_refusal().unwrap_or(err));
         }
-        let req = self.encode_modify_params(&params)?;
+        let mut req = self.encode_modify_params(&params)?;
+        req.dry_run = dry_run;
         let client = self.client();
         let resp = unary::await_auth(
             &self.ctx.factory,

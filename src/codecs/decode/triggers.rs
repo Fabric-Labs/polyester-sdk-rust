@@ -643,7 +643,8 @@ pub fn get_trigger_from_proto(msg: &GetTriggerResponse) -> crate::errors::Result
 }
 
 /// A cancel, pause, resume or modify; its time is `ts_ns`, else its paired
-/// `ts` ([`paired_ts_ns`]).
+/// `ts` ([`paired_ts_ns`]). A dry run's carries its result and status
+/// `dry_run`, with no trigger status.
 fn trigger_mutation(
     operation: &str,
     kind: IdKind,
@@ -651,9 +652,15 @@ fn trigger_mutation(
     status: buffa::EnumValue<TriggerStatus>,
     ts_ns: u64,
     ts: Option<&Timestamp>,
+    dry_run: &buffa::MessageField<crate::proto::orders::v1::DryRunResult>,
 ) -> crate::errors::Result<TriggerMutationResult> {
     require_id(operation, "trigger_id", trigger_id)?;
-    let status = enum_value_trigger_status(status);
+    let dry_run_result = super::orders::optional_dry_run(operation, dry_run)?;
+    let status = if dry_run_result.is_some() {
+        "dry_run".to_owned()
+    } else {
+        enum_value_trigger_status(status)
+    };
     if status.is_empty() {
         return Err(crate::Error::transport(
             "invalid trigger mutation response: missing status",
@@ -665,6 +672,7 @@ fn trigger_mutation(
         status,
         accepted_ts_ns: 0,
         ts_ns: paired_ts_ns(ts_ns, ts),
+        dry_run_result,
     })
 }
 
@@ -685,6 +693,7 @@ pub fn trigger_mutation_from_create(
         status: "accepted".to_owned(),
         accepted_ts_ns: paired_ts_ns(msg.accepted_at_ts_ns, msg.accepted_at.as_option()),
         ts_ns: 0,
+        dry_run_result: None,
     })
 }
 
@@ -698,6 +707,7 @@ pub fn trigger_mutation_from_cancel(
         msg.status,
         msg.ts_ns,
         msg.ts.as_option(),
+        &msg.dry_run_result,
     )
 }
 
@@ -711,6 +721,7 @@ pub fn trigger_mutation_from_pause(
         msg.status,
         msg.ts_ns,
         msg.ts.as_option(),
+        &msg.dry_run_result,
     )
 }
 
@@ -724,6 +735,7 @@ pub fn trigger_mutation_from_resume(
         msg.status,
         msg.ts_ns,
         msg.ts.as_option(),
+        &msg.dry_run_result,
     )
 }
 
@@ -737,6 +749,7 @@ pub fn trigger_mutation_from_modify(
         msg.status,
         msg.ts_ns,
         msg.ts.as_option(),
+        &msg.dry_run_result,
     )
 }
 
@@ -776,7 +789,12 @@ pub fn create_oco_from_proto(msg: &CreateOcoResponse) -> crate::errors::Result<C
 
 pub fn cancel_oco_from_proto(msg: &CancelOcoResponse) -> crate::errors::Result<CancelOcoResult> {
     require_id("CancelOco", "order_list_id", msg.order_list_id)?;
-    let status = enum_value_trigger_status(msg.status);
+    let dry_run_result = super::orders::optional_dry_run("CancelOco", &msg.dry_run_result)?;
+    let status = if dry_run_result.is_some() {
+        "dry_run".to_owned()
+    } else {
+        enum_value_trigger_status(msg.status)
+    };
     if status.is_empty() {
         return Err(crate::Error::transport(
             "invalid CancelOco response: missing status",
@@ -786,6 +804,7 @@ pub fn cancel_oco_from_proto(msg: &CancelOcoResponse) -> crate::errors::Result<C
         order_list_id: pid::text(f::cancel_oco_response::ORDER_LIST_ID, msg.order_list_id),
         status,
         ts_ns: paired_ts_ns(msg.ts_ns, msg.ts.as_option()),
+        dry_run_result,
     })
 }
 

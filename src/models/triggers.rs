@@ -651,6 +651,10 @@ pub struct TriggerMutationResult {
     /// contract's `ts_ns`, or `ts` when only that is sent; 0 when neither is,
     /// and for a create.
     pub ts_ns: u64,
+    /// What the request would do, when it was sent with `dry_run`; `None`
+    /// otherwise. A dry run changes nothing: its other outcome fields are
+    /// then empty, and `status` reads `dry_run` where the call reports one.
+    pub dry_run_result: Option<crate::models::DryRunResult>,
 }
 
 /// An OCO's creation: its quantity is reserved and both legs are created.
@@ -677,11 +681,16 @@ pub struct CreateOcoResult {
 pub struct CancelOcoResult {
     /// Public ID of the canceled OCO.
     pub order_list_id: String,
-    /// Both legs' status after the cancel, which is always `canceled`.
+    /// Both legs' status after the cancel, which is always `canceled`, or
+    /// `dry_run` for a dry run.
     pub status: String,
     /// When the cancel was answered, in nanoseconds since the Unix epoch:
     /// `ts_ns`, or `ts` when only that is sent; 0 when neither is.
     pub ts_ns: u64,
+    /// What the request would do, when it was sent with `dry_run`; `None`
+    /// otherwise. A dry run changes nothing: its other outcome fields are
+    /// then empty, and `status` reads `dry_run` where the call reports one.
+    pub dry_run_result: Option<crate::models::DryRunResult>,
 }
 
 /// The outcome of one trigger of a batch cancel.
