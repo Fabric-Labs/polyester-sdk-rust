@@ -174,6 +174,27 @@ fn field_rule_refusal(code: &str, field_path: &str, rule_id: &str, message: &str
     violation_text::refusal(code, field_path, rule_id, message, message)
 }
 
+/// `err`, a refusal with `code` and no violation of a field that breaks the
+/// contract's rule `rule_id` at `field_path`, with the violation the API's
+/// request validation reports for it: `detail` is that rule's message. Any
+/// other error is returned as it is.
+fn with_rule(err: Error, code: &str, field_path: &str, rule_id: &str, detail: &str) -> Error {
+    match err {
+        Error::Api {
+            message,
+            code: got,
+            violations,
+            ..
+        } if got == code && violations.is_empty() => {
+            violation_text::refusal(code, field_path, rule_id, message, detail)
+        }
+        other => other,
+    }
+}
+
+/// Request validation's message for an `int64.gte` or `int32.gte` rule of 0.
+const AT_LEAST_ZERO: &str = "must be greater than or equal to 0";
+
 /// The most trigger types a cancel-all of triggers names: the contract's
 /// `repeated.max_items` on `CancelAllTriggersRequest.trigger_types`.
 const MAX_CANCEL_ALL_TRIGGER_TYPES: usize = 5;
@@ -1715,7 +1736,17 @@ impl TriggersService {
         // Request validation's order: the quantity (field 3), the STP mode
         // (4), the client list ID (5), then the take-profit (6) and the
         // stop-loss (7).
-        let qty = coded_qty_scaled(&params.qty, &market, codes::TRIGGER_QTY_INVALID)?;
+        let qty =
+            coded_qty_scaled(&params.qty, &market, codes::TRIGGER_QTY_INVALID).map_err(|err| {
+                let gt0 = violation_text::greater_than(0);
+                with_rule(
+                    err,
+                    codes::TRIGGER_QTY_INVALID,
+                    "oco.qty_scaled",
+                    "int64.gt",
+                    &gt0,
+                )
+            })?;
         // Which way round the legs must be for the side is the server's to
         // refuse.
         let side = match params.side {
@@ -1742,7 +1773,33 @@ impl TriggersService {
             }
             oco.self_trade_prevention_mode = mode.into();
         }
-        oco.client_list_id = require_client_list_id(&params.client_list_id, "client_list_id")?;
+        oco.client_list_id = require_client_list_id(&params.client_list_id, "client_list_id")
+            .map_err(|err| {
+                use crate::services::correlation_id::{
+                    CLIENT_LIST_ID_INVALID, CLIENT_ORDER_ID_MAX_LEN,
+                };
+                let id = &params.client_list_id;
+                let (rule, detail) = if id.is_empty() {
+                    ("string.min_len", violation_text::min_len(1))
+                } else if id.chars().count() > CLIENT_ORDER_ID_MAX_LEN {
+                    (
+                        "string.max_len",
+                        violation_text::max_len(CLIENT_ORDER_ID_MAX_LEN),
+                    )
+                } else {
+                    (
+                        "string.pattern",
+                        violation_text::pattern("^[A-Za-z0-9._:/-]+$"),
+                    )
+                };
+                with_rule(
+                    err,
+                    CLIENT_LIST_ID_INVALID,
+                    "oco.client_list_id",
+                    rule,
+                    &detail,
+                )
+            })?;
         let take_profit = self.encode_oco_leg(
             &params.take_profit,
             "take_profit",
@@ -1784,7 +1841,12 @@ impl TriggersService {
             &format!("{field} trigger_price"),
             false,
             codes::TRIGGER_PRICE_INVALID,
-        )?;
+        )
+        .map_err(|err| {
+            let path = format!("oco.{field}.trigger_price_ticks");
+            let gt0 = violation_text::greater_than(0);
+            with_rule(err, codes::TRIGGER_PRICE_INVALID, &path, "int64.gt", &gt0)
+        })?;
         let execution = match (leg.order_type, leg.limit_price.as_ref()) {
             (CreateOrderType::Market, None) => risk_execution::Execution::MarketIoc(Box::default()),
             (CreateOrderType::Market, Some(_)) => {
@@ -1800,7 +1862,12 @@ impl TriggersService {
                         &format!("{field} limit_price"),
                         false,
                         codes::BAD_PRICE,
-                    )?,
+                    )
+                    .map_err(|err| {
+                        let path = format!("oco.{field}.child.limit_gtc.price_ticks");
+                        let gt0 = violation_text::greater_than(0);
+                        with_rule(err, codes::BAD_PRICE, &path, "int64.gt", &gt0)
+                    })?,
                     ..Default::default()
                 }))
             }
@@ -2075,7 +2142,17 @@ impl TriggersService {
                 "trigger_price",
                 false,
                 codes::TRIGGER_PRICE_INVALID,
-            );
+            )
+            .map_err(|err| {
+                let gt0 = violation_text::greater_than(0);
+                with_rule(
+                    err,
+                    codes::TRIGGER_PRICE_INVALID,
+                    "trigger_price_ticks",
+                    "int64.gt",
+                    &gt0,
+                )
+            });
             req.trigger_price_ticks = held.note((0, 0, 10), ticks)?;
         }
         if let Some(price) = params.activation_price.as_ref() {
@@ -2107,9 +2184,12 @@ impl TriggersService {
             if ticks <= 0 {
                 held.hold(
                     (0, 0, 12),
-                    field_refusal(
+                    violation_text::refusal(
                         codes::TRAILING_DISTANCE_INVALID,
+                        "trailing_distance_ticks",
+                        "int64.gt",
                         "trailing_distance_ticks must be positive",
+                        violation_text::greater_than(0),
                     ),
                 );
             }
@@ -2121,7 +2201,16 @@ impl TriggersService {
                 bps,
                 false,
                 codes::TRAILING_DISTANCE_INVALID,
-            );
+            )
+            .map_err(|err| {
+                with_rule(
+                    err,
+                    codes::TRAILING_DISTANCE_INVALID,
+                    "trailing_distance_bps",
+                    "int32.gte_lte",
+                    "must be greater than or equal to 1 and less than or equal to 10000",
+                )
+            });
             held.note((0, 0, 12), valid)?;
             req.trailing_distance =
                 Some(modify_trigger_request::TrailingDistance::TrailingDistanceBps(bps));
@@ -2130,9 +2219,12 @@ impl TriggersService {
             if ticks < 0 {
                 held.hold(
                     (0, 0, 15),
-                    field_refusal(
+                    violation_text::refusal(
                         codes::SLIPPAGE_TICKS_INVALID,
+                        "max_slippage_ticks",
+                        "int64.gte",
                         "max_slippage_ticks must be non-negative",
+                        AT_LEAST_ZERO,
                     ),
                 );
             }
@@ -2147,9 +2239,12 @@ impl TriggersService {
             if bps < 0 {
                 held.hold(
                     (0, 0, 15),
-                    field_refusal(
+                    violation_text::refusal(
                         codes::SLIPPAGE_BPS_INVALID,
+                        "max_slippage_bps",
+                        "int32.gte",
                         "max_slippage_bps must be non-negative",
+                        AT_LEAST_ZERO,
                     ),
                 );
             }
@@ -4781,7 +4876,9 @@ mod tests {
                     ..
                 }) => {
                     assert_eq!(got, code, "{label}");
-                    assert!(violations.is_empty(), "{label}");
+                    // The field's violation; see
+                    // modify_and_oco_refusals_carry_the_fields_violation.
+                    assert_eq!(violations.len(), 1, "{label}");
                 }
                 other => panic!("{label}: expected {code}, got {other:?}"),
             }
@@ -5568,9 +5665,11 @@ mod tests {
                 .triggers
                 .encode_create_oco_params(&params)
                 .unwrap_err();
+            // A contract rule's refusal carries the field's violation; see
+            // modify_and_oco_refusals_carry_the_fields_violation.
             assert!(
                 matches!(&err, Error::Api { code: got, violations, .. }
-                    if got == code && violations.is_empty()),
+                    if got == code && violations.len() <= 1),
                 "{want}: {err:?}"
             );
             assert!(err.to_string().contains(want), "{want}: {err}");
@@ -5983,5 +6082,152 @@ mod tests {
             "request_id",
             "string.max_len",
         );
+    }
+
+    /// A trigger modify's or create-OCO's precise refusal carries the field's
+    /// violation as the API's request validation reports it: its path in the
+    /// request, rule ID and message. Request validation answers the first
+    /// precise code of the fields it checks, so a trigger ID of 0 beside such
+    /// a field answers that field's refusal.
+    #[test]
+    fn modify_and_oco_refusals_carry_the_fields_violation() {
+        let client = client();
+        let price = |ticks| crate::Price::from_ticks(ticks, Some("BTC-USDT".into())).unwrap();
+        let gt0 = "must be greater than 0";
+        let gte0 = "must be greater than or equal to 0";
+        let base = ModifyTriggerParams {
+            trigger_id: "trg_2".into(),
+            symbol: Some("BTC-USDT".into()),
+            ..modify_params(None, None)
+        };
+        let modify: Vec<(ModifyTriggerParams, &str, &str, &str, &str)> = vec![
+            (
+                ModifyTriggerParams {
+                    trigger_price: Some(price(0)),
+                    ..base.clone()
+                },
+                "ERROR_CODE_TRIGGER_PRICE_INVALID",
+                "trigger_price_ticks",
+                "int64.gt",
+                gt0,
+            ),
+            (
+                ModifyTriggerParams {
+                    trailing_distance_ticks: Some(0),
+                    ..base.clone()
+                },
+                "ERROR_CODE_TRAILING_DISTANCE_INVALID",
+                "trailing_distance_ticks",
+                "int64.gt",
+                gt0,
+            ),
+            (
+                ModifyTriggerParams {
+                    trailing_distance_bps: Some(0),
+                    ..base.clone()
+                },
+                "ERROR_CODE_TRAILING_DISTANCE_INVALID",
+                "trailing_distance_bps",
+                "int32.gte_lte",
+                "must be greater than or equal to 1 and less than or equal to 10000",
+            ),
+            (
+                ModifyTriggerParams {
+                    max_slippage_ticks: Some(-1),
+                    ..base.clone()
+                },
+                "ERROR_CODE_SLIPPAGE_TICKS_INVALID",
+                "max_slippage_ticks",
+                "int64.gte",
+                gte0,
+            ),
+            (
+                ModifyTriggerParams {
+                    max_slippage_bps: Some(-1),
+                    ..base.clone()
+                },
+                "ERROR_CODE_SLIPPAGE_BPS_INVALID",
+                "max_slippage_bps",
+                "int32.gte",
+                gte0,
+            ),
+        ];
+        for trigger_id in ["trg_2", "trg_1"] {
+            for (params, code, path, rule, detail) in &modify {
+                let params = ModifyTriggerParams {
+                    trigger_id: trigger_id.into(),
+                    ..params.clone()
+                };
+                let err = client.triggers.encode_modify_params(&params).unwrap_err();
+                assert!(
+                    matches!(&err, Error::Api { code: got, violations, .. }
+                        if got == code && violations.first().is_some_and(|v|
+                            v.field_path == *path && v.rule_id == *rule && v.message == *detail)),
+                    "{trigger_id} {path}: {err:?}"
+                );
+            }
+        }
+        let zero_qty = || {
+            crate::Quantity::from_scaled(
+                0,
+                Some(8),
+                crate::types::QuantityDomain::OrderBase,
+                Some("BTC-USDT".into()),
+                Some(7),
+            )
+            .unwrap()
+        };
+        type Edit = Box<dyn Fn(&mut CreateOcoParams)>;
+        let oco: Vec<(Edit, &str, &str, &str, &str)> = vec![
+            (
+                Box::new(move |p| p.qty = zero_qty()),
+                "ERROR_CODE_TRIGGER_QTY_INVALID",
+                "oco.qty_scaled",
+                "int64.gt",
+                gt0,
+            ),
+            (
+                Box::new(move |p| p.stop_loss.trigger_price = price(0)),
+                "ERROR_CODE_TRIGGER_PRICE_INVALID",
+                "oco.stop_loss.trigger_price_ticks",
+                "int64.gt",
+                gt0,
+            ),
+            (
+                Box::new(move |p| p.take_profit.limit_price = Some(price(0))),
+                "ERROR_CODE_BAD_PRICE",
+                "oco.take_profit.child.limit_gtc.price_ticks",
+                "int64.gt",
+                gt0,
+            ),
+            (
+                Box::new(|p| p.client_list_id = String::new()),
+                "ERROR_CODE_CLIENT_LIST_ID_INVALID",
+                "oco.client_list_id",
+                "string.min_len",
+                "must be at least 1 characters",
+            ),
+            (
+                Box::new(|p| p.client_list_id = "bad id".into()),
+                "ERROR_CODE_CLIENT_LIST_ID_INVALID",
+                "oco.client_list_id",
+                "string.pattern",
+                "does not match regex pattern `^[A-Za-z0-9._:/-]+$`",
+            ),
+        ];
+        for (edit, code, path, rule, detail) in oco {
+            let mut params = sell_oco();
+            edit(&mut params);
+            let err = client
+                .triggers
+                .encode_create_oco_params(&params)
+                .unwrap_err();
+            assert!(
+                matches!(&err, Error::Api { code: got, violations, .. }
+                    if got == code && violations.first().is_some_and(|v|
+                        v.field_path == path && v.rule_id == rule && v.message == detail)),
+                "{path}: {err:?}"
+            );
+        }
     }
 }
