@@ -3,7 +3,7 @@
   "schemaId": 20,
   "schemaVersion": 1,
   "sha256": "6de1da610ffaea86a6461f24815c00e20aa3cafb2b16689a87c2afbfea4525eb",
-  "source": "unpublished",
+  "source": "polyester-proto",
   "manifestBlock": "marketDataWebSocketSbe",
   "generator": {
     "tool": "sbe-all",
