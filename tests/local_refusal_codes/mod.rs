@@ -74,6 +74,8 @@ const ID_PATTERN: &str = "does not match regex pattern `^[A-Za-z0-9._:/-]+$`";
 const OPTIONAL_ID_PATTERN: &str = "does not match regex pattern `^[A-Za-z0-9._:/-]*$`";
 const AT_LEAST_ONE_ITEM: &str = "must contain at least 1 item(s)";
 const UNIQUE_ITEMS: &str = "repeated value must contain unique items";
+const AT_LEAST_ZERO: &str = "must be greater than or equal to 0";
+const ONE_TO_10000: &str = "must be greater than or equal to 1 and less than or equal to 10000";
 
 /// `want` whose violation reads `detail`, the API's own text for its rule,
 /// while the refusal keeps the SDK's sentence.
@@ -1386,7 +1388,15 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     cases.push(create_oco(
         "oco qty 0",
         p,
-        want("TRIGGER_QTY_INVALID", "qty must be positive"),
+        with_detail(
+            want_at(
+                "TRIGGER_QTY_INVALID",
+                "qty must be positive",
+                "oco.qty_scaled",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
+        ),
     ));
     let mut p = oco();
     p.self_trade_prevention_mode = Some("decrement".into());
@@ -4516,7 +4526,15 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.trigger_price = Some(px("0"));
             done(t.modify(p).await)
         }),
-        want("TRIGGER_PRICE_INVALID", "trigger_price must be positive"),
+        with_detail(
+            want_at(
+                "TRIGGER_PRICE_INVALID",
+                "trigger_price must be positive",
+                "trigger_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
+        ),
     );
     add(
         "triggers.modify trigger_id 0 and a trailing distance of 0 ticks",
@@ -4527,9 +4545,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.trailing_distance_ticks = Some(0);
             done(t.modify(p).await)
         }),
-        want(
-            "TRAILING_DISTANCE_INVALID",
-            "trailing_distance_ticks must be positive",
+        with_detail(
+            want_at(
+                "TRAILING_DISTANCE_INVALID",
+                "trailing_distance_ticks must be positive",
+                "trailing_distance_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -4540,9 +4563,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.trailing_distance_bps = Some(0);
             done(t.modify(p).await)
         }),
-        want(
-            "TRAILING_DISTANCE_INVALID",
-            "trailing_distance_bps must be between 1 and 10000",
+        with_detail(
+            want_at(
+                "TRAILING_DISTANCE_INVALID",
+                "trailing_distance_bps must be between 1 and 10000",
+                "trailing_distance_bps",
+                "int32.gte_lte",
+            ),
+            ONE_TO_10000,
         ),
     );
     add(
@@ -4553,9 +4581,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.max_slippage_bps = Some(-1);
             done(t.modify(p).await)
         }),
-        want(
-            "SLIPPAGE_BPS_INVALID",
-            "max_slippage_bps must be non-negative",
+        with_detail(
+            want_at(
+                "SLIPPAGE_BPS_INVALID",
+                "max_slippage_bps must be non-negative",
+                "max_slippage_bps",
+                "int32.gte",
+            ),
+            AT_LEAST_ZERO,
         ),
     );
     add(
@@ -4566,9 +4599,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.max_slippage_ticks = Some(-1);
             done(t.modify(p).await)
         }),
-        want(
-            "SLIPPAGE_TICKS_INVALID",
-            "max_slippage_ticks must be non-negative",
+        with_detail(
+            want_at(
+                "SLIPPAGE_TICKS_INVALID",
+                "max_slippage_ticks must be non-negative",
+                "max_slippage_ticks",
+                "int64.gte",
+            ),
+            AT_LEAST_ZERO,
         ),
     );
     add(
@@ -5397,7 +5435,15 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             oco_stp(p);
             p.qty = zero_qty(QuantityDomain::OrderBase, 8);
         }),
-        Some(want("TRIGGER_QTY_INVALID", "qty must be positive")),
+        Some(with_detail(
+            want_at(
+                "TRIGGER_QTY_INVALID",
+                "qty must be positive",
+                "oco.qty_scaled",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
+        )),
     );
     add(
         "triggers.create_oco STP label and a later bad client_list_id",
@@ -5437,9 +5483,14 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             tp_source(p);
             p.take_profit.trigger_price = px("0");
         }),
-        Some(want(
-            "TRIGGER_PRICE_INVALID",
-            "take_profit trigger_price must be positive",
+        Some(with_detail(
+            want_at(
+                "TRIGGER_PRICE_INVALID",
+                "take_profit trigger_price must be positive",
+                "oco.take_profit.trigger_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         )),
     );
     add(
@@ -5456,9 +5507,14 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             tp_source(p);
             p.client_list_id = "bad id".into();
         }),
-        Some(want(
-            "CLIENT_LIST_ID_INVALID",
-            "client_list_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
+        Some(with_detail(
+            want_at(
+                "CLIENT_LIST_ID_INVALID",
+                "client_list_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
+                "oco.client_list_id",
+                "string.pattern",
+            ),
+            ID_PATTERN,
         )),
     );
 
@@ -5677,9 +5733,14 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             sl_source(p);
             p.symbol = UNLISTED.into();
         }),
-        Some(want(
-            "TRIGGER_PRICE_INVALID",
-            "take_profit trigger_price must be positive",
+        Some(with_detail(
+            want_at(
+                "TRIGGER_PRICE_INVALID",
+                "take_profit trigger_price must be positive",
+                "oco.take_profit.trigger_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         )),
     );
     add(
@@ -5707,9 +5768,14 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             sl_source(p);
             p.take_profit.trigger_price = px("0");
         }),
-        Some(want(
-            "TRIGGER_PRICE_INVALID",
-            "take_profit trigger_price must be positive",
+        Some(with_detail(
+            want_at(
+                "TRIGGER_PRICE_INVALID",
+                "take_profit trigger_price must be positive",
+                "oco.take_profit.trigger_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         )),
     );
     add(
