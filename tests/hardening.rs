@@ -91,6 +91,8 @@ mod market_trades_ns_bounds;
 mod modify_order_result;
 #[path = "modify_zero_values/mod.rs"]
 mod modify_zero_values;
+#[path = "no_answer_transport_errors/mod.rs"]
+mod no_answer_transport_errors;
 #[path = "optional_market_filters/mod.rs"]
 mod optional_market_filters;
 #[path = "order_by_symbol_id/mod.rs"]
@@ -5570,7 +5572,7 @@ async fn l2_wait_batch_replace_reports_a_transport_failure_during_its_window() {
         .await
         .expect_err("nothing listens");
     assert!(
-        matches!(&direct, Error::Server { message, .. } if message.contains("HTTP request failed")),
+        matches!(&direct, Error::Transport { message, answer: None } if message.contains("HTTP request failed")),
         "{direct:?}"
     );
 
@@ -6457,6 +6459,8 @@ async fn l2_rest_order_unavailable_classification() {
         ("FEE_SCHEDULE_UNAVAILABLE", 503),
         ("UNAVAILABLE", 503),
         ("PAIR_BACKLOGGED", 503),
+        ("CELL_BACKLOGGED", 503),
+        ("SHARD_BACKLOGGED", 503),
         ("CELL_BOOK_FULL", 503),
         ("ORDER_MODIFY_IN_PROGRESS", 503),
         ("ORDER_PLACEMENT_PENDING", 503),

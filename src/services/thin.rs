@@ -896,9 +896,10 @@ impl InternalTransfersService {
     /// retry it with the same key and legs.
     ///
     /// A `refused` batch is final for its key: fix the cause and submit under
-    /// a new key. Every other failure of the call, whatever the server
-    /// answered, is an [`crate::errors::Error::Server`] with an unknown
-    /// outcome ([`crate::errors::Error::mutation_outcome_unknown`]) that this
+    /// a new key. A call that got no answer, its deadline passing before any
+    /// included, is an [`crate::errors::Error::Transport`]. Every other
+    /// failure of the call, whatever the server answered, is an
+    /// [`crate::errors::Error::Server`] with an unknown outcome ([`crate::errors::Error::mutation_outcome_unknown`]) that this
     /// SDK does not retry, keeping the answer's status, Retry-After and code:
     /// send the batch again under the same idempotency key and legs, which is
     /// safe whether or not it was admitted, or give it up with
@@ -2991,7 +2992,12 @@ fn batch_create_failure(err: connectrpc::ConnectError, procedure: &str) -> crate
     let mapped = crate::transport::Factory::map_error(err.clone()).for_procedure(procedure);
     // An abandoned key is the one refusal that proves nothing moved and
     // nothing ever will under the key: it stays the final refusal it maps to.
-    if mapped.is_idempotency_key_abandoned() {
+    // A call that got no answer, such as a refused connection or a deadline
+    // that passed before any answer, is already an unknown outcome, and stays
+    // the transport error it is. An answered deadline keeps its answer below.
+    if mapped.is_idempotency_key_abandoned()
+        || matches!(mapped, Error::Transport { answer: None, .. })
+    {
         return mapped;
     }
     let mapped_code = match &mapped {

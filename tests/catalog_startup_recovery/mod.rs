@@ -499,8 +499,9 @@ async fn persistently_dropped_funding_read_names_a_closed_connection() {
             .contains("connection closed after 3 attempts"),
         "{err}"
     );
+    // A dropped connection is no answer at all.
     assert!(
-        matches!(failure.source, Error::Server { .. }),
+        matches!(failure.source, Error::Transport { answer: None, .. }),
         "{:?}",
         failure.source
     );

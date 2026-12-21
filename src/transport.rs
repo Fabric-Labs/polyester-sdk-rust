@@ -11,7 +11,7 @@ use connectrpc::client::{
 use connectrpc::{CompressionRegistry, ConnectError, ErrorCode, ErrorDetail};
 use http::header::{CONTENT_ENCODING, CONTENT_TYPE, USER_AGENT};
 use http::{HeaderValue, Request, Response, StatusCode, Uri};
-use http_body_util::{BodyExt, Either, Full, Limited};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -486,7 +486,9 @@ impl GatewayTransport {
     }
 }
 
-type GatewayResponseBody = Either<Incoming, Full<Bytes>>;
+/// Every answer is read whole here, a success as connectrpc reads a unary
+/// answer, so a body cut short is caught as no answer.
+type GatewayResponseBody = Full<Bytes>;
 
 impl ClientTransport for GatewayTransport {
     type ResponseBody = GatewayResponseBody;
@@ -505,10 +507,18 @@ impl ClientTransport for GatewayTransport {
         let response = self.inner.send(request);
         let compression = self.compression.clone();
         Box::pin(async move {
-            let response = response.await?;
+            // A request that got no answer, such as a refused or reset
+            // connection, is marked so: it is no server error.
+            let response = response.await.map_err(no_answer)?;
             crate::update_warning::note(response.headers(), update_warning);
             let Some(body_type) = inspected_failure(&response) else {
-                return Ok(response.map(Either::Left));
+                let (parts, body) = response.into_parts();
+                let body = read_success(body).await.map_err(|e| {
+                    no_answer(ConnectError::internal(format!(
+                        "failed to read response body: {e}"
+                    )))
+                })?;
+                return Ok(Response::from_parts(parts, Full::new(body)));
             };
             let (mut parts, body) = response.into_parts();
             // The answer's real status, captured here for every failed
@@ -554,9 +564,41 @@ impl ClientTransport for GatewayTransport {
                 return Err(err);
             }
             // Hand Connect the response exactly as received, encoding included.
-            Ok(Response::from_parts(parts, Either::Right(Full::new(body))))
+            Ok(Response::from_parts(parts, Full::new(body)))
         })
     }
+}
+
+/// A success answer's body, read whole: at most one byte past
+/// [`MAX_CONNECT_RESPONSE_BYTES`], so connectrpc still refuses a longer one by
+/// its size, as it did reading it itself.
+async fn read_success(body: Incoming) -> std::result::Result<Bytes, hyper::Error> {
+    let mut body = std::pin::pin!(body);
+    let mut read = bytes::BytesMut::new();
+    while read.len() <= MAX_CONNECT_RESPONSE_BYTES {
+        let Some(frame) = body.frame().await else {
+            break;
+        };
+        if let Ok(data) = frame?.into_data() {
+            read.extend_from_slice(&data);
+        }
+    }
+    Ok(read.freeze())
+}
+
+/// Type URL of the SDK-local Connect error detail that marks a call that got
+/// no complete HTTP answer: a request that failed before any answer, such as
+/// a refused or reset connection, or a success answer whose body was cut
+/// short. It never leaves the client; [`GatewayTransport`] attaches it and
+/// [`crate::errors::map_connect_error`] reads it into [`Error::Transport`].
+pub(crate) const NO_ANSWER_TYPE: &str = "polyester.sdk.NoAnswer";
+
+fn no_answer(err: ConnectError) -> ConnectError {
+    err.with_detail(ErrorDetail {
+        type_url: NO_ANSWER_TYPE.into(),
+        value: None,
+        debug: None,
+    })
 }
 
 /// Carries a failed answer's real HTTP status in the response headers of the
@@ -585,7 +627,7 @@ impl BodyType {
 }
 
 /// For a failed response, what its body is; `None` for a success, which
-/// streams through untouched. Every other answer, a redirect included, is a
+/// is handed on as received (see `read_success`). Every other answer, a redirect included, is a
 /// failed answer the transport reads and classifies itself.
 fn inspected_failure<B>(response: &Response<B>) -> Option<BodyType> {
     if response.status().is_success() {
