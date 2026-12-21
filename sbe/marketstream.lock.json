@@ -1,9 +1,9 @@
 {
-  "schemaFile": "sbe/marketstream-v0.xml",
+  "schemaFile": "sbe/marketstream-v1.xml",
   "schemaId": 20,
-  "schemaVersion": 0,
-  "sha256": "636459c00081d2bc81eb1a12c3b11b980109289039cdfbd00c8ee1df4ce9d588",
-  "source": "polyester-proto",
+  "schemaVersion": 1,
+  "sha256": "6de1da610ffaea86a6461f24815c00e20aa3cafb2b16689a87c2afbfea4525eb",
+  "source": "unpublished",
   "manifestBlock": "marketDataWebSocketSbe",
   "generator": {
     "tool": "sbe-all",

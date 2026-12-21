@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use super::trades::{epoch_base, epoch_of};
-use super::{Pairs, Side, Trade, TradesGap};
+use super::{Pairs, Side, Trade, TradeType, TradesGap};
 use crate::errors::{Error, Result};
 use crate::models::GetTradesOpts;
 use crate::services::MarketDataService;
@@ -138,16 +138,20 @@ pub(super) fn history_page(res: crate::models::MarketTradesResult) -> Result<His
                 )
             })?
         };
-        let taker_side = match t.side.as_str() {
+        let aggressor_side = match t.side.as_str() {
             "buy" => Side::Buy,
             "sell" => Side::Sell,
             _ => Side::Unknown,
         };
+        // The trade history this client reads names each trade by one ID and
+        // reports no trade type.
         page.trades.push(Trade {
-            trade_id,
+            first_trade_id: trade_id,
+            last_trade_id: trade_id,
             price,
             qty,
-            taker_side,
+            aggressor_side,
+            trade_type: TradeType::Unknown,
             transact_ts_ns,
         });
     }
@@ -273,7 +277,11 @@ impl Walk {
             self.ends.insert(end.epoch, end.last_trade_id);
         }
         for t in page.trades {
-            let id = t.trade_id;
+            // A print covers first..=last of one epoch and continues the cursor.
+            let (id, last) = (t.first_trade_id, t.last_trade_id);
+            if last < id || epoch_of(last) != epoch_of(id) {
+                return Err(format!("trades {id}..={last} are not one epoch's range"));
+            }
             let continues =
                 id == self.cursor.wrapping_add(1) && epoch_of(id) == epoch_of(self.cursor);
             let crosses = epoch_of(id) > epoch_of(self.cursor)
@@ -285,11 +293,11 @@ impl Walk {
                     self.cursor
                 ));
             }
-            self.cursor = id;
+            self.cursor = last;
             let wanted = if gap.tail_epoch != 0 {
-                epoch_of(id) == gap.tail_epoch
+                epoch_of(last) == gap.tail_epoch
             } else {
-                id <= gap.through_trade_id
+                last <= gap.through_trade_id
             };
             if wanted {
                 self.trades.push(t);

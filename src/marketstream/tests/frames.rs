@@ -14,12 +14,26 @@ pub fn buf() -> Vec<u8> {
     vec![0u8; 1 << 16]
 }
 
+/// A continuous trade print of one trade ID, bought.
 pub fn fill(id: u64) -> Fill {
     Fill {
-        trade_id: id,
+        first: id,
+        last: id,
         price: 65_000_000_000_000,
         qty: 1_500,
         side: sbe::side::Side::BUY,
+        trade_type: sbe::trade_type::TradeType::CONTINUOUS,
+    }
+}
+
+/// An auction print of the trade IDs `first..=last`, with no aggressor.
+pub fn auction(first: u64, last: u64) -> Fill {
+    Fill {
+        first,
+        last,
+        side: sbe::side::Side::NONE,
+        trade_type: sbe::trade_type::TradeType::AUCTION,
+        ..fill(last)
     }
 }
 
@@ -42,10 +56,12 @@ pub fn trades(symbol: u32, epoch: u64, update_id: u64, fills: &[Fill]) -> Vec<u8
     let mut g = m.entries_encoder(fills.len() as u16, Default::default());
     for f in fills {
         g.advance().unwrap();
-        g.trade_id(f.trade_id);
+        g.last_trade_id(f.last);
         g.price_ticks(f.price);
         g.qty_scaled(f.qty);
-        g.taker_side(f.side);
+        g.aggressor_side(f.side);
+        g.first_trade_id(f.first);
+        g.trade_type(f.trade_type);
     }
     let len = g.parent().unwrap().get_limit();
     b.truncate(len);
@@ -68,7 +84,9 @@ pub fn trades_through(symbol: u32, epoch: u64, last: u64) -> Vec<u8> {
     b
 }
 
-pub fn trades_skipped(symbol: u32, epoch: u64, first: u64, last: u64) -> Vec<u8> {
+/// Trades skipped after `after`, exclusive, through `last`; 0 is the rest of
+/// the epoch.
+pub fn trades_skipped(symbol: u32, epoch: u64, after: u64, last: u64) -> Vec<u8> {
     let mut b = buf();
     let mut m = trades_skipped_codec::TradesSkippedEncoder::default()
         .wrap(WriteBuf::new(&mut b), HEADER)
@@ -77,7 +95,7 @@ pub fn trades_skipped(symbol: u32, epoch: u64, first: u64, last: u64) -> Vec<u8>
         .unwrap();
     m.symbol_id(symbol);
     m.book_epoch(epoch);
-    m.first_trade_id(first);
+    m.after_trade_id(after);
     m.last_trade_id(last);
     m.send_ts_ns(1);
     let len = m.get_limit();

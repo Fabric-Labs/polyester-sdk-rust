@@ -3825,7 +3825,7 @@ while let Some(event) = stream.recv().await {
     match event {
         Event::Trades(t) => {
             for trade in &t.trades {
-                println!("{} {:?} {} {}", trade.trade_id, trade.taker_side, trade.price.format(), trade.qty.format(None)?);
+                println!("{} {:?} {:?} {} {}", trade.last_trade_id, trade.trade_type, trade.aggressor_side, trade.price.format(), trade.qty.format(None)?);
             }
         }
         Event::TradesGap(gap) => eprintln!("trades after {} missed live ({:?}); recovering", gap.after_trade_id, gap.cause),
@@ -3865,7 +3865,12 @@ if let Some(err) = stream.err() {
 
 Streams and recovery:
 
-- `Stream::Trades` delivers every trade once, in trade ID order. The stream
+- `Stream::Trades` delivers every trade once, in trade ID order, as prints:
+  a `Trade` covers the trade IDs `first_trade_id` through `last_trade_id`,
+  one ID for a continuous trade (`TradeType::Continuous`, a `Buy` or `Sell`
+  aggressor) and every match of an auction uncross for an auction print
+  (`TradeType::Auction`, `Side::None`). `last_trade_id` identifies the print,
+  and the frontiers below always fall on it. The stream
   starts with a `TradesThrough` frontier and repeats it every second. Trades
   the connection did not receive live, whether the server named them, the
   client found them missing, or they fell between two connections, arrive as a
@@ -4225,9 +4230,11 @@ The codecs are generated from the schema with Real Logic's sbe-tool
 server speaks exactly one schema version: a message of another schema or
 version stops the session with `TradeError::Schema`, and a message whose bytes
 do not match its layout ends the connection with `TradeError::Frame`. Version
-54 (semantic version 5.1.0) replaces version 53: a server that speaks it
-refuses frames of version 53 or of any other version, so a client of an
-earlier release cannot trade against it. Order entry names no integrator:
+54 replaces version 53: a server that speaks it refuses frames of version 53
+or of any other version, so a client of an earlier release cannot trade
+against it. Within version 54 the semantic version (5.10.0 here) rises only
+for additions: templates, enum values and set choices. An `Execution`'s
+`liquidity` is `Liquidity::Maker`, `Taker` or `Auction`, an auction fill. Order entry names no integrator:
 `CreateOrder` and each `BatchCreateOrders` item send `integratorId` and
 `integratorFeeRateTenthBps` as 0, their null.
 

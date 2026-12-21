@@ -660,7 +660,7 @@ pub mod decoder {
             self
         }
 
-        /// group token - Token{signal=BEGIN_GROUP, name='items', referencedName='null', description='1 to 20 orders, answered in this order; items may name different trading pairs', packageName='null', id=3, version=0, deprecated=0, encodedLength=93, offset=28, componentTokenCount=97, encoding=Encoding{presence=REQUIRED, primitiveType=null, byteOrder=LITTLE_ENDIAN, minValue=null, maxValue=null, nullValue=null, constValue=null, characterEncoding='null', epoch='null', timeUnit=null, semanticType='null'}}
+        /// group token - Token{signal=BEGIN_GROUP, name='items', referencedName='null', description='1 to 20 orders, answered in this order; items may name different trading pairs', packageName='null', id=3, version=0, deprecated=0, encodedLength=93, offset=28, componentTokenCount=98, encoding=Encoding{presence=REQUIRED, primitiveType=null, byteOrder=LITTLE_ENDIAN, minValue=null, maxValue=null, nullValue=null, constValue=null, characterEncoding='null', epoch='null', timeUnit=null, semanticType='null'}}
         #[inline]
         pub fn parent(&mut self) -> SbeResult<P> {
             self.parent.take().ok_or(SbeErr::ParentNotSet)

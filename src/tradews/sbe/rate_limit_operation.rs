@@ -11,6 +11,11 @@ pub enum RateLimitOperation {
     CANCEL_ALL_AFTER = 0x8_u8,
     CREATE_TRIGGER = 0x9_u8,
     CANCEL_TRIGGER = 0xa_u8,
+    BATCH_CANCEL_TRIGGERS = 0xb_u8,
+    PAUSE_TRIGGER = 0xc_u8,
+    RESUME_TRIGGER = 0xd_u8,
+    MODIFY_TRIGGER = 0xe_u8,
+    CANCEL_ALL_TRIGGERS = 0xf_u8,
     #[default]
     NullVal = 0xff_u8,
 }
@@ -28,6 +33,11 @@ impl From<u8> for RateLimitOperation {
             0x8_u8 => Self::CANCEL_ALL_AFTER,
             0x9_u8 => Self::CREATE_TRIGGER,
             0xa_u8 => Self::CANCEL_TRIGGER,
+            0xb_u8 => Self::BATCH_CANCEL_TRIGGERS,
+            0xc_u8 => Self::PAUSE_TRIGGER,
+            0xd_u8 => Self::RESUME_TRIGGER,
+            0xe_u8 => Self::MODIFY_TRIGGER,
+            0xf_u8 => Self::CANCEL_ALL_TRIGGERS,
             _ => Self::NullVal,
         }
     }
@@ -46,6 +56,11 @@ impl From<RateLimitOperation> for u8 {
             RateLimitOperation::CANCEL_ALL_AFTER => 0x8_u8,
             RateLimitOperation::CREATE_TRIGGER => 0x9_u8,
             RateLimitOperation::CANCEL_TRIGGER => 0xa_u8,
+            RateLimitOperation::BATCH_CANCEL_TRIGGERS => 0xb_u8,
+            RateLimitOperation::PAUSE_TRIGGER => 0xc_u8,
+            RateLimitOperation::RESUME_TRIGGER => 0xd_u8,
+            RateLimitOperation::MODIFY_TRIGGER => 0xe_u8,
+            RateLimitOperation::CANCEL_ALL_TRIGGERS => 0xf_u8,
             RateLimitOperation::NullVal => 0xff_u8,
         }
     }
@@ -66,6 +81,11 @@ impl core::str::FromStr for RateLimitOperation {
             "CANCEL_ALL_AFTER" => Ok(Self::CANCEL_ALL_AFTER),
             "CREATE_TRIGGER" => Ok(Self::CREATE_TRIGGER),
             "CANCEL_TRIGGER" => Ok(Self::CANCEL_TRIGGER),
+            "BATCH_CANCEL_TRIGGERS" => Ok(Self::BATCH_CANCEL_TRIGGERS),
+            "PAUSE_TRIGGER" => Ok(Self::PAUSE_TRIGGER),
+            "RESUME_TRIGGER" => Ok(Self::RESUME_TRIGGER),
+            "MODIFY_TRIGGER" => Ok(Self::MODIFY_TRIGGER),
+            "CANCEL_ALL_TRIGGERS" => Ok(Self::CANCEL_ALL_TRIGGERS),
             _ => Ok(Self::NullVal),
         }
     }
@@ -84,6 +104,11 @@ impl core::fmt::Display for RateLimitOperation {
             Self::CANCEL_ALL_AFTER => write!(f, "CANCEL_ALL_AFTER"),
             Self::CREATE_TRIGGER => write!(f, "CREATE_TRIGGER"),
             Self::CANCEL_TRIGGER => write!(f, "CANCEL_TRIGGER"),
+            Self::BATCH_CANCEL_TRIGGERS => write!(f, "BATCH_CANCEL_TRIGGERS"),
+            Self::PAUSE_TRIGGER => write!(f, "PAUSE_TRIGGER"),
+            Self::RESUME_TRIGGER => write!(f, "RESUME_TRIGGER"),
+            Self::MODIFY_TRIGGER => write!(f, "MODIFY_TRIGGER"),
+            Self::CANCEL_ALL_TRIGGERS => write!(f, "CANCEL_ALL_TRIGGERS"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }

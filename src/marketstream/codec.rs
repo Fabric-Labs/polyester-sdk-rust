@@ -10,9 +10,10 @@ use super::sbe::{
 use super::{Stream, StreamError, Topic};
 use crate::errors::{Error, Result};
 
-/// The schema the decoders are generated from. A message of another schema is
-/// refused; one of a newer version of this schema is read by its declared
-/// block lengths.
+/// The schema the decoders are generated from. A message of another schema,
+/// or of an older version of this one, is refused; one of a newer version of
+/// this schema, which only appends fields, messages and enum values, is read
+/// by its declared block lengths.
 pub const SCHEMA_ID: u16 = sbe::SBE_SCHEMA_ID;
 /// See [`SCHEMA_ID`].
 pub const SCHEMA_VERSION: u16 = sbe::SBE_SCHEMA_VERSION;
@@ -20,12 +21,15 @@ pub const SCHEMA_VERSION: u16 = sbe::SBE_SCHEMA_VERSION;
 const HEADER: usize = message_header_codec::ENCODED_LENGTH;
 const GROUP_HEADER: usize = group_size_encoding_codec::ENCODED_LENGTH;
 
+/// One trade print: the trade IDs `first..=last`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Fill {
-    pub trade_id: u64,
+    pub first: u64,
+    pub last: u64,
     pub price: i64,
     pub qty: i64,
     pub side: sbe::side::Side,
+    pub trade_type: sbe::trade_type::TradeType,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +51,9 @@ pub(crate) enum Msg {
     TradesSkipped {
         symbol_id: u32,
         epoch: u64,
-        first: u64,
+        /// The last trade ID before the skipped ones, exclusive; the epoch's
+        /// base when they start the epoch.
+        after: u64,
         /// `None`: the rest of the epoch.
         last: Option<u64>,
         send_ns: u64,
@@ -113,9 +119,6 @@ fn u16_at(frame: &[u8], at: usize) -> u16 {
 /// repeating group in order, each entry at least as long as this version's. A
 /// message of this client's version must end with its last group; a newer
 /// version may append groups or data after them, which are skipped.
-// At schema version 0 the version comparisons are trivially true; they
-// keep their meaning once the version rises.
-#[allow(clippy::absurd_extreme_comparisons)]
 fn check_layout(
     frame: &[u8],
     template: u16,
@@ -192,7 +195,9 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Option<Msg>> {
         header.block_length(),
         header.version(),
     );
-    if schema != SCHEMA_ID {
+    // An older version's messages have another layout: version 0's trades
+    // name another range of trade IDs and are 25 bytes long.
+    if schema != SCHEMA_ID || version < SCHEMA_VERSION {
         return Err(Error::MarketStream(StreamError::Schema {
             schema_id: schema,
             version,
@@ -232,10 +237,12 @@ fn decode_checked(frame: &[u8], template: u16, block: u16, version: u16) -> Resu
             let mut fills = Vec::with_capacity(g.count() as usize);
             while g.advance().map_err(sbe_err)?.is_some() {
                 fills.push(Fill {
-                    trade_id: g.trade_id(),
+                    first: g.first_trade_id(),
+                    last: g.last_trade_id(),
                     price: g.price_ticks(),
                     qty: g.qty_scaled(),
-                    side: g.taker_side(),
+                    side: g.aggressor_side(),
+                    trade_type: g.trade_type(),
                 });
             }
             Msg::Trades {
@@ -253,7 +260,7 @@ fn decode_checked(frame: &[u8], template: u16, block: u16, version: u16) -> Resu
             Msg::TradesSkipped {
                 symbol_id: d.symbol_id(),
                 epoch: d.book_epoch(),
-                first: d.first_trade_id(),
+                after: d.after_trade_id(),
                 last: d.last_trade_id(),
                 send_ns: d.send_ts_ns(),
             }

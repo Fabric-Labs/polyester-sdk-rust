@@ -3,6 +3,7 @@
 pub enum Side {
     BUY = 0x1_u8,
     SELL = 0x2_u8,
+    NONE = 0x3_u8,
     #[default]
     NullVal = 0xff_u8,
 }
@@ -12,6 +13,7 @@ impl From<u8> for Side {
         match v {
             0x1_u8 => Self::BUY,
             0x2_u8 => Self::SELL,
+            0x3_u8 => Self::NONE,
             _ => Self::NullVal,
         }
     }
@@ -22,6 +24,7 @@ impl From<Side> for u8 {
         match v {
             Side::BUY => 0x1_u8,
             Side::SELL => 0x2_u8,
+            Side::NONE => 0x3_u8,
             Side::NullVal => 0xff_u8,
         }
     }
@@ -34,6 +37,7 @@ impl core::str::FromStr for Side {
         match v {
             "BUY" => Ok(Self::BUY),
             "SELL" => Ok(Self::SELL),
+            "NONE" => Ok(Self::NONE),
             _ => Ok(Self::NullVal),
         }
     }
@@ -44,6 +48,7 @@ impl core::fmt::Display for Side {
         match self {
             Self::BUY => write!(f, "BUY"),
             Self::SELL => write!(f, "SELL"),
+            Self::NONE => write!(f, "NONE"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }

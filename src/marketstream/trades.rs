@@ -138,17 +138,21 @@ impl Tracker {
         Ok(gaps)
     }
 
-    /// Applies a TradesSkipped; `last` `None` is the rest of the epoch.
-    pub fn skipped(&mut self, epoch: u64, first: u64, last: Option<u64>) -> Result<Gaps, String> {
+    /// Applies a TradesSkipped: the trades after `after`, exclusive, through
+    /// `last`; `last` `None` is the rest of the epoch. `after` is a trade ID of
+    /// the epoch, or its base when the skipped trades start the epoch.
+    pub fn skipped(&mut self, epoch: u64, after: u64, last: Option<u64>) -> Result<Gaps, String> {
         if !self.started {
             if self.missed {
                 return Ok(Vec::new());
             }
             return Err("trades skipped before the subscription's baseline".into());
         }
-        if !in_epoch(first, epoch) || last.is_some_and(|l| !in_epoch(l, epoch) || l < first) {
+        let after_in_epoch =
+            epoch_base(epoch).is_some_and(|base| after >= base) && epoch_of(after) == epoch;
+        if !after_in_epoch || last.is_some_and(|l| !in_epoch(l, epoch) || l <= after) {
             return Err(format!(
-                "skipped trades {first}..{last:?} outside book epoch {epoch}"
+                "skipped trades after {after} through {last:?} outside book epoch {epoch}"
             ));
         }
         let mut gaps = Gaps::new();
@@ -160,9 +164,9 @@ impl Tracker {
         } else if self.tail_open {
             return Ok(gaps);
         }
-        if first > self.last + 1 {
-            gaps.push(self.gap(self.last, first - 1, 0, GapCause::Detected));
-            self.last = first - 1;
+        if after > self.last {
+            gaps.push(self.gap(self.last, after, 0, GapCause::Detected));
+            self.last = after;
         }
         match last {
             None => {
@@ -178,8 +182,9 @@ impl Tracker {
         Ok(gaps)
     }
 
-    /// Applies a Trades message: the fills not yet accounted for, and the
-    /// gaps before them.
+    /// Applies a Trades message: the prints not yet accounted for, and the
+    /// gaps before them. A print covers its trade IDs `first..=last`, and the
+    /// frontier only ever falls on a print's last ID.
     pub fn trades(&mut self, epoch: u64, fills: &[Fill]) -> Result<(Vec<Fill>, Gaps), String> {
         if !self.started {
             if self.missed {
@@ -192,13 +197,19 @@ impl Tracker {
         }
         let mut prev = 0;
         for f in fills {
-            if !in_epoch(f.trade_id, epoch) {
-                return Err(format!("trade {} outside book epoch {epoch}", f.trade_id));
+            if !in_epoch(f.first, epoch) || !in_epoch(f.last, epoch) || f.first > f.last {
+                return Err(format!(
+                    "trades {}..={} outside book epoch {epoch}",
+                    f.first, f.last
+                ));
             }
-            if f.trade_id <= prev {
-                return Err(format!("trade {} after trade {prev}", f.trade_id));
+            if f.first <= prev {
+                return Err(format!(
+                    "trades {}..={} after trade {prev}",
+                    f.first, f.last
+                ));
             }
-            prev = f.trade_id;
+            prev = f.last;
         }
         let mut gaps = Gaps::new();
         if epoch < self.epoch {
@@ -213,14 +224,20 @@ impl Tracker {
         }
         let mut fresh = Vec::with_capacity(fills.len());
         for f in fills {
-            if f.trade_id <= self.last {
+            if f.last <= self.last {
                 continue; // already delivered or reported
             }
-            if f.trade_id > self.last + 1 {
-                gaps.push(self.gap(self.last, f.trade_id - 1, 0, GapCause::Detected));
+            if f.first <= self.last {
+                return Err(format!(
+                    "trades {}..={} straddle the frontier {}",
+                    f.first, f.last, self.last
+                ));
+            }
+            if f.first > self.last + 1 {
+                gaps.push(self.gap(self.last, f.first - 1, 0, GapCause::Detected));
             }
             fresh.push(f.clone());
-            self.last = f.trade_id;
+            self.last = f.last;
         }
         Ok((fresh, gaps))
     }

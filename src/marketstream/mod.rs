@@ -117,12 +117,32 @@ impl fmt::Display for Topic {
     }
 }
 
-/// The side of the order that took liquidity in a trade.
+/// The aggressor of a public trade: the side of the order that took
+/// liquidity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Side {
     Buy,
     Sell,
+    /// No aggressor: an auction print ([`TradeType::Auction`]), where every
+    /// match executed at one price.
+    None,
     /// A side the server did not set, or one this client does not know.
+    Unknown,
+}
+
+/// How a public trade executed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TradeType {
+    /// Continuous matching; the print has a [`Side::Buy`] or [`Side::Sell`]
+    /// aggressor.
+    Continuous,
+    /// An auction uncross: every match executed at one price, with no
+    /// aggressor ([`Side::None`]). It normally makes one print; when adding
+    /// another whole match would exceed the signed 64-bit quantity range,
+    /// consecutive prints at the same price cover it.
+    Auction,
+    /// A type the server did not set, or one this client does not know. The
+    /// trade history read by the client's trade recovery reports none yet.
     Unknown,
 }
 
@@ -192,22 +212,34 @@ pub struct Level {
     pub qty: Quantity,
 }
 
-/// One public trade.
+/// One public trade print. A print covers the trade IDs `first_trade_id`
+/// through `last_trade_id`, both inclusive: one ID for a continuous trade,
+/// all the matches of an auction for an auction print. Trade IDs ascend per
+/// pair, across book epochs too, and the prints of a pair are contiguous: a
+/// print's `first_trade_id` is the previous print's `last_trade_id` + 1, and
+/// a print never crosses a book epoch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trade {
-    /// The trade's match ID, the ID the trade history API returns. Trade IDs
-    /// ascend per pair, across book epochs too.
-    pub trade_id: u64,
+    /// The print's first trade ID, inclusive.
+    pub first_trade_id: u64,
+    /// The print's last trade ID, inclusive: it identifies the print. A print
+    /// received again with the same `last_trade_id` replaces the earlier
+    /// copy. The trade frontiers ([`TradesThrough`], [`TradesGap`] and the
+    /// trade history's cursors) always fall on a print's last trade ID.
+    pub last_trade_id: u64,
+    /// The price every trade of the print executed at.
     pub price: Price,
+    /// The print's total quantity.
     pub qty: Quantity,
-    pub taker_side: Side,
+    pub aggressor_side: Side,
+    pub trade_type: TradeType,
     /// Time the trade executed, in Unix nanoseconds: the time of the book
     /// update that executed it, the [`Trades::transact_ts_ns`] of a live
     /// trade. 0 when the trade history does not report it.
     pub transact_ts_ns: u64,
 }
 
-/// Trades of one book update, in ascending trade ID order. Each trade is
+/// Trade prints of one book update, in ascending trade ID order. Each trade is
 /// delivered at most once per [`MarketStream`], across reconnects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trades {
@@ -422,10 +454,11 @@ pub struct Renumbered {
 /// Why the market-data stream refused a message.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StreamError {
-    /// A message of another schema. The server speaks a protocol this client
-    /// does not, so the client stops instead of reconnecting.
+    /// A message of another schema, or of an older version of this client's
+    /// ([`SCHEMA_VERSION`]). The server speaks a protocol this client does
+    /// not, so the client stops instead of reconnecting.
     #[error(
-        "market stream message of schema {schema_id} version {version}; this client reads schema {} up to the rules of version {}",
+        "market stream message of schema {schema_id} version {version}; this client reads schema {} from version {}",
         SCHEMA_ID,
         SCHEMA_VERSION
     )]

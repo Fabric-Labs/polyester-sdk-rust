@@ -5,6 +5,8 @@
 
 use ::core::convert::TryInto;
 
+pub mod auction_indicative_codec;
+pub mod auction_phase;
 pub mod best_bid_offer_codec;
 pub mod depth_snapshot_codec;
 pub mod depth_update_codec;
@@ -19,14 +21,16 @@ pub mod stream_type;
 pub mod subscribe_codec;
 pub mod subscribe_response_codec;
 pub mod subscribe_result;
+pub mod trade_type;
 pub mod trades_codec;
 pub mod trades_skipped_codec;
 pub mod trades_through_codec;
+pub mod uint_128_codec;
 pub mod unsubscribe_codec;
 
 pub const SBE_SCHEMA_ID: u16 = 20;
-pub const SBE_SCHEMA_VERSION: u16 = 0;
-pub const SBE_SEMANTIC_VERSION: &str = "1.0.0";
+pub const SBE_SCHEMA_VERSION: u16 = 1;
+pub const SBE_SEMANTIC_VERSION: &str = "2.0.0";
 
 pub type SbeResult<T> = core::result::Result<T, SbeErr>;
 

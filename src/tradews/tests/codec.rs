@@ -20,7 +20,7 @@ use crate::tradews::sbe::{
 use crate::tradews::{
     BatchCancelOrders, BatchCreateOrders, BatchReplaceOrders, BatchStatus, CancelAllAfterOptions,
     CancelAllListing, CancelAllOrders, CancelItem, CancelReason, CancelledOrder, Deadline,
-    FeeAsset, ModifyBehavior, ModifyOrder, OcoAck, OcoCommand, OrderRef, OrderStatus,
+    FeeAsset, Liquidity, ModifyBehavior, ModifyOrder, OcoAck, OcoCommand, OrderRef, OrderStatus,
     PostOnlyOrder, RejectCode, ReplaceAction, ReplaceItem, ResyncReason, Side, TradeError,
     WorkingReason,
 };
@@ -280,6 +280,28 @@ fn order_acks_name_the_modify_action_the_old_order_and_the_attached_triggers() {
     let mut short_block = v52_command_ack();
     short_block[6..8].copy_from_slice(&codec::SCHEMA_VERSION.to_le_bytes());
     assert!(frame_error(codec::decode(&short_block)));
+}
+
+/// Semantic version 5.4.0 adds the AUCTION liquidity role: an auction fill,
+/// neither maker nor taker, unsettled and settled alike.
+#[test]
+fn an_auction_fill_reads_as_auction() {
+    let Msg::Execution(e) = decoded(4) else {
+        panic!("not an execution")
+    };
+    assert_eq!((e.liquidity, e.maker), (Liquidity::Maker, true));
+    for (role, liquidity) in [
+        (2u8, Liquidity::Taker),
+        (3, Liquidity::Auction),
+        (9, Liquidity::Unknown(9)),
+    ] {
+        let mut frame = server()[4].clone();
+        frame[8 + 29] = role;
+        let Ok(Msg::Execution(e)) = codec::decode(&frame) else {
+            panic!("not an execution")
+        };
+        assert_eq!((e.liquidity, e.maker), (liquidity, false), "role {role}");
+    }
 }
 
 #[test]
@@ -1812,6 +1834,43 @@ fn backlog_and_not_in_service_refusals_are_named() {
     assert_eq!(RejectCode::from_raw(334).name(), None);
 }
 
+/// Semantic version 5.10.0 names the margin and liquidation refusals: 347 to
+/// 353, answered only for an order that sets `allowBorrow`, and 355 to 360.
+/// Each is a definite refusal that changed nothing.
+#[test]
+fn margin_and_liquidation_refusals_are_named() {
+    for (raw, name) in [
+        (347, "ROLE_MARGIN_TRADE_DENY"),
+        (348, "API_KEY_MARGIN_TRADE_DENY"),
+        (349, "POLICY_MARGIN_TRADE_DENY"),
+        (350, "ASSET_NOT_BORROWABLE"),
+        (351, "BORROW_CAPACITY_UNAVAILABLE"),
+        (352, "ACCOUNT_MARGIN_NOT_ENABLED"),
+        (353, "ACCOUNT_DEBT_LIMIT_REACHED"),
+        (355, "INSUFFICIENT_MARGIN"),
+        (356, "INDEX_PRICE_STALE"),
+        (357, "LENDING_POOL_UNAVAILABLE"),
+        (359, "ACCOUNT_LIQUIDATING"),
+        (360, "CAPITAL_VIEW_UNAVAILABLE"),
+    ] {
+        let reject = RejectCode::from_raw(raw);
+        assert_eq!(reject.name().as_deref(), Some(name));
+        assert_eq!(reject.to_string(), name);
+        assert!(!reject.outcome_unknown(), "{name}");
+    }
+    for (code, raw) in [
+        (RejectCode::BORROW_CAPACITY_UNAVAILABLE, 351),
+        (RejectCode::INDEX_PRICE_STALE, 356),
+        (RejectCode::LENDING_POOL_UNAVAILABLE, 357),
+        (RejectCode::ACCOUNT_LIQUIDATING, 359),
+        (RejectCode::CAPITAL_VIEW_UNAVAILABLE, 360),
+    ] {
+        assert_eq!(code.raw(), raw);
+    }
+    assert_eq!(RejectCode::from_raw(354).name(), None);
+    assert_eq!(RejectCode::from_raw(358).name(), None);
+}
+
 /// Semantic version 3.9.0 names 337, an OCO whose leg placed an exit order
 /// that is still working: neither leg can be edited, paused or resumed
 /// until it completes. A definite refusal that changed nothing. Later
@@ -1831,11 +1890,12 @@ fn oco_exit_working_is_named() {
     );
 }
 
-/// Version 54, semantic version 5.1.0: a breaking version, since the server
-/// reads exactly one. 5.1.0 adds reject code 343 and keeps every layout.
+/// Version 54, semantic version 5.10.0: a breaking version, since the server
+/// reads exactly one. Up to 5.10.0 the semantic versions only add templates,
+/// enum values and set choices, and keep every layout.
 #[test]
 fn the_schema_is_version_54() {
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "5.1.0");
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "5.10.0");
     assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 54);
     assert_eq!(codec::SCHEMA_VERSION, 54);
 }

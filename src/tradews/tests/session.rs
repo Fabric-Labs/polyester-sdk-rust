@@ -1517,6 +1517,59 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             false,
             true,
         ),
+        // An account being liquidated takes no order until the liquidation
+        // ends: retrying does not help.
+        (
+            reject_code::RejectCode::ACCOUNT_LIQUIDATING,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
+        // Margin that cannot be checked right now: retry shortly.
+        (
+            reject_code::RejectCode::CAPITAL_VIEW_UNAVAILABLE,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        (
+            reject_code::RejectCode::INDEX_PRICE_STALE,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        (
+            reject_code::RejectCode::LENDING_POOL_UNAVAILABLE,
+            Command::BatchCreateOrders,
+            false,
+            true,
+        ),
+        // No borrow capacity free right now: a later retry can pass.
+        (
+            reject_code::RejectCode::BORROW_CAPACITY_UNAVAILABLE,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        // The rest answer the same until something else changes.
+        (
+            reject_code::RejectCode::ACCOUNT_DEBT_LIMIT_REACHED,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
+        (
+            reject_code::RejectCode::INSUFFICIENT_MARGIN,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
+        (
+            reject_code::RejectCode::ROLE_MARGIN_TRADE_DENY,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
     ] {
         let (url, record) = stand_in(vec![Script {
             reject: Some(code),

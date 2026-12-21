@@ -15,7 +15,7 @@ use crate::marketstream::sbe::{
 use crate::marketstream::trades::{Tracker, epoch_base, epoch_of, in_epoch};
 use crate::marketstream::{
     EpochEnd, FeedState, GapCause, HistoryPage, Side, Stream, StreamError, Topic, Trade,
-    TradeHistory, TradesGap, url,
+    TradeHistory, TradeType, TradesGap, url,
 };
 use crate::types::{Price, Quantity, QuantityDomain};
 
@@ -48,17 +48,17 @@ fn decodes_every_server_template() {
         matches!(decode(&trades_through(7, 2, 1 << 47)), Msg::TradesThrough { symbol_id: 7, epoch: 2, last, .. } if last == 1 << 47)
     );
     assert!(matches!(
-        decode(&trades_skipped(7, 1, 5, 0)),
+        decode(&trades_skipped(7, 1, 4, 0)),
         Msg::TradesSkipped {
-            first: 5,
+            after: 4,
             last: None,
             ..
         }
     ));
     assert!(matches!(
-        decode(&trades_skipped(7, 1, 5, 9)),
+        decode(&trades_skipped(7, 1, 4, 9)),
         Msg::TradesSkipped {
-            first: 5,
+            after: 4,
             last: Some(9),
             ..
         }
@@ -382,7 +382,7 @@ fn gap(after: u64, through: u64, tail: u64, cause: GapCause) -> TradesGap {
 }
 
 fn ids(fills: &[codec::Fill]) -> Vec<u64> {
-    fills.iter().map(|f| f.trade_id).collect()
+    fills.iter().map(|f| f.last).collect()
 }
 
 fn fills(ids: &[u64]) -> Vec<codec::Fill> {
@@ -398,18 +398,18 @@ fn trades_follow_their_baseline_and_report_gaps() {
         "trades before the baseline"
     );
     assert!(
-        t.skipped(1, 1, Some(2)).is_err(),
+        t.skipped(1, 0, Some(2)).is_err(),
         "skipped before the baseline"
     );
     assert_eq!(t.through(1, 100).unwrap(), vec![]);
     let (fresh, gaps) = t.trades(1, &fills(&[101, 102])).unwrap();
     assert_eq!((ids(&fresh), gaps), (vec![101, 102], vec![]));
     assert_eq!(
-        t.skipped(1, 103, Some(107)).unwrap(),
+        t.skipped(1, 102, Some(107)).unwrap(),
         vec![gap(102, 107, 0, Skipped)]
     );
     assert_eq!(
-        t.skipped(1, 101, Some(105)).unwrap(),
+        t.skipped(1, 100, Some(105)).unwrap(),
         vec![],
         "a duplicate range"
     );
@@ -427,9 +427,70 @@ fn trades_follow_their_baseline_and_report_gaps() {
     );
     assert_eq!(t.through(1, 115).unwrap(), vec![gap(113, 115, 0, Detected)]);
     assert_eq!(
-        t.skipped(1, 118, Some(119)).unwrap(),
+        t.skipped(1, 117, Some(119)).unwrap(),
         vec![gap(115, 117, 0, Detected), gap(117, 119, 0, Skipped)]
     );
+}
+
+/// An auction print covers its trade IDs as one trade; a print received again
+/// is not delivered again, and one that straddles the frontier breaks the
+/// protocol.
+#[test]
+fn auction_prints_cover_their_trade_ids() {
+    let mut t = Tracker::new(7);
+    t.through(1, 0).unwrap();
+    let (fresh, gaps) = t.trades(1, &[auction(1, 5), fill(6)]).unwrap();
+    assert_eq!((fresh, gaps), (vec![auction(1, 5), fill(6)], vec![]));
+    let (fresh, gaps) = t.trades(1, &[auction(1, 5), auction(8, 9)]).unwrap();
+    assert_eq!(fresh, vec![auction(8, 9)]);
+    assert_eq!(gaps, vec![gap(6, 7, 0, GapCause::Detected)]);
+    assert!(t.trades(1, &[auction(9, 11)]).is_err(), "straddles 9");
+    assert!(t.trades(1, &[auction(12, 11)]).is_err(), "an empty range");
+    assert!(
+        t.trades(1, &[auction(12, 14), fill(13)]).is_err(),
+        "overlapping prints"
+    );
+}
+
+/// A skip named from the first epoch's base is after trade 0: the gap and
+/// the trade history's cursor are 0, unchanged.
+#[tokio::test]
+async fn a_skip_from_the_first_epochs_base_is_recovered_after_0() {
+    let mut t = Tracker::new(7);
+    t.through(1, 0).unwrap();
+    let gaps = t.skipped(1, 0, Some(3)).unwrap();
+    assert_eq!(gaps, vec![gap(0, 3, 0, GapCause::Skipped)]);
+    assert!(t.skipped(1, 3, Some(3)).is_err(), "an empty range");
+    let history = FakeHistory::new(span(1, 3), &[], |_| 3);
+    let got = backfill_paced(&history, None, gaps[0], FAST).await.unwrap();
+    assert_eq!(
+        got.iter().map(|t| t.last_trade_id).collect::<Vec<_>>(),
+        span(1, 3)
+    );
+    assert_eq!(history.afters.lock().unwrap()[0], 0);
+}
+
+/// The decoder reads schema version 1 and later; version 0's messages have
+/// another layout and are refused as another schema.
+#[test]
+fn an_older_schema_version_is_refused() {
+    assert_eq!(codec::SCHEMA_VERSION, 1);
+    let mut frame = trades(7, 1, 42, &[auction(1, 2)]);
+    match decode(&frame) {
+        Msg::Trades { fills, .. } => assert_eq!(fills, vec![auction(1, 2)]),
+        m => panic!("{m:?}"),
+    }
+    frame[6..8].copy_from_slice(&0u16.to_le_bytes());
+    assert!(matches!(
+        codec::decode(&frame),
+        Err(Error::MarketStream(StreamError::Schema {
+            schema_id: 20,
+            version: 0
+        }))
+    ));
+    // A newer version only appends, and is read by its declared lengths.
+    frame[6..8].copy_from_slice(&2u16.to_le_bytes());
+    assert!(matches!(decode(&frame), Msg::Trades { .. }));
 }
 
 #[test]
@@ -438,7 +499,7 @@ fn trades_across_epochs() {
     let mut t = Tracker::new(7);
     t.through(1, 100).unwrap();
     assert_eq!(
-        t.skipped(1, 101, None).unwrap(),
+        t.skipped(1, 100, None).unwrap(),
         vec![gap(100, 0, 1, Skipped)]
     );
     assert!(
@@ -451,7 +512,7 @@ fn trades_across_epochs() {
     let (_, gaps) = t.trades(3, &fills(&[E3 + 1])).unwrap();
     assert_eq!(gaps, vec![gap(E2 + 1, E3, 0, Detected)]);
     // A reported tail, then an epoch skipped entirely.
-    t.skipped(3, E3 + 2, None).unwrap();
+    t.skipped(3, E3 + 1, None).unwrap();
     let e5 = 4u64 << 47;
     let e4 = 3u64 << 47;
     assert_eq!(
@@ -664,7 +725,7 @@ pub(super) struct FakeHistory {
     ends: HashMap<u64, u64>,
     w: Box<dyn Fn(usize) -> u64 + Send + Sync>,
     limit: Option<u32>,
-    afters: Mutex<Vec<u64>>,
+    pub(super) afters: Mutex<Vec<u64>>,
     broken: Option<Broken>,
 }
 
@@ -690,10 +751,12 @@ impl FakeHistory {
 
 fn history_trade(id: u64) -> Trade {
     Trade {
-        trade_id: id,
+        first_trade_id: id,
+        last_trade_id: id,
         price: Price::from_ticks(1, None).unwrap(),
         qty: Quantity::from_scaled(1, Some(3), QuantityDomain::OrderBase, None, None).unwrap(),
-        taker_side: Side::Buy,
+        aggressor_side: Side::Buy,
+        trade_type: TradeType::Continuous,
         transact_ts_ns: 0,
     }
 }
@@ -726,7 +789,7 @@ impl TradeHistory for FakeHistory {
             .map(history_trade)
             .collect();
         page.next_after_trade_id = if page.trades.len() == limit {
-            page.trades.last().unwrap().trade_id
+            page.trades.last().unwrap().last_trade_id
         } else {
             after.max(w)
         };
@@ -863,7 +926,7 @@ async fn backfill_termination_cases() {
             .await
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(
-            got.iter().map(|t| t.trade_id).collect::<Vec<_>>(),
+            got.iter().map(|t| t.last_trade_id).collect::<Vec<_>>(),
             want,
             "{name}"
         );
@@ -968,7 +1031,7 @@ fn backfilled_trades_keep_their_exchange_time() {
     assert_eq!(
         page.trades
             .iter()
-            .map(|t| (t.trade_id, t.transact_ts_ns))
+            .map(|t| (t.last_trade_id, t.transact_ts_ns))
             .collect::<Vec<_>>(),
         vec![(101, 1_700_000_000_123_456_789), (102, 0)],
         "a time the history does not report stays 0"

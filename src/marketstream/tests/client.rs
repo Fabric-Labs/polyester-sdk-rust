@@ -22,7 +22,7 @@ use crate::marketstream::sbe::{
 };
 use crate::marketstream::{
     Config, Event, FeedState, GapCause, MarketStream, PATH, Pairs, Side, Stream, StreamError,
-    SubscribeResult, Topic, TopicResult, connect,
+    SubscribeResult, Topic, TopicResult, TradeType, connect,
 };
 
 /// Pair 7 is BTC-USDC and pair 9 is known too, both at base quantity scale 3.
@@ -397,10 +397,13 @@ async fn delivers_every_stream() {
     .await;
     assert_eq!(tr.symbol.as_deref(), Some("BTC-USDC"));
     assert_eq!(
-        tr.trades.iter().map(|x| x.trade_id).collect::<Vec<_>>(),
+        tr.trades
+            .iter()
+            .map(|x| x.last_trade_id)
+            .collect::<Vec<_>>(),
         vec![101, 102]
     );
-    assert_eq!(tr.trades[0].taker_side, Side::Buy);
+    assert_eq!(tr.trades[0].aggressor_side, Side::Buy);
     assert_eq!(
         tr.trades
             .iter()
@@ -896,6 +899,80 @@ async fn without_auto_reconnect_a_lost_connection_ends_the_stream() {
     assert_eq!(server.count.load(Ordering::SeqCst), 1, "reconnected");
 }
 
+/// A skip named from the first epoch's base is after trade 0: its recovery
+/// asks the trade history for the trades after 0, unchanged, never 0 - 1.
+/// An auction print, with no aggressor, arrives as one trade covering its
+/// trade IDs.
+#[tokio::test]
+async fn a_skip_after_0_is_recovered_and_an_auction_print_is_delivered() {
+    let mut server = FakeServer::start().await;
+    let history = Arc::new(FakeHistory::new(span(1, 3), &[], |_| 3));
+    let mut stream = dial(&server, |c| {
+        let history: Arc<dyn crate::marketstream::TradeHistory> = history.clone();
+        c.history = Some(history);
+        c.pacing = Pacing {
+            first: Duration::from_millis(1),
+            max: Duration::from_millis(4),
+        };
+    })
+    .await;
+    let mut conn = server.accept().await;
+    answered(&mut conn, stream.subscribe(&[t(7, Stream::Trades)]), |m| {
+        vec![
+            respond(m, Wire::OK),
+            trades_through(7, 1, 0),
+            trades_skipped(7, 1, 0, 3),
+            trades(7, 1, 9, &[auction(4, 6), fill(7)]),
+        ]
+    })
+    .await;
+    let (mut gap, mut prints, mut recovered) = (None, None, None);
+    expect(&mut stream, |e| {
+        match e {
+            Event::TradesGap(x) => gap = Some(x),
+            Event::Trades(x) => prints = Some(x),
+            Event::TradesBackfill(x) => recovered = Some(x),
+            _ => {}
+        }
+        (gap.is_some() && prints.is_some() && recovered.is_some()).then_some(())
+    })
+    .await;
+    let g = gap.unwrap();
+    assert_eq!(
+        (g.after_trade_id, g.through_trade_id, g.cause),
+        (0, 3, GapCause::Skipped)
+    );
+    let got: Vec<_> = prints
+        .unwrap()
+        .trades
+        .iter()
+        .map(|x| {
+            (
+                x.first_trade_id,
+                x.last_trade_id,
+                x.aggressor_side,
+                x.trade_type,
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (4, 6, Side::None, TradeType::Auction),
+            (7, 7, Side::Buy, TradeType::Continuous)
+        ]
+    );
+    let recovered = recovered.unwrap().trades.unwrap();
+    assert_eq!(
+        recovered
+            .iter()
+            .map(|x| x.last_trade_id)
+            .collect::<Vec<_>>(),
+        span(1, 3)
+    );
+    assert_eq!(history.afters.lock().unwrap().first(), Some(&0));
+}
+
 #[tokio::test]
 async fn trade_gaps_are_backfilled() {
     let mut server = FakeServer::start().await;
@@ -914,7 +991,7 @@ async fn trade_gaps_are_backfilled() {
         vec![
             respond(m, Wire::OK),
             trades_through(7, 1, 100),
-            trades_skipped(7, 1, 101, 104),
+            trades_skipped(7, 1, 100, 104),
             trades(7, 1, 9, &[fill(105)]),
         ]
     })
@@ -944,7 +1021,7 @@ async fn trade_gaps_are_backfilled() {
         b.trades
             .unwrap()
             .iter()
-            .map(|x| x.trade_id)
+            .map(|x| x.last_trade_id)
             .collect::<Vec<_>>(),
         span(101, 104)
     );
@@ -994,7 +1071,7 @@ async fn unsubscribe_ends_a_stream_and_its_state() {
         }
     })
     .await;
-    assert_eq!(tr.trades[0].trade_id, 101);
+    assert_eq!(tr.trades[0].last_trade_id, 101);
     assert!(
         stream.best_bid_offer(7).is_none(),
         "quote of an ended stream applied"
@@ -1073,7 +1150,7 @@ async fn resubscribed_trades_report_no_gap() {
     .await;
     expect(&mut stream, |e| match e {
         Event::TradesGap(g) => panic!("gap {g:?} after a deliberate resubscribe"),
-        Event::Trades(x) if x.trades[0].trade_id == 201 => Some(()),
+        Event::Trades(x) if x.trades[0].last_trade_id == 201 => Some(()),
         _ => None,
     })
     .await;
@@ -1789,7 +1866,7 @@ async fn a_depth_gap_recovers_only_that_stream() {
         }
     })
     .await;
-    assert_eq!(tr.trades[0].trade_id, 102);
+    assert_eq!(tr.trades[0].last_trade_id, 102);
     no_request(&mut conn).await;
 
     conn.send(&[
