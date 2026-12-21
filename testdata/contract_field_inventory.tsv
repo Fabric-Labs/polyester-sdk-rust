@@ -523,7 +523,7 @@ orders.v1.Order.market_client_ref_price_ticks	covered	Order.market_client_ref_pr
 orders.v1.Order.market_max_slippage_bps	covered	Order.market_max_slippage_bps
 orders.v1.Order.market_max_slippage_ticks	covered	Order.market_max_slippage
 orders.v1.Order.order_id	covered	Order.order_id
-orders.v1.Order.order_list	omitted	an order's list membership is not exposed on Order; read the list with OrdersService::get_order_list
+orders.v1.Order.order_list	covered	Order.order_list
 orders.v1.Order.order_type	covered	Order.order_type
 orders.v1.Order.orig_qty_scaled	covered	Order.orig_qty
 orders.v1.Order.origin	covered	Order.origin
@@ -565,8 +565,8 @@ orders.v1.OrderListLimit.fee_asset	covered	OrderListLimitParams.fee_asset / Orde
 orders.v1.OrderListLimit.post_only	covered	OrderListLimitParams.post_only / OrderListLimit.post_only
 orders.v1.OrderListLimit.price_ticks	covered	OrderListLimitParams.price / OrderListLimit.price
 orders.v1.OrderListLimit.side	covered	OrderListLimitParams.side / OrderListLimit.side
-orders.v1.OrderListMembership.order_list_id	omitted	an order's list membership is not exposed on Order; read the list with OrdersService::get_order_list
-orders.v1.OrderListMembership.role	omitted	an order's list membership is not exposed on Order; read the list with OrdersService::get_order_list
+orders.v1.OrderListMembership.order_list_id	covered	OrderListMembership.order_list_id
+orders.v1.OrderListMembership.role	covered	OrderListMembership.role
 orders.v1.OrderListOco.base_qty_scaled	covered	OrderListOcoParams.qty / OrderListOco.qty
 orders.v1.OrderListOco.side	covered	OrderListOcoParams.side / OrderListOco.side
 orders.v1.OrderListOco.stop_loss	covered	OrderListOcoParams.stop_loss / OrderListOco.stop_loss (RiskLeg)

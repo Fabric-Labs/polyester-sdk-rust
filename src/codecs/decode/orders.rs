@@ -19,8 +19,9 @@ use crate::models::{
     CancelAllAfterResult, CancelAllOrdersResult, CancelledOrder, CreateOrderType,
     DeadManSwitchScope, GetOrderResult, MaxSlippage, ModifyOrderResult, ModifyOrderResultPhase,
     ModifyOrderResultStatus, Order, OrderErrorDetail, OrderFeeTotal, OrderFieldViolation,
-    OrderLineage, OrderMutationResult, OrderOrigin, OrderTransfer, OrdersList, PreviewOrderResult,
-    RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade, UserTradesList,
+    OrderLineage, OrderListMembership, OrderMutationResult, OrderOrigin, OrderTransfer, OrdersList,
+    PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade,
+    UserTradesList,
 };
 use crate::proto::orders::v1::{
     AttachedRisk as ProtoAttachedRisk, AttachedRiskLegState as ProtoAttachedRiskLegState,
@@ -29,11 +30,11 @@ use crate::proto::orders::v1::{
     CancelAllAfterResponse, CancelAllOrdersResponse, CancelOrderResponse, CreateOrderResponse,
     ErrorDetail, GetBatchReplaceStatusResponse, GetOpenOrdersResponse, GetOrderHistoryResponse,
     GetOrderResponse, GetUserTradesResponse, ModifyOrderResponse, Order as ProtoOrder,
-    OrderLineage as ProtoOrderLineage, OrderOrigin as ProtoOrderOrigin,
-    OrderTransfer as ProtoOrderTransfer, PreviewOrderResponse, RiskExecution, TrailingStopPolicy,
-    TriggerPriceSource, UserTrade as ProtoUserTrade, batch_cancel_result_item,
-    batch_create_result_item, cancel_all_after_response, cancel_all_orders_response,
-    cancel_order_response, risk_execution, trailing_stop_policy,
+    OrderLineage as ProtoOrderLineage, OrderListMembership as ProtoOrderListMembership,
+    OrderOrigin as ProtoOrderOrigin, OrderTransfer as ProtoOrderTransfer, PreviewOrderResponse,
+    RiskExecution, TrailingStopPolicy, TriggerPriceSource, UserTrade as ProtoUserTrade,
+    batch_cancel_result_item, batch_create_result_item, cancel_all_after_response,
+    cancel_all_orders_response, cancel_order_response, risk_execution, trailing_stop_policy,
 };
 use crate::proto::polyester::r#type::v1::U128;
 use crate::public_id::{self as pid, IdKind, fields::orders_v1 as f};
@@ -109,6 +110,10 @@ pub fn order_from_proto(msg: &ProtoOrder) -> Result<Order> {
             .flatten(),
         lineage: order_lineage_from_proto(msg.lineage.as_option()),
         origin: msg.origin.as_option().and_then(order_origin_from_proto),
+        order_list: msg
+            .order_list
+            .as_option()
+            .map(order_list_membership_from_proto),
         market_client_ref_price: positive_price_ticks(msg.market_client_ref_price_ticks),
         market_max_slippage: positive_price_ticks(msg.market_max_slippage_ticks),
         market_max_slippage_bps: msg.market_max_slippage_bps,
@@ -162,6 +167,16 @@ fn origin_label<T: Enumeration>(value: buffa::EnumValue<T>) -> String {
         .as_known()
         .map(|known| known.proto_name().to_ascii_lowercase())
         .unwrap_or_else(|| format!("UNKNOWN({})", value.to_i32()))
+}
+
+/// The order list that placed an order; its role is the role's name without
+/// `LIST_`.
+fn order_list_membership_from_proto(msg: &ProtoOrderListMembership) -> OrderListMembership {
+    let role = origin_label(msg.role);
+    OrderListMembership {
+        order_list_id: pid::text(f::order_list_membership::ORDER_LIST_ID, msg.order_list_id),
+        role: role.strip_prefix("list_").unwrap_or(&role).to_owned(),
+    }
 }
 
 fn order_origin_from_proto(msg: &ProtoOrderOrigin) -> Option<OrderOrigin> {
@@ -5050,6 +5065,52 @@ mod tests {
             })
             .unwrap();
             assert_eq!(batch.ts_ns, want, "{name}");
+        }
+    }
+
+    /// An order an order list placed names its list and its role in it on
+    /// every order read; an order no list placed has none.
+    #[test]
+    fn order_reads_name_their_order_list() {
+        use crate::proto::orders::v1::{OrderListMembership as ProtoMembership, OrderListRole};
+        let list_id = u64::MAX - 4;
+        for (role, want) in [
+            (OrderListRole::LIST_WORKING.into(), "working"),
+            (OrderListRole::LIST_PENDING.into(), "pending"),
+            // A role newer than this SDK.
+            (buffa::EnumValue::from(7), "UNKNOWN(7)"),
+        ] {
+            let msg = ProtoOrder {
+                order_id: 11,
+                symbol_id: 1,
+                status: OrderStatus::Canceled.into(),
+                order_list: Some(ProtoMembership {
+                    order_list_id: list_id,
+                    role,
+                    ..Default::default()
+                })
+                .into(),
+                ..Default::default()
+            };
+            for (path, order) in order_read_paths(msg) {
+                assert_eq!(
+                    order.order_list,
+                    Some(OrderListMembership {
+                        order_list_id: pid(IdKind::OrderList, list_id),
+                        role: want.into(),
+                    }),
+                    "{path}"
+                );
+            }
+        }
+        let plain = ProtoOrder {
+            order_id: 12,
+            symbol_id: 1,
+            status: OrderStatus::Pending.into(),
+            ..Default::default()
+        };
+        for (path, order) in order_read_paths(plain) {
+            assert_eq!(order.order_list, None, "{path}");
         }
     }
 }
