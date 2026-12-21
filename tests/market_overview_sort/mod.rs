@@ -6,11 +6,12 @@
 use super::hardening_support::{MockHttpServer, connect_proto_ok};
 use buffa::Message as _;
 use polyester::models::{
-    MarketOverviewOrderBy, MarketOverviewSort, MarketOverviewSparklineInterval,
+    MarketOverviewBpsRange, MarketOverviewOrderBy, MarketOverviewPriceTicksRange,
+    MarketOverviewSort, MarketOverviewSparklineInterval, MarketOverviewUsdVolumeRange,
 };
 use polyester::proto::marketoverview::v1::{
-    ListMarketOverviewRequest, ListMarketOverviewResponse, MarketOrderBy, SortDirection,
-    SparklineInterval,
+    BpsRange, ListMarketOverviewRequest, ListMarketOverviewResponse, MarketOrderBy,
+    PriceTicksRange, SortDirection, SparklineInterval, UsdVolumeRange,
 };
 use polyester::services::ListMarketOverviewOptions;
 use polyester::{Client, Config};
@@ -143,6 +144,71 @@ async fn unset_options_send_nothing_and_pages_keep_their_sort() {
         Some(MarketOrderBy::ORDER_BY_DATE_ADDED)
     );
     assert_eq!(second.sort.as_known(), Some(SortDirection::SORT_ASC));
+}
+
+#[tokio::test]
+async fn range_filters_are_sent_as_fields_8_9_and_10() {
+    let (client, sent) = server().await;
+    let mut opts = ListMarketOverviewOptions {
+        last_price: Some(MarketOverviewPriceTicksRange {
+            min_ticks: Some(1_000_000_000),
+            max_ticks: Some(2_000_000_000),
+        }),
+        change_24h: Some(MarketOverviewBpsRange {
+            min_bps: Some(-500),
+            max_bps: None,
+        }),
+        volume_24h: Some(MarketOverviewUsdVolumeRange {
+            min_usd_scaled: None,
+            max_usd_scaled: Some(1_000_000),
+        }),
+        ..Default::default()
+    };
+    let first = client.market_overview.list(opts.clone()).await.unwrap();
+    // A page token is bound to the filters: the next page sends the same ones.
+    opts.page_token = Some(first.next_page_token);
+    client.market_overview.list(opts).await.unwrap();
+    let requests = sent.lock().unwrap().clone();
+    for request in &requests {
+        assert_eq!(
+            request.last_price.as_option(),
+            Some(&PriceTicksRange {
+                min_ticks: Some(1_000_000_000),
+                max_ticks: Some(2_000_000_000),
+                ..Default::default()
+            })
+        );
+        // An unset bound is left open: not sent, not sent as 0.
+        assert_eq!(
+            request.change_24h.as_option(),
+            Some(&BpsRange {
+                min_bps: Some(-500),
+                max_bps: None,
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            request.volume_24h.as_option(),
+            Some(&UsdVolumeRange {
+                min_usd_scaled: None,
+                max_usd_scaled: Some(1_000_000),
+                ..Default::default()
+            })
+        );
+    }
+    assert_eq!(requests[1].page_token, "page-2");
+
+    // Without a range, none is sent.
+    let (client, sent) = server().await;
+    client
+        .market_overview
+        .list(ListMarketOverviewOptions::default())
+        .await
+        .unwrap();
+    let request = sent.lock().unwrap()[0].clone();
+    assert!(request.last_price.as_option().is_none());
+    assert!(request.change_24h.as_option().is_none());
+    assert!(request.volume_24h.as_option().is_none());
 }
 
 #[test]
