@@ -878,9 +878,11 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want(
+        want_at(
             "BATCH_TOO_LARGE",
             "batch_create accepts at most 20 items; received 21",
+            "items",
+            "max_items",
         ),
     );
     add(
@@ -1310,9 +1312,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "trigger stp label",
         p,
-        want(
-            "INVALID_STP_MODE",
-            "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+        with_detail(
+            want_at(
+                "INVALID_STP_MODE",
+                "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+                "trigger.self_trade_prevention_mode",
+                "enum.defined_only",
+            ),
+            "value must be one of the defined enum values",
         ),
     ));
     for (name, p, tif, message) in [
@@ -1415,9 +1422,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     cases.push(create_oco(
         "oco stp label",
         p,
-        want(
-            "INVALID_STP_MODE",
-            "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+        with_detail(
+            want_at(
+                "INVALID_STP_MODE",
+                "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+                "oco.self_trade_prevention_mode",
+                "enum.defined_only",
+            ),
+            "value must be one of the defined enum values",
         ),
     ));
     let mut p = oco();
@@ -4058,9 +4070,11 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        want(
+        want_at(
             "BATCH_TOO_LARGE",
             "batch_create accepts at most 20 items; received 21",
+            "items",
+            "max_items",
         ),
     );
     add(
@@ -4656,9 +4670,11 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.twap_duration_ms = Some(999);
             done(t.create(p).await)
         }),
-        want(
+        want_at(
             "TWAP_DURATION_INVALID",
             "twap_duration_ms 999 is below the minimum 1000",
+            "trigger.twap.duration_ms",
+            "range",
         ),
     );
     add(
@@ -4673,9 +4689,11 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.twap_slice_interval_ms = Some(120_000);
             done(t.create(p).await)
         }),
-        want(
+        want_at(
             "TWAP_INTERVAL_INVALID",
             "twap_slice_interval_ms must not exceed twap_duration_ms",
+            "trigger.twap.slice_interval_ms",
+            "range",
         ),
     );
     add(
@@ -4690,9 +4708,11 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.fee_asset = Some(FeeAsset::Base);
             done(t.create(p).await)
         }),
-        want(
+        want_at(
             "FEE_ASSET_NOT_ALLOWED",
             "fee_asset=base is only valid for BUY triggers",
+            "trigger.fee_asset",
+            "sell_quote_only",
         ),
     );
     add(
@@ -4707,9 +4727,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.self_trade_prevention_mode = Some("none".into());
             done(t.create(p).await)
         }),
-        want(
-            "INVALID_STP_MODE",
-            "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+        with_detail(
+            want_at(
+                "INVALID_STP_MODE",
+                "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+                "trigger.self_trade_prevention_mode",
+                "enum.defined_only",
+            ),
+            "value must be one of the defined enum values",
         ),
     );
 
@@ -5160,9 +5185,11 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "sell POV with a base fee",
         create_trigger(p),
-        Some(want(
+        Some(want_at(
             "FEE_ASSET_NOT_ALLOWED",
             "fee_asset=base is only valid for BUY triggers",
+            "trigger.fee_asset",
+            "sell_quote_only",
         )),
     );
     let mut p = trigger(Trailing, Sell, Market);
@@ -5258,7 +5285,28 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
     let zero = SubAccountScope::Id(0);
     let mut calls: Vec<(&str, Call<'_>, Option<Want>)> = Vec::new();
     let mut add = |name, call, want| calls.push((name, call, want));
-    let stp_want = || Some(want("INVALID_STP_MODE", STP));
+    let stp_want = || {
+        Some(with_detail(
+            want_at(
+                "INVALID_STP_MODE",
+                STP,
+                "trigger.self_trade_prevention_mode",
+                "enum.defined_only",
+            ),
+            "value must be one of the defined enum values",
+        ))
+    };
+    let oco_stp_want = || {
+        Some(with_detail(
+            want_at(
+                "INVALID_STP_MODE",
+                STP,
+                "oco.self_trade_prevention_mode",
+                "enum.defined_only",
+            ),
+            "value must be one of the defined enum values",
+        ))
+    };
     let source_want = || Some(want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", SOURCE));
     let tp_source_want = || Some(want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", TP_SOURCE));
 
@@ -5421,7 +5469,7 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             oco_stp(p);
             p.symbol = UNLISTED.into();
         }),
-        stp_want(),
+        oco_stp_want(),
     );
     add(
         "triggers.create_oco STP label with sub-account 0",
@@ -5429,7 +5477,7 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             oco_stp(p);
             p.subaccount_id = zero;
         }),
-        stp_want(),
+        oco_stp_want(),
     );
     add(
         "triggers.create_oco STP label and an earlier zero qty",
@@ -5453,7 +5501,7 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             oco_stp(p);
             p.client_list_id = "bad id".into();
         }),
-        stp_want(),
+        oco_stp_want(),
     );
     add(
         "triggers.create_oco STP label and a later zero take-profit trigger price",
@@ -5461,7 +5509,7 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
             oco_stp(p);
             p.take_profit.trigger_price = px("0");
         }),
-        stp_want(),
+        oco_stp_want(),
     );
     add(
         "triggers.create_oco take-profit source label on an unlisted market",

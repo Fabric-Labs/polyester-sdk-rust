@@ -387,58 +387,7 @@ const NOT_EXPRESSIBLE: &[(&str, &str)] = &[
 ];
 
 /// Vectors the SDK refuses differently today: method:name and what it answers.
-const EXPECTED_MISMATCH: &[(&str, &str)] = &[
-    ("CreateOrder:symbol_missing", "SDK refuses it with no code"),
-    ("PreviewOrder:symbol_missing", "SDK refuses it with no code"),
-    (
-        "BatchCreateOrders:symbol_missing",
-        "SDK refuses it with no code",
-    ),
-    (
-        "CreateOrder:symbol_before_quantity",
-        "SDK refuses it with no code",
-    ),
-    (
-        "PreviewOrder:symbol_before_quantity",
-        "SDK refuses it with no code",
-    ),
-    (
-        "BatchCreateOrders:symbol_before_quantity",
-        "SDK refuses it with no code",
-    ),
-    (
-        "BatchCreateOrders:batch_too_large",
-        "SDK answers BATCH_TOO_LARGE, no violation",
-    ),
-    (
-        "CreateTrigger:trigger_stop_sell_market_full_slippage",
-        "SDK answers MAX_SLIPPAGE_INVALID, no violation",
-    ),
-    (
-        "CreateTrigger:trigger_sell_fee_in_base",
-        "SDK answers FEE_ASSET_NOT_ALLOWED, no violation",
-    ),
-    (
-        "CreateTrigger:trigger_trailing_sell_distance_full",
-        "SDK answers TRAILING_DISTANCE_INVALID, no violation",
-    ),
-    (
-        "CreateTrigger:trigger_twap_duration_short",
-        "SDK answers TWAP_DURATION_INVALID, no violation",
-    ),
-    (
-        "CreateTrigger:trigger_twap_interval_above_duration",
-        "SDK answers TWAP_INTERVAL_INVALID, no violation",
-    ),
-    (
-        "CreateTrigger:trigger_pov_sell_fee_in_base",
-        "SDK answers FEE_ASSET_NOT_ALLOWED, no violation",
-    ),
-    (
-        "CreateTrigger:trigger_pov_stp_unknown",
-        "SDK answers INVALID_STP_MODE, no violation",
-    ),
-];
+const EXPECTED_MISMATCH: &[(&str, &str)] = &[];
 
 struct Vector {
     key: String,

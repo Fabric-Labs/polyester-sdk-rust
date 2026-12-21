@@ -456,6 +456,7 @@ mod leg_codes {
     pub const ICEBERG_DISPLAY_INVALID: &str = "ERROR_CODE_ICEBERG_DISPLAY_INVALID";
     pub const BAD_QTY: &str = "ERROR_CODE_BAD_QTY";
     pub const BATCH_TOO_LARGE: &str = "ERROR_CODE_BATCH_TOO_LARGE";
+    pub const SYMBOL_REQUIRED: &str = "ERROR_CODE_SYMBOL_REQUIRED";
     pub const CANCEL_ALL_AFTER_TIMEOUT_INVALID: &str =
         "ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID";
     pub const FEE_ASSET_NOT_ALLOWED: &str = "ERROR_CODE_FEE_ASSET_NOT_ALLOWED";
@@ -1088,10 +1089,17 @@ impl OrdersService {
         held: &mut HeldRule,
     ) -> Result<()> {
         if len > max_items {
-            return Err(order_code_refusal(
-                leg_codes::BATCH_TOO_LARGE,
-                format!("{operation} accepts at most {max_items} items; received {len}"),
-            ));
+            let message = format!("{operation} accepts at most {max_items} items; received {len}");
+            // Batch create's handler names the items.
+            if operation == "batch_create" {
+                return Err(order_field_refusal(
+                    leg_codes::BATCH_TOO_LARGE,
+                    "items".to_owned(),
+                    "max_items",
+                    &message,
+                ));
+            }
+            return Err(order_code_refusal(leg_codes::BATCH_TOO_LARGE, message));
         }
         if len == 0 {
             held.hold(
@@ -1145,6 +1153,15 @@ impl OrdersService {
         rules: RuleIds,
         held: &mut HeldRule,
     ) -> Result<Market> {
+        // No market at all: the order check's first rule.
+        if symbol_id.is_none() && symbol.trim().is_empty() {
+            return Err(order_field_refusal(
+                leg_codes::SYMBOL_REQUIRED,
+                "order.symbol_id".to_owned(),
+                "required",
+                "an order names its market by symbol or symbol_id",
+            ));
+        }
         if symbol_id == Some(0) {
             let (rule_id, detail) = match rules {
                 RuleIds::Handler => ("required", SYMBOL_ID_ZERO.to_owned()),
