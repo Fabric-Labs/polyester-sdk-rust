@@ -201,11 +201,17 @@ fn a_coded_service_detail_names_the_code_and_keeps_the_request_violations() {
 }
 
 #[test]
-fn request_violations_alone_or_a_service_detail_alone_read_as_before() {
+fn request_violations_alone_keep_them_and_a_service_detail_alone_reads_as_before() {
     let go = || violations_detail(&hex_bytes(GO_VIOLATIONS));
-    // Violations alone: the ConnectRPC code, as before.
+    let all: Vec<_> = go_violations()
+        .into_iter()
+        .map(|v| (v.field_path, v.rule_id))
+        .collect();
+    // Violations alone: the ConnectRPC code, with the request's violations.
     let alone = refused(ErrorCode::InvalidArgument, vec![go()]);
-    assert_eq!(read(&alone), ("InvalidArgument".to_owned(), Vec::new()));
+    assert_eq!(read(&alone), ("InvalidArgument".to_owned(), all.clone()));
+    assert_eq!(alone.violations(), go_violations());
+    assert!(!alone.is_retryable() && !alone.mutation_outcome_unknown());
     // A service detail alone: its code, with no violations.
     let detail = refused(
         ErrorCode::InvalidArgument,
@@ -216,10 +222,38 @@ fn request_violations_alone_or_a_service_detail_alone_read_as_before() {
         ("ERROR_CODE_INVALID_REQUEST".to_owned(), Vec::new())
     );
     // A service detail whose code is 0 says nothing: as violations alone.
-    for zero in [withdraw_detail(0), transfer_detail(0)] {
+    for zero in [
+        withdraw_detail(0),
+        transfer_detail(0),
+        order_detail(OrderErrorCode::ERROR_CODE_UNSPECIFIED, &[]),
+    ] {
         let err = refused(ErrorCode::InvalidArgument, vec![go(), zero]);
-        assert_eq!(read(&err), ("InvalidArgument".to_owned(), Vec::new()));
+        assert_eq!(read(&err), ("InvalidArgument".to_owned(), all.clone()));
     }
+    // An orders detail with code 0 and violations of its own keeps them.
+    let own = refused(
+        ErrorCode::InvalidArgument,
+        vec![
+            go(),
+            order_detail(
+                OrderErrorCode::ERROR_CODE_UNSPECIFIED,
+                &[("timeout_sec", "cancel_all_after.timeout_range")],
+            ),
+        ],
+    );
+    assert_eq!(
+        read(&own),
+        (
+            "InvalidArgument".to_owned(),
+            vec![(
+                "timeout_sec".to_owned(),
+                "cancel_all_after.timeout_range".to_owned()
+            )]
+        )
+    );
+    // Violations alone under another status keep none.
+    let precondition = refused(ErrorCode::FailedPrecondition, vec![go()]);
+    assert!(precondition.violations().is_empty(), "{precondition:?}");
     // An unknown outcome keeps its error, with no violations.
     let unknown = refused(
         ErrorCode::InvalidArgument,
