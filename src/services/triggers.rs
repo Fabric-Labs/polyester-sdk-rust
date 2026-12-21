@@ -299,9 +299,11 @@ fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
         )
     })?;
     if duration_ms < TWAP_DURATION_MS_MIN {
-        return Err(field_refusal(
+        return Err(field_rule_refusal(
             codes::TWAP_DURATION_INVALID,
-            format!("twap_duration_ms {duration_ms} is below the minimum {TWAP_DURATION_MS_MIN}"),
+            "trigger.twap.duration_ms",
+            "range",
+            &format!("twap_duration_ms {duration_ms} is below the minimum {TWAP_DURATION_MS_MIN}"),
         ));
     }
     let slice_interval_ms = params.twap_slice_interval_ms.ok_or_else(|| {
@@ -311,17 +313,22 @@ fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
         )
     })?;
     if slice_interval_ms < TWAP_SLICE_INTERVAL_MS_MIN {
-        return Err(field_refusal(
+        return Err(field_rule_refusal(
             codes::TWAP_INTERVAL_INVALID,
-            format!(
+            "trigger.twap.slice_interval_ms",
+            "range",
+            &format!(
                 "twap_slice_interval_ms {slice_interval_ms} is below the minimum \
                  {TWAP_SLICE_INTERVAL_MS_MIN}"
             ),
         ));
     }
+    // The contract's window rule, which the API names at the interval.
     if slice_interval_ms > duration_ms {
-        return Err(field_refusal(
+        return Err(field_rule_refusal(
             codes::TWAP_INTERVAL_INVALID,
+            "trigger.twap.slice_interval_ms",
+            "range",
             "twap_slice_interval_ms must not exceed twap_duration_ms",
         ));
     }
@@ -890,7 +897,7 @@ impl TriggersService {
                     Self::fee_asset(asset, params.side)?;
                 }
                 if let Some(mode) = params.self_trade_prevention_mode.as_deref() {
-                    Self::stp_mode(mode)?;
+                    Self::stp_mode(mode, "trigger.self_trade_prevention_mode")?;
                 }
             }
             _ => {}
@@ -902,7 +909,7 @@ impl TriggersService {
         let stp = params
             .self_trade_prevention_mode
             .as_deref()
-            .map(Self::stp_mode)
+            .map(|mode| Self::stp_mode(mode, "trigger.self_trade_prevention_mode"))
             .transpose();
         if let Err(err) = &stp {
             held.hold(STP_RANK, err.clone());
@@ -1500,10 +1507,19 @@ impl TriggersService {
                 CreateSide::Buy => MAX_BPS,
             };
             if !(1..=max).contains(&bps) {
-                let refused = field_refusal(
-                    codes::TRAILING_DISTANCE_INVALID,
-                    format!("trailing_distance_bps must be between 1 and {max}"),
-                );
+                let message = format!("trailing_distance_bps must be between 1 and {max}");
+                // A sell's 10000, which the schema allows, is the handler's,
+                // which names the field.
+                let refused = if bps == MAX_BPS {
+                    field_rule_refusal(
+                        codes::TRAILING_DISTANCE_INVALID,
+                        "trigger.trailing_stop.trailing_distance_bps",
+                        "range",
+                        &message,
+                    )
+                } else {
+                    field_refusal(codes::TRAILING_DISTANCE_INVALID, message)
+                };
                 handler_within_range(held, bps, Err(refused))?;
             }
             trailing.trailing_distance =
@@ -1623,10 +1639,18 @@ impl TriggersService {
                         // A 100% cap would leave a sell no positive price to sell
                         // at: the handler refuses it.
                         if bps == MAX_BPS && matches!(params.side, CreateSide::Sell) {
+                            let strategy = match params.trigger_type {
+                                CreateTriggerType::TakeProfit => "take_profit",
+                                _ => "stop_loss",
+                            };
                             hold_handler(
                                 held,
-                                field_refusal(
+                                field_rule_refusal(
                                     codes::MAX_SLIPPAGE_INVALID,
+                                    &format!(
+                                        "trigger.{strategy}.child.market_ioc.max_slippage_bps"
+                                    ),
+                                    "sell_below_10000",
                                     "max_slippage_bps of a sell market child must be below 10000",
                                 ),
                             );
@@ -1724,7 +1748,7 @@ impl TriggersService {
         let stp = params
             .self_trade_prevention_mode
             .as_deref()
-            .map(Self::stp_mode)
+            .map(|mode| Self::stp_mode(mode, "oco.self_trade_prevention_mode"))
             .transpose();
         if let Err(err) = &stp {
             held.hold(STP_RANK, err.clone());
@@ -2282,8 +2306,10 @@ impl TriggersService {
         match (asset, side) {
             (FeeAsset::Quote, _) => Ok(ProtoFeeAsset::Quote),
             (FeeAsset::Base, CreateSide::Buy) => Ok(ProtoFeeAsset::Base),
-            (FeeAsset::Base, CreateSide::Sell) => Err(field_refusal(
+            (FeeAsset::Base, CreateSide::Sell) => Err(field_rule_refusal(
                 codes::FEE_ASSET_NOT_ALLOWED,
+                "trigger.fee_asset",
+                "sell_quote_only",
                 "fee_asset=base is only valid for BUY triggers",
             )),
         }
@@ -2323,15 +2349,20 @@ impl TriggersService {
 
     /// A trigger create's self-trade prevention mode label, as order reads
     /// spell it, in any case.
-    fn stp_mode(label: &str) -> Result<SelfTradePreventionMode> {
+    /// A refused label names `path`, the request's field.
+    fn stp_mode(label: &str, path: &str) -> Result<SelfTradePreventionMode> {
         match label.to_ascii_lowercase().as_str() {
             "expire_taker" => Ok(SelfTradePreventionMode::ExpireTaker),
             "expire_maker" => Ok(SelfTradePreventionMode::ExpireMaker),
             "expire_both" => Ok(SelfTradePreventionMode::ExpireBoth),
             "decrement" => Ok(SelfTradePreventionMode::Decrement),
-            _ => Err(field_refusal(
+            // Request validation's enum rule, with its text.
+            _ => Err(violation_text::refusal(
                 codes::INVALID_STP_MODE,
+                path,
+                "enum.defined_only",
                 "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+                violation_text::DEFINED_ONLY,
             )),
         }
     }
@@ -2965,7 +2996,15 @@ mod tests {
         }
         params.self_trade_prevention_mode = Some("decrease".into());
         let err = client.triggers.encode_create_params(&params).unwrap_err();
-        assert!(is_coded(&err, "ERROR_CODE_INVALID_STP_MODE"), "{err:?}");
+        assert!(
+            is_coded_at(
+                &err,
+                "ERROR_CODE_INVALID_STP_MODE",
+                "trigger.self_trade_prevention_mode",
+                "enum.defined_only"
+            ),
+            "{err:?}"
+        );
         assert!(
             err.to_string().contains("expire_both, or decrement"),
             "{err:?}"
@@ -4129,11 +4168,25 @@ mod tests {
             }) => {
                 assert_eq!(got, code, "{label}: {message}");
                 assert!(message.contains(mention), "{label}: {message}");
-                // Only a trailing stop's maximum and its cap of 10000 name
-                // their field here.
+                // The fields the API names for these refusals: a trailing
+                // stop's maximum, distance and cap of 10000, a TWAP's
+                // window, a sell's base fee, a self-trade prevention label
+                // and a sell market child's cap of 10000.
+                const NAMED: &[&str] = &[
+                    TRAILING_LIMIT,
+                    "trigger.trailing_stop.max_slippage_bps",
+                    "trigger.trailing_stop.trailing_distance_bps",
+                    "trigger.twap.duration_ms",
+                    "trigger.twap.slice_interval_ms",
+                    "trigger.fee_asset",
+                    "trigger.self_trade_prevention_mode",
+                    "trigger.stop_loss.child.market_ioc.max_slippage_bps",
+                    "trigger.take_profit.child.market_ioc.max_slippage_bps",
+                ];
                 assert!(
-                    violations.iter().all(|v| v.field_path == TRAILING_LIMIT
-                        || v.field_path == "trigger.trailing_stop.max_slippage_bps"),
+                    violations
+                        .iter()
+                        .all(|v| NAMED.contains(&v.field_path.as_str())),
                     "{label}: {violations:?}"
                 );
             }
