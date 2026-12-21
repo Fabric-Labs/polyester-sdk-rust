@@ -3341,8 +3341,9 @@ in every service: `ERROR_CODE_VALIDATION_ERROR` or a mapped code such as
 `ERROR_CODE_INVALID_SIDE` from orders and triggers,
 `ERROR_CODE_INVALID_REQUEST` from withdraw and internal transfers.
 `Error::violations()` lists the service detail's violations when it lists
-any, else the request validation's. Without a service code it reads as
-before, with the ConnectRPC code and no violations.
+any, else the request validation's. Without a service code, alone or
+behind a service detail with no code, it reads with the ConnectRPC code
+(`InvalidArgument`) and the request validation's violations.
 
 Withdraw and internal transfer calls refuse mistakes before sending under
 the same rules, with their services' codes, as an `Error::Api` with no

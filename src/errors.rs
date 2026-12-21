@@ -3692,16 +3692,15 @@ fn rate_limit_detail_from_json(value: &serde_json::Value) -> Option<RateLimitDet
 /// [`map_connect_error`]'s reading of `err`, with the delay its answer asks
 /// for, `header_retry`, read once by the caller.
 fn map_connect_error_inner(err: ConnectError, header_retry: Option<f64>) -> Error {
-    // A request validation refusal that a service also coded reads with the
+    // A request validation refusal names the fields to fix: alone, or behind
+    // a service detail with no code, it reads with the ConnectRPC code and
+    // the request's violations. One that a service also coded reads with the
     // service's code, as its detail names it. The service sends its detail
     // after the request's violations, and names none of its own unless it
     // maps the rule to its own code: the request's violations are kept when
     // it names none.
     let request_violations = answer_request_violations(&err);
-    if request_violations.is_empty()
-        || err.code != ErrorCode::InvalidArgument
-        || !err.details.iter().any(is_coded_service_detail)
-    {
+    if request_violations.is_empty() || err.code != ErrorCode::InvalidArgument {
         return map_connect_answer(err, header_retry);
     }
     match map_connect_answer(err, header_retry) {
@@ -3740,19 +3739,8 @@ fn answer_request_violations(err: &ConnectError) -> Vec<OrderFieldViolation> {
         .unwrap_or_default()
 }
 
-/// Whether `detail` is a service's error detail that names a code.
-fn is_coded_service_detail(detail: &ErrorDetail) -> bool {
-    let code = decode_auth_error_detail(detail)
-        .map(|d| d.code.to_i32())
-        .or_else(|| decode_order_error_detail(detail).map(|d| d.code.to_i32()))
-        .or_else(|| decode_ledger_error_detail(detail).map(|d| d.code.to_i32()))
-        .or_else(|| gated_detail_code(detail).map(|service| service.number))
-        .or_else(|| decode_service_code(detail).map(|service| service.number));
-    code.is_some_and(|code| code != 0)
-}
-
-/// [`map_connect_error`]'s reading of `err`, before a coded service detail
-/// takes the request's violations, with the delay its answer asks for,
+/// [`map_connect_error`]'s reading of `err`, before it takes the request's
+/// violations, with the delay its answer asks for,
 /// `header_retry`.
 fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
     let problem_rate_limit = err
