@@ -453,7 +453,7 @@ pub enum TriggerEventType {
     /// still holds. Once the parent order has ended, the position can no
     /// longer grow: an attached leg whose exit is then below the minimums ends
     /// with EVENT_FAILED and TRIGGER_FAILURE_REASON_MIN_NOTIONAL or
-    /// TRIGGER_FAILURE_REASON_MIN_QUANTITY instead (orders.v1.RiskPolicy).
+    /// TRIGGER_FAILURE_REASON_MIN_QTY instead (orders.v1.RiskPolicy).
     /// Not terminal: the trigger keeps its status. child_seq names
     /// the refused attempt, which placed no child order, and fire_refusal_reason
     /// says why; the next fire takes the next child_seq.
@@ -474,20 +474,24 @@ pub enum TriggerEventType {
     /// self-trade prevention. Read each level's own child order for its
     /// rejection.
     EVENT_FIRE_REFUSED = 7i32,
-    /// The order a take-profit, stop-loss or trailing stop placed when it fired,
-    /// an OCO's leg or one attached to an order, was amended or replaced with
-    /// ModifyOrder and is still working. child_order_id names the leg's working
-    /// order right after the change: the same order after an amend, the
-    /// replacement after a replace. That order may end later, so GetOpenOrders
-    /// with the leg's trigger_id gives the order working now. child_seq is the
-    /// fire's. Not terminal: the leg keeps its
-    /// status, its configuration and qty_scaled, the position it protects.
-    /// Quantity taken off the order stays protected: while the order works, the
-    /// other leg protects it, and once the order ends the leg protects it again,
-    /// at its own configuration. Read the working order's price and
-    /// remaining quantity from the order itself. A repeated delivery of the same
-    /// change publishes no second event, and an order amended to no remaining
-    /// quantity ends instead.
+    /// Recorded when the order a take-profit, stop-loss or trailing stop placed
+    /// when it fired, an OCO's leg or one attached to an order, is amended to a
+    /// new quantity or replaced with ModifyOrder, or cut by self-trade prevention
+    /// in DECREMENT mode as maker or taker, and the change leaves it quantity to
+    /// fill. After an amend or a cut, a leg that ends in the same step publishes
+    /// only its end. child_order_id names the leg's order right after the
+    /// change: the same order after an amend or a cut, the replacement after a
+    /// replace, which may already have filled. The event does not report what
+    /// happened to the leg next: a later fire is its own EVENT_FIRED, and the
+    /// leg's completion shows in its status. GetOpenOrders with the leg's
+    /// trigger_id gives the order working now, if any. child_seq is the fire's.
+    /// Not terminal: the leg keeps its status, its configuration and qty_scaled,
+    /// the position it protects. Quantity taken off the order stays protected:
+    /// while the order works, the other leg protects it, and once the order ends
+    /// the leg protects it again, at its own configuration. Read the working
+    /// order's price and remaining quantity from the order itself. A repeated
+    /// delivery of the same change publishes no second event, and an order
+    /// amended or cut to no remaining quantity ends instead.
     EVENT_EXIT_MODIFIED = 8i32,
 }
 impl TriggerEventType {
@@ -1073,214 +1077,229 @@ impl ::buffa::Enumeration for TriggerCancelReason {
         ]
     }
 }
-/// TriggerFailureReason identifies why an admitted trigger became failed.
+/// TriggerFailureReason identifies why an admitted trigger became failed, or
+/// why one of its fires placed no order. Each value has the number and, after
+/// its prefix, the name of the orders.v1.ErrorCode of the same cause, so one
+/// switch over ErrorCode numbers reads triggers, orders and the trading
+/// WebSocket alike. A cause with no value here reads as
+/// TRIGGER_FAILURE_REASON_INTERNAL_ERROR.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
 pub enum TriggerFailureReason {
     /// No failure reason was provided.
     TRIGGER_FAILURE_REASON_UNSPECIFIED = 0i32,
+    /// The account did not have enough available funds for the child order.
+    TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS = 3i32,
     /// The requested trading pair was not recognized.
-    TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL = 1i32,
-    /// The trading pair was not accepting new orders.
-    TRIGGER_FAILURE_REASON_PAIR_DISABLED = 2i32,
+    TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL = 4i32,
+    /// The trigger's limit price was not valid, including a buy trailing stop's
+    /// maximum price below the price it watches (the last traded price or the
+    /// index price) when it was placed without an activation price.
+    TRIGGER_FAILURE_REASON_BAD_PRICE = 5i32,
+    /// The child order sizing fields did not form a valid sizing request.
+    TRIGGER_FAILURE_REASON_BAD_QTY = 6i32,
     /// The child order value was below the pair's minimum notional. An attached
     /// take-profit, stop-loss or trailing stop also ends with it, without
     /// firing, when its parent order ends with a filled quantity whose exit
     /// would be below the minimum order value (orders.v1.RiskPolicy).
-    TRIGGER_FAILURE_REASON_MIN_NOTIONAL = 3i32,
-    /// The child order price was not aligned to the pair's tick size.
-    TRIGGER_FAILURE_REASON_TICK_SIZE = 4i32,
-    /// The account did not have enough available funds for the child order.
-    TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS = 5i32,
-    /// The child order would have exceeded an account risk limit.
-    TRIGGER_FAILURE_REASON_RISK_LIMIT = 6i32,
-    /// The child order reused a client order ID that was already accepted.
-    TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID = 7i32,
-    /// The market refused a child order in halted, cancel-only or reduce-only
-    /// trading. This refusal ends a TWAP as failed. A POV that receives it
-    /// stays running and can resume sending slices before its deadline.
-    TRIGGER_FAILURE_REASON_MARKET_HALTED = 8i32,
-    /// The market could not accept the child order at that time.
-    TRIGGER_FAILURE_REASON_ENGINE_BUSY = 9i32,
-    /// The account associated with the trigger was not recognized.
-    TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN = 10i32,
-    /// An order referenced by the trigger was not found.
-    TRIGGER_FAILURE_REASON_ORDER_UNKNOWN = 11i32,
-    /// The post-only child order would have immediately taken liquidity.
-    TRIGGER_FAILURE_REASON_POST_ONLY_CROSS = 12i32,
-    /// The reduce-only child order would not have reduced the position.
-    TRIGGER_FAILURE_REASON_REDUCE_ONLY_BLOCKED = 13i32,
-    /// The child order price was outside the allowed market price band.
-    TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION = 14i32,
-    /// The market child order exceeded the configured execution cap.
-    TRIGGER_FAILURE_REASON_MARKET_CAP_VIOLATION = 15i32,
-    /// The order book had no liquidity available for the child order.
-    TRIGGER_FAILURE_REASON_EMPTY_BOOK = 16i32,
-    /// The order book could not fill the entire fill-or-kill child order.
-    TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY = 17i32,
-    /// The selected fee asset was not permitted for the child order.
-    TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED = 18i32,
-    /// A current market price was unavailable for sizing or validation.
-    TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE = 19i32,
-    /// The quote used to size or validate the child order was no longer current.
-    TRIGGER_FAILURE_REASON_STALE_QUOTE = 20i32,
-    /// The child order quantity was below the pair's minimum quantity.
-    TRIGGER_FAILURE_REASON_MIN_QUANTITY = 21i32,
+    TRIGGER_FAILURE_REASON_MIN_NOTIONAL = 7i32,
     /// The child order quantity was not aligned to the pair's step size.
-    TRIGGER_FAILURE_REASON_STEP_SIZE = 22i32,
-    /// The child order sizing fields did not form a valid sizing request.
-    TRIGGER_FAILURE_REASON_INVALID_SIZING = 23i32,
-    /// The maximum quote debit could not fund the minimum valid child order.
-    TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL = 24i32,
-    /// The applicable fee rate exceeded the maximum accepted by the trigger.
-    TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED = 25i32,
-    /// The child order's time in force was not accepted.
-    TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE = 26i32,
+    TRIGGER_FAILURE_REASON_QTY_STEP_SIZE = 8i32,
+    /// The child order reused a client order ID that was already accepted.
+    TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID = 9i32,
+    /// The market could not accept the child order at that time.
+    TRIGGER_FAILURE_REASON_UNAVAILABLE = 10i32,
+    /// The selected fee asset was not permitted for the child order.
+    TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED = 15i32,
+    /// The trading pair was not accepting new orders.
+    TRIGGER_FAILURE_REASON_PAIR_DISABLED = 16i32,
+    /// An order referenced by the trigger was not found.
+    TRIGGER_FAILURE_REASON_ORDER_UNKNOWN = 17i32,
+    /// An internal invariant or processing failure caused the trigger to fail.
+    TRIGGER_FAILURE_REASON_INTERNAL_ERROR = 18i32,
+    /// Account policy did not permit trading in this market.
+    TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY = 20i32,
+    /// The child order would have exceeded the policy notional limit.
+    TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL = 21i32,
+    /// Account policy had halted trading.
+    TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED = 22i32,
+    /// Account policy did not permit spot trading.
+    TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY = 23i32,
+    /// The child order price was not aligned to the pair's tick size.
+    TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE = 30i32,
+    /// The child order quantity was below the pair's minimum quantity.
+    TRIGGER_FAILURE_REASON_MIN_QTY = 31i32,
+    /// The child order would have exceeded the policy open-order limit.
+    TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS = 34i32,
+    /// The requested modification required replacing the trigger instead.
+    TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE = 35i32,
+    /// An idempotency key was reused with different request details.
+    TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE = 36i32,
+    /// A current market price was unavailable for sizing or validation.
+    TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE = 37i32,
     /// The configured trigger price was invalid.
     TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID = 40i32,
     /// The selected trigger price source was not supported.
     TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED = 41i32,
     /// The configured trailing distance was invalid.
     TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID = 42i32,
-    /// The requested modification required replacing the trigger instead.
-    TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE = 43i32,
-    /// The referenced order had already reached a terminal state.
-    TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL = 44i32,
-    /// An idempotency key was reused with different request details.
-    TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE = 45i32,
-    /// The request exceeded an applicable rate limit.
-    TRIGGER_FAILURE_REASON_RATE_LIMITED = 46i32,
-    /// Account policy did not permit spot trading.
-    TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY = 47i32,
-    /// Account policy did not permit trading in this market.
-    TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY = 48i32,
-    /// The child order would have exceeded the policy notional limit.
-    TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL = 49i32,
-    /// The child order would have exceeded the policy open-order limit.
-    TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS = 50i32,
-    /// Account policy had halted trading.
-    TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED = 51i32,
     /// The maximum slippage could not produce a valid execution price bound.
-    TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID = 53i32,
-    /// The child order's identifier was already in use by another order.
-    TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID = 57i32,
-    /// The child order quantity was above the pair's maximum.
-    TRIGGER_FAILURE_REASON_MAX_QUANTITY = 60i32,
-    /// The child order notional was above the pair's maximum.
-    TRIGGER_FAILURE_REASON_MAX_NOTIONAL = 61i32,
+    TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID = 48i32,
+    /// The market accepted cancellations only when the trigger fired, so the
+    /// fire placed no order. An attached take-profit, stop-loss or trailing stop
+    /// stays active and fires again once the market trades.
+    TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY = 52i32,
     /// The market took only post-only orders when the trigger fired.
-    TRIGGER_FAILURE_REASON_PAIR_POST_ONLY = 62i32,
-    /// The account had its maximum number of open orders.
-    TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL = 64i32,
-    /// The account had its maximum number of resting orders in this market when
-    /// a limit TWAP slice was due.
-    TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR = 65i32,
-    /// The child order's self-trade prevention mode was not accepted.
-    TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED = 66i32,
-    /// The trading pair was busy with the account's earlier requests.
-    TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED = 67i32,
-    /// The market does not support a trigger of this shape, including a
-    /// trailing stop whose child order is not a market order when it fires.
-    TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED = 68i32,
-    /// The market's reference quote was too old to price the market child order.
-    TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE = 69i32,
-    /// The market's reference quote could not be used to price the market child
-    /// order.
-    TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY = 70i32,
-    /// The trigger's quantity was not valid.
-    TRIGGER_FAILURE_REASON_QTY_INVALID = 103i32,
-    /// The trigger's limit price was not valid, including a buy trailing stop's
-    /// maximum price below the price it watches (the last traded price or the
-    /// index price) when it was placed without an activation price.
-    TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID = 104i32,
-    /// The TWAP interval was not valid.
-    TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID = 105i32,
-    /// The ladder's price range was too narrow for its number of levels.
-    TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW = 106i32,
-    /// The ladder's number of levels was not valid.
-    TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID = 107i32,
-    /// The order carried more attached legs than allowed.
-    TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED = 108i32,
-    /// The market held its maximum number of price levels.
-    TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED = 109i32,
-    /// The account had too many filled orders whose settlement had not completed.
-    TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED = 110i32,
-    /// The account reserved its maximum number of client order IDs.
-    TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED = 111i32,
+    TRIGGER_FAILURE_REASON_PAIR_POST_ONLY = 53i32,
+    /// The market accepted no new spot orders when the trigger fired, so the
+    /// fire placed no order. An attached take-profit, stop-loss or trailing stop
+    /// stays active and fires again once the market trades.
+    TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY = 54i32,
+    /// The child order would have exceeded an account risk limit.
+    TRIGGER_FAILURE_REASON_RISK_LIMIT = 55i32,
+    /// The market refused a child order in halted, cancel-only or reduce-only
+    /// trading. This refusal ends a TWAP as failed. A POV that receives it
+    /// stays running and can resume sending slices before its deadline.
+    TRIGGER_FAILURE_REASON_MARKET_HALTED = 56i32,
+    /// The account associated with the trigger was not recognized.
+    TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN = 57i32,
+    /// The post-only child order would have immediately taken liquidity.
+    TRIGGER_FAILURE_REASON_POST_ONLY_CROSS = 58i32,
+    /// The reduce-only child order would not have reduced the position.
+    TRIGGER_FAILURE_REASON_REDUCE_ONLY_BLOCKED = 59i32,
+    /// The child order price was outside the allowed market price band.
+    TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION = 60i32,
+    /// The market child order exceeded the configured execution cap.
+    TRIGGER_FAILURE_REASON_MARKET_CAP_VIOLATION = 61i32,
+    /// The order book had no liquidity available for the child order.
+    TRIGGER_FAILURE_REASON_EMPTY_BOOK = 62i32,
+    /// The order book could not fill the entire fill-or-kill child order.
+    TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY = 63i32,
+    /// The referenced order had already reached a terminal state.
+    TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL = 64i32,
+    /// The quote used to size or validate the child order was no longer current.
+    TRIGGER_FAILURE_REASON_STALE_QUOTE = 65i32,
+    /// The maximum quote debit could not fund the minimum valid child order.
+    TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL = 68i32,
+    /// The request exceeded an applicable rate limit.
+    TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED = 69i32,
+    /// The child order quantity was above the pair's maximum.
+    TRIGGER_FAILURE_REASON_MAX_QTY = 74i32,
+    /// The child order notional was above the pair's maximum.
+    TRIGGER_FAILURE_REASON_MAX_NOTIONAL = 75i32,
     /// The child order's identifier was not valid.
-    TRIGGER_FAILURE_REASON_INVALID_ORDER_ID = 112i32,
-    /// The child order's identifier was held by a different order.
-    TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT = 113i32,
-    /// The child order's side was not valid.
-    TRIGGER_FAILURE_REASON_INVALID_SIDE = 114i32,
-    /// The child order's type was not valid.
-    TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE = 115i32,
-    /// The child order's self-trade prevention mode was not valid.
-    TRIGGER_FAILURE_REASON_INVALID_STP_MODE = 116i32,
-    /// The child order's flags were not valid.
-    TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS = 117i32,
-    /// The child order would take the total quantity resting at its price past
-    /// the most a price level can hold, even if some quantity still fits; it was
-    /// not placed.
-    TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT = 121i32,
+    TRIGGER_FAILURE_REASON_INVALID_ORDER_ID = 80i32,
     /// A ladder's fills would have gone past its total quantity, so the ladder
     /// ended. Each level can be raised up to its planned quantity, never above
     /// it.
-    TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED = 122i32,
-    /// The market held its maximum number of triggers.
-    TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED = 140i32,
-    /// The account used every order identifier available to it in this market.
-    TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED = 144i32,
-    /// The fees that apply to the child order could not be determined.
-    TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE = 146i32,
-    /// The account's trading policy could not be evaluated.
-    TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE = 148i32,
-    /// The trigger could not be installed on its market's current route.
-    TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID = 164i32,
-    /// The client trigger ID was not valid.
-    TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID = 165i32,
-    /// The trigger direction was not valid.
-    TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID = 166i32,
+    TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED = 81i32,
+    /// The account had too many filled orders whose settlement had not completed.
+    TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED = 84i32,
+    /// The order carried more attached legs than allowed.
+    TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED = 86i32,
     /// The fee asset was not valid.
-    TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID = 167i32,
+    TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID = 87i32,
     /// The trigger's maximum fee rate was not valid.
-    TRIGGER_FAILURE_REASON_FEE_CEILING_INVALID = 168i32,
+    TRIGGER_FAILURE_REASON_FEE_CEILING_INVALID = 88i32,
     /// The trigger set a field that must be left unset.
-    TRIGGER_FAILURE_REASON_UNSUPPORTED_FIELD_SET = 169i32,
+    TRIGGER_FAILURE_REASON_UNSUPPORTED_FIELD_SET = 89i32,
     /// The trigger could not fire again.
-    TRIGGER_FAILURE_REASON_TRIGGER_FIRE_LIMIT_REACHED = 176i32,
+    TRIGGER_FAILURE_REASON_TRIGGER_FIRE_LIMIT_REACHED = 90i32,
     /// The trigger's condition flags were not valid.
-    TRIGGER_FAILURE_REASON_CONDITION_FLAGS_INVALID = 202i32,
+    TRIGGER_FAILURE_REASON_CONDITION_FLAGS_INVALID = 91i32,
     /// The trigger set a condition parameter its condition does not take.
-    TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET = 203i32,
-    /// The trigger's slippage bound in ticks was not valid.
-    TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID = 204i32,
-    /// The trigger's slippage bound in basis points was not valid.
-    TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID = 205i32,
-    /// The trigger set both slippage bounds where only one is accepted.
-    TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT = 206i32,
-    /// The trigger set a slippage bound on a LIMIT child order.
-    TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET = 207i32,
-    /// The venue could not admit the account to this market.
-    TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED = 216i32,
-    /// The trigger's order type isn't taken while the market is in an auction
-    /// call.
-    TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION = 225i32,
-    /// The trigger's post-only order isn't taken while the market is in an auction
-    /// call.
-    TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION = 226i32,
+    TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET = 92i32,
     /// The market had no room for another TWAP or POV order.
-    TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED = 227i32,
+    TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED = 93i32,
     /// The trigger's child order did not match the order the trigger requested,
     /// so the trigger failed and the child order was canceled.
-    TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT = 235i32,
+    TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT = 94i32,
+    /// The trigger watches the index price and the market has no index price.
+    TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE = 99i32,
+    /// The account's cancel-all, or its dead-man switch, with triggers included
+    /// was stopping the trigger, so the fire placed no order; the trigger then
+    /// ends canceled with reason TRIGGER_CANCEL_REASON_CANCEL_ALL. Only on
+    /// EVENT_FIRE_REFUSED.
+    TRIGGER_FAILURE_REASON_TRIGGER_STOPPING = 100i32,
+    /// The child order would take the total quantity resting at its price past
+    /// the most a price level can hold, even if some quantity still fits; it was
+    /// not placed.
+    TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT = 127i32,
+    /// The market's reference quote was too old to price the market child order.
+    TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE = 200i32,
+    /// The market's reference quote could not be used to price the market child
+    /// order.
+    TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY = 201i32,
+    /// The child order's time in force was not accepted.
+    TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE = 202i32,
+    /// The child order's identifier was already in use by another order.
+    TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID = 204i32,
+    /// The account had its maximum number of open orders.
+    TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL = 205i32,
+    /// The child order's self-trade prevention mode was not accepted.
+    TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED = 206i32,
+    /// The trading pair was busy with the account's earlier requests.
+    TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED = 207i32,
+    /// The market held its maximum number of price levels.
+    TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED = 208i32,
+    /// The account reserved its maximum number of client order IDs.
+    TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED = 209i32,
+    /// The child order's identifier was held by a different order.
+    TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT = 210i32,
+    /// The child order's side was not valid.
+    TRIGGER_FAILURE_REASON_INVALID_SIDE = 211i32,
+    /// The child order's type was not valid.
+    TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE = 212i32,
+    /// The child order's self-trade prevention mode was not valid.
+    TRIGGER_FAILURE_REASON_INVALID_STP_MODE = 213i32,
+    /// The child order's flags were not valid.
+    TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS = 214i32,
+    /// The account used every order identifier available to it in this market.
+    TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED = 218i32,
+    /// The fees that apply to the child order could not be determined.
+    TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE = 220i32,
+    /// The account's trading policy could not be evaluated.
+    TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE = 221i32,
+    /// The venue could not admit the account to this market.
+    TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED = 235i32,
+    /// The market does not support a trigger of this shape, including a
+    /// trailing stop whose child order is not a market order when it fires.
+    TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED = 240i32,
+    /// The trigger direction was not valid.
+    TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID = 242i32,
+    /// The trigger's quantity was not valid.
+    TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID = 243i32,
+    /// The trigger could not be installed on its market's current route.
+    TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID = 245i32,
+    /// The client trigger ID was not valid.
+    TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID = 249i32,
+    /// The trigger's slippage bound in ticks was not valid.
+    TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID = 251i32,
+    /// The trigger's slippage bound in basis points was not valid.
+    TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID = 252i32,
+    /// The market held its maximum number of triggers.
+    TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED = 254i32,
+    /// The trigger set a slippage bound on a LIMIT child order.
+    TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET = 267i32,
+    /// The trigger set both slippage bounds where only one is accepted.
+    TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT = 268i32,
+    /// The TWAP interval was not valid.
+    TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID = 269i32,
+    /// The ladder's price range was too narrow for its number of levels.
+    TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW = 271i32,
+    /// The ladder's number of levels was not valid.
+    TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID = 272i32,
     /// The market's order limits weren't set yet when the trigger fired.
-    TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE = 238i32,
+    TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE = 273i32,
+    /// The trigger's order type isn't taken while the market is in an auction
+    /// call.
+    TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION = 274i32,
+    /// The trigger's post-only order isn't taken while the market is in an auction
+    /// call.
+    TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION = 275i32,
     /// The account was under an automatic repair, so the fire was retried
     /// shortly instead of placing its child order.
-    TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING = 239i32,
-    /// The trigger watches the index price and the market has no index price.
-    TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE = 241i32,
+    TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING = 300i32,
     /// The trigger price, or a trailing stop's activation price, was already
     /// reached by the price the trigger watches (at or past it) when the trigger
     /// took effect, a few milliseconds after it was submitted, so the trigger
@@ -1288,15 +1307,10 @@ pub enum TriggerFailureReason {
     /// its reserved funds were released. A price that reaches it after the
     /// trigger is armed, or for a trailing stop created, fires or activates the
     /// trigger normally.
-    TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY = 244i32,
-    /// The market accepted cancellations only when the trigger fired, so the
-    /// fire placed no order. An attached take-profit, stop-loss or trailing stop
-    /// stays active and fires again once the market trades.
-    TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY = 246i32,
-    /// The market accepted no new spot orders when the trigger fired, so the
-    /// fire placed no order. An attached take-profit, stop-loss or trailing stop
-    /// stays active and fires again once the market trades.
-    TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY = 247i32,
+    TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY = 302i32,
+    /// The account had its maximum number of resting orders in this market when
+    /// a limit TWAP slice was due.
+    TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR = 306i32,
     /// Self-trade prevention expired the order of an attached take-profit,
     /// stop-loss or trailing stop because it would have traded with another of
     /// the account's resting orders. Reported only as a fire refusal reason
@@ -1304,69 +1318,143 @@ pub enum TriggerFailureReason {
     /// updates do not fire it while the other order is first in line at the best
     /// price; once that order is gone or no longer first there, it fires again if
     /// its trigger condition still holds.
-    TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED = 249i32,
-    /// The account's cancel-all, or its dead-man switch, with triggers included
-    /// was stopping the trigger, so the fire placed no order; the trigger then
-    /// ends canceled with reason TRIGGER_CANCEL_REASON_CANCEL_ALL. Only on
-    /// EVENT_FIRE_REFUSED.
-    TRIGGER_FAILURE_REASON_TRIGGER_STOPPING = 263i32,
+    TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED = 307i32,
     /// The POV order's participation rate was outside 100 to 5000 basis points.
-    TRIGGER_FAILURE_REASON_POV_RATE_INVALID = 254i32,
+    TRIGGER_FAILURE_REASON_POV_RATE_INVALID = 316i32,
     /// The POV order's duration was outside 60000 to 86400000 milliseconds.
-    TRIGGER_FAILURE_REASON_POV_DURATION_INVALID = 255i32,
+    TRIGGER_FAILURE_REASON_POV_DURATION_INVALID = 317i32,
     /// A standalone OCO leg's fourth admitted exit order ended with quantity still
     /// left to trade. That leg failed and places no more exits. The other leg can
     /// still protect the remainder while it is running. A paused leg protects
     /// nothing until it is resumed. When the last leg ends, the OCO releases its
     /// remaining reserve and ceases to protect any untraded quantity.
-    TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT = 318i32,
+    TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT = 331i32,
     /// The market's order book held its maximum number of resting orders, so
     /// the child order could not rest.
-    TRIGGER_FAILURE_REASON_CELL_BOOK_FULL = 322i32,
+    TRIGGER_FAILURE_REASON_CELL_BOOK_FULL = 338i32,
     /// The TWAP's slice size variance was above 2000 basis points.
-    TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID = 329i32,
-    /// The terminal state did not contain a failure reason.
-    TRIGGER_FAILURE_REASON_MISSING_REASON_CODE = 998i32,
-    /// An internal invariant or processing failure caused the trigger to fail.
-    TRIGGER_FAILURE_REASON_INTERNAL_ERROR = 999i32,
+    TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID = 343i32,
+    /// The account has borrowed, and the child order, which adds risk, would
+    /// have left its collateral below the initial margin its debt needs. The
+    /// trigger failed and placed no child order.
+    TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN = 355i32,
+    /// The account has borrowed, and a price needed to check the child order's
+    /// margin was not available or not current. Reported as a fire refusal
+    /// (EVENT_FIRE_REFUSED): the trigger stays active and fires again shortly.
+    TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE = 356i32,
+    /// The account has borrowed or lends in a lending pool whose current state
+    /// could not be read, so the child order's margin could not be checked.
+    /// Reported as a fire refusal (EVENT_FIRE_REFUSED): the trigger stays active
+    /// and fires again shortly.
+    TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE = 357i32,
+    /// The account was being liquidated when the trigger fired, so its order was
+    /// not placed. The trigger ended and its reserved funds were released.
+    TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING = 359i32,
+    /// The account has borrowed, and its balance could not be confirmed, so the
+    /// child order's margin could not be checked. Reported as a fire refusal
+    /// (EVENT_FIRE_REFUSED): the trigger stays active and fires again shortly.
+    TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE = 360i32,
 }
 impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Unspecified: Self = Self::TRIGGER_FAILURE_REASON_UNSPECIFIED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const UnknownSymbol: Self = Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PairDisabled: Self = Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MinNotional: Self = Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TICK_SIZE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const TickSize: Self = Self::TRIGGER_FAILURE_REASON_TICK_SIZE;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const InsufficientFunds: Self = Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_RISK_LIMIT`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const RiskLimit: Self = Self::TRIGGER_FAILURE_REASON_RISK_LIMIT;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID`]; `Debug` prints the variant name.
+    pub const UnknownSymbol: Self = Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_BAD_PRICE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const DuplicateClientId: Self = Self::TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MARKET_HALTED`]; `Debug` prints the variant name.
+    pub const BadPrice: Self = Self::TRIGGER_FAILURE_REASON_BAD_PRICE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_BAD_QTY`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const MarketHalted: Self = Self::TRIGGER_FAILURE_REASON_MARKET_HALTED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ENGINE_BUSY`]; `Debug` prints the variant name.
+    pub const BadQty: Self = Self::TRIGGER_FAILURE_REASON_BAD_QTY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const EngineBusy: Self = Self::TRIGGER_FAILURE_REASON_ENGINE_BUSY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN`]; `Debug` prints the variant name.
+    pub const MinNotional: Self = Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_QTY_STEP_SIZE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const AccountUnknown: Self = Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN;
+    pub const QtyStepSize: Self = Self::TRIGGER_FAILURE_REASON_QTY_STEP_SIZE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ConflictDuplicateClientOrderId: Self = Self::TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unavailable: Self = Self::TRIGGER_FAILURE_REASON_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FeeAssetNotAllowed: Self = Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairDisabled: Self = Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const OrderUnknown: Self = Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InternalError: Self = Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PolicyMarketDeny: Self = Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PolicyMaxNotional: Self = Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PolicyTradingHalted: Self = Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PolicySpotTradeDeny: Self = Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PriceTickSize: Self = Self::TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MIN_QTY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MinQty: Self = Self::TRIGGER_FAILURE_REASON_MIN_QTY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PolicyMaxOpenOrders: Self = Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ModificationRequiresReplace: Self = Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ConflictIdempotencyKeyReuse: Self = Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MarketPriceUnavailable: Self = Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerPriceInvalid: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerPriceSourceUnsupported: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TrailingDistanceInvalid: Self = Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MaxSlippageInvalid: Self = Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairCancelOnly: Self = Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairPostOnly: Self = Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairReduceOnly: Self = Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_RISK_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RiskLimit: Self = Self::TRIGGER_FAILURE_REASON_RISK_LIMIT;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MARKET_HALTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MarketHalted: Self = Self::TRIGGER_FAILURE_REASON_MARKET_HALTED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AccountUnknown: Self = Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POST_ONLY_CROSS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PostOnlyCross: Self = Self::TRIGGER_FAILURE_REASON_POST_ONLY_CROSS;
@@ -1385,177 +1473,36 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const FokInsufficientLiquidity: Self = Self::TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FeeAssetNotAllowed: Self = Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MarketPriceUnavailable: Self = Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_STALE_QUOTE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const StaleQuote: Self = Self::TRIGGER_FAILURE_REASON_STALE_QUOTE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MIN_QUANTITY`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MinQuantity: Self = Self::TRIGGER_FAILURE_REASON_MIN_QUANTITY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_STEP_SIZE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const StepSize: Self = Self::TRIGGER_FAILURE_REASON_STEP_SIZE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_SIZING`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const InvalidSizing: Self = Self::TRIGGER_FAILURE_REASON_INVALID_SIZING;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const QuoteSizeTooSmall: Self = Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FeeCeilingExceeded: Self = Self::TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const InvalidTimeInForce: Self = Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const TriggerPriceInvalid: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const TriggerPriceSourceUnsupported: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const TrailingDistanceInvalid: Self = Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const ModificationRequiresReplace: Self = Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const OrderAlreadyTerminal: Self = Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_STALE_QUOTE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const ConflictIdempotencyKeyReuse: Self = Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_RATE_LIMITED`]; `Debug` prints the variant name.
+    pub const StaleQuote: Self = Self::TRIGGER_FAILURE_REASON_STALE_QUOTE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const RateLimited: Self = Self::TRIGGER_FAILURE_REASON_RATE_LIMITED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY`]; `Debug` prints the variant name.
+    pub const QuoteSizeTooSmall: Self = Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const PolicySpotTradeDeny: Self = Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY`]; `Debug` prints the variant name.
+    pub const RateLimitExceeded: Self = Self::TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_QTY`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const PolicyMarketDeny: Self = Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PolicyMaxNotional: Self = Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PolicyMaxOpenOrders: Self = Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PolicyTradingHalted: Self = Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MaxSlippageInvalid: Self = Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const DuplicateOrderId: Self = Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_QUANTITY`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MaxQuantity: Self = Self::TRIGGER_FAILURE_REASON_MAX_QUANTITY;
+    pub const MaxQty: Self = Self::TRIGGER_FAILURE_REASON_MAX_QTY;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_NOTIONAL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MaxNotional: Self = Self::TRIGGER_FAILURE_REASON_MAX_NOTIONAL;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PairPostOnly: Self = Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MaxOpenOrdersTotal: Self = Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MaxOpenOrdersPerPair: Self = Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const StpModeNotAllowed: Self = Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PairBacklogged: Self = Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const ModeNotSupported: Self = Self::TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MarketQuoteStale: Self = Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MarketQuoteUnhealthy: Self = Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_QTY_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const QtyInvalid: Self = Self::TRIGGER_FAILURE_REASON_QTY_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const LimitPriceInvalid: Self = Self::TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const TwapIntervalInvalid: Self = Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const LadderRangeTooNarrow: Self = Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const LadderLevelsInvalid: Self = Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const AttachedLegsExceeded: Self = Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PriceLevelsExhausted: Self = Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const SettlementBacklogged: Self = Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const ClientOrderIdsExhausted: Self = Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_ID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const InvalidOrderId: Self = Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_ID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const OrderIdConflict: Self = Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_SIDE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const InvalidSide: Self = Self::TRIGGER_FAILURE_REASON_INVALID_SIDE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const InvalidOrderType: Self = Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const InvalidStpMode: Self = Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const InvalidOrderFlags: Self = Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PriceLevelQuantityLimit: Self = Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ChildQtyRaiseNotAllowed: Self = Self::TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const TriggersExhausted: Self = Self::TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED`]; `Debug` prints the variant name.
+    pub const SettlementBacklogged: Self = Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const OrderSequenceExhausted: Self = Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FeeScheduleUnavailable: Self = Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PolicyUnavailable: Self = Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const AccountRoutingInvalid: Self = Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const ClientTriggerIdInvalid: Self = Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const TriggerDirectionInvalid: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID;
+    pub const AttachedLegsExceeded: Self = Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const FeeAssetInvalid: Self = Self::TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID;
@@ -1574,57 +1521,135 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ConditionParameterSet: Self = Self::TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const SlippageTicksInvalid: Self = Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const SlippageBpsInvalid: Self = Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const SlippageBoundsConflict: Self = Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const LimitChildSlippageSet: Self = Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const NewAccountCapacityReached: Self = Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const OrderTypeNotAllowedInAuction: Self = Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PostOnlyNotAllowedInAuction: Self = Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TwapCapacityReached: Self = Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ChildOrderInconsistent: Self = Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const OrderLimitsUnavailable: Self = Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const AccountRepairing: Self = Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const IndexPriceUnavailable: Self = Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const TriggerWouldTriggerImmediately: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PairCancelOnly: Self = Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PairReduceOnly: Self = Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const SelfTradePrevented: Self = Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TriggerStopping: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PriceLevelQuantityLimit: Self = Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MarketQuoteStale: Self = Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MarketQuoteUnhealthy: Self = Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InvalidTimeInForce: Self = Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const DuplicateOrderId: Self = Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MaxOpenOrdersTotal: Self = Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const StpModeNotAllowed: Self = Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairBacklogged: Self = Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PriceLevelsExhausted: Self = Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ClientOrderIdsExhausted: Self = Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OrderIdConflict: Self = Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_SIDE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InvalidSide: Self = Self::TRIGGER_FAILURE_REASON_INVALID_SIDE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InvalidOrderType: Self = Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InvalidStpMode: Self = Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InvalidOrderFlags: Self = Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OrderSequenceExhausted: Self = Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FeeScheduleUnavailable: Self = Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PolicyUnavailable: Self = Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NewAccountCapacityReached: Self = Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerTypeNotSupported: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerDirectionInvalid: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerQtyInvalid: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AccountRoutingInvalid: Self = Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ClientTriggerIdInvalid: Self = Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SlippageTicksInvalid: Self = Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SlippageBpsInvalid: Self = Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerCapacityReached: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LimitChildSlippageSet: Self = Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SlippageBoundsConflict: Self = Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TwapIntervalInvalid: Self = Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LadderRangeTooNarrow: Self = Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LadderLevelsInvalid: Self = Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OrderLimitsUnavailable: Self = Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OrderTypeNotAllowedInAuction: Self = Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PostOnlyNotAllowedInAuction: Self = Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AccountRepairing: Self = Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerWouldTriggerImmediately: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MaxOpenOrdersPerPair: Self = Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SelfTradePrevented: Self = Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PovRateInvalid: Self = Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID;
@@ -1640,12 +1665,21 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TwapSizeVarianceInvalid: Self = Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const MissingReasonCode: Self = Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE;
-    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR`]; `Debug` prints the variant name.
+    pub const InsufficientMargin: Self = Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const InternalError: Self = Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR;
+    pub const IndexPriceStale: Self = Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingPoolUnavailable: Self = Self::TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AccountLiquidating: Self = Self::TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CapitalViewUnavailable: Self = Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE;
 }
 impl ::core::default::Default for TriggerFailureReason {
     fn default() -> Self {
@@ -1747,102 +1781,88 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             0i32 => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_UNSPECIFIED)
             }
-            1i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL)
-            }
-            2i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED)
-            }
             3i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL)
-            }
-            4i32 => ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_TICK_SIZE),
-            5i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS,
                 )
             }
-            6i32 => ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_RISK_LIMIT),
+            4i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL)
+            }
+            5i32 => ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_BAD_PRICE),
+            6i32 => ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_BAD_QTY),
             7i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID,
-                )
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL)
             }
             8i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MARKET_HALTED)
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_QTY_STEP_SIZE)
             }
             9i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_ENGINE_BUSY)
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID,
+                )
             }
             10i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN,
-                )
-            }
-            11i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN)
-            }
-            12i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POST_ONLY_CROSS,
-                )
-            }
-            13i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_REDUCE_ONLY_BLOCKED,
-                )
-            }
-            14i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION,
-                )
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_UNAVAILABLE)
             }
             15i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MARKET_CAP_VIOLATION,
-                )
-            }
-            16i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_EMPTY_BOOK)
-            }
-            17i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY,
-                )
-            }
-            18i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED,
                 )
             }
-            19i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE,
-                )
+            16i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED)
+            }
+            17i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN)
+            }
+            18i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR)
             }
             20i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_STALE_QUOTE)
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY,
+                )
             }
             21i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MIN_QUANTITY)
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL,
+                )
             }
-            22i32 => ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_STEP_SIZE),
+            22i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED,
+                )
+            }
             23i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INVALID_SIZING)
-            }
-            24i32 => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL,
+                    Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY,
                 )
             }
-            25i32 => {
+            30i32 => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED,
+                    Self::TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE,
                 )
             }
-            26i32 => {
+            31i32 => ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MIN_QTY),
+            34i32 => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE,
+                    Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS,
+                )
+            }
+            35i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE,
+                )
+            }
+            36i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE,
+                )
+            }
+            37i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE,
                 )
             }
             40i32 => {
@@ -1860,364 +1880,395 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID,
                 )
             }
-            43i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE,
-                )
-            }
-            44i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL,
-                )
-            }
-            45i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE,
-                )
-            }
-            46i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_RATE_LIMITED)
-            }
-            47i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY,
-                )
-            }
             48i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY,
-                )
-            }
-            49i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL,
-                )
-            }
-            50i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS,
-                )
-            }
-            51i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED,
-                )
-            }
-            53i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID,
                 )
             }
-            57i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID,
-                )
-            }
-            60i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MAX_QUANTITY)
-            }
-            61i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MAX_NOTIONAL)
-            }
-            62i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY)
-            }
-            64i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL,
-                )
-            }
-            65i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR,
-                )
-            }
-            66i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED,
-                )
-            }
-            67i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED,
-                )
-            }
-            68i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED,
-                )
-            }
-            69i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE,
-                )
-            }
-            70i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY,
-                )
-            }
-            103i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_QTY_INVALID)
-            }
-            104i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID,
-                )
-            }
-            105i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID,
-                )
-            }
-            106i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW,
-                )
-            }
-            107i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID,
-                )
-            }
-            108i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED,
-                )
-            }
-            109i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED,
-                )
-            }
-            110i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED,
-                )
-            }
-            111i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED,
-                )
-            }
-            112i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_ID,
-                )
-            }
-            113i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT,
-                )
-            }
-            114i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INVALID_SIDE)
-            }
-            115i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE,
-                )
-            }
-            116i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE,
-                )
-            }
-            117i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS,
-                )
-            }
-            121i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT,
-                )
-            }
-            122i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED,
-                )
-            }
-            140i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED,
-                )
-            }
-            144i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED,
-                )
-            }
-            146i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE,
-                )
-            }
-            148i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE,
-                )
-            }
-            164i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID,
-                )
-            }
-            165i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID,
-                )
-            }
-            166i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID,
-                )
-            }
-            167i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID,
-                )
-            }
-            168i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_FEE_CEILING_INVALID,
-                )
-            }
-            169i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_UNSUPPORTED_FIELD_SET,
-                )
-            }
-            176i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGER_FIRE_LIMIT_REACHED,
-                )
-            }
-            202i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CONDITION_FLAGS_INVALID,
-                )
-            }
-            203i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET,
-                )
-            }
-            204i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID,
-                )
-            }
-            205i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID,
-                )
-            }
-            206i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT,
-                )
-            }
-            207i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET,
-                )
-            }
-            216i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED,
-                )
-            }
-            225i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION,
-                )
-            }
-            226i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION,
-                )
-            }
-            227i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED,
-                )
-            }
-            235i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT,
-                )
-            }
-            238i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE,
-                )
-            }
-            239i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING,
-                )
-            }
-            241i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE,
-                )
-            }
-            244i32 => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
-                )
-            }
-            246i32 => {
+            52i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY,
                 )
             }
-            247i32 => {
+            53i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY)
+            }
+            54i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY,
                 )
             }
-            249i32 => {
+            55i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_RISK_LIMIT)
+            }
+            56i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MARKET_HALTED)
+            }
+            57i32 => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
+                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN,
                 )
             }
-            263i32 => {
+            58i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POST_ONLY_CROSS,
+                )
+            }
+            59i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_REDUCE_ONLY_BLOCKED,
+                )
+            }
+            60i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION,
+                )
+            }
+            61i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MARKET_CAP_VIOLATION,
+                )
+            }
+            62i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_EMPTY_BOOK)
+            }
+            63i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY,
+                )
+            }
+            64i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL,
+                )
+            }
+            65i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_STALE_QUOTE)
+            }
+            68i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL,
+                )
+            }
+            69i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED,
+                )
+            }
+            74i32 => ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MAX_QTY),
+            75i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MAX_NOTIONAL)
+            }
+            80i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_ID,
+                )
+            }
+            81i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED,
+                )
+            }
+            84i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED,
+                )
+            }
+            86i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED,
+                )
+            }
+            87i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID,
+                )
+            }
+            88i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_FEE_CEILING_INVALID,
+                )
+            }
+            89i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_UNSUPPORTED_FIELD_SET,
+                )
+            }
+            90i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_FIRE_LIMIT_REACHED,
+                )
+            }
+            91i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CONDITION_FLAGS_INVALID,
+                )
+            }
+            92i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET,
+                )
+            }
+            93i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED,
+                )
+            }
+            94i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT,
+                )
+            }
+            99i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE,
+                )
+            }
+            100i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
                 )
             }
+            127i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT,
+                )
+            }
+            200i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE,
+                )
+            }
+            201i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY,
+                )
+            }
+            202i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE,
+                )
+            }
+            204i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID,
+                )
+            }
+            205i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL,
+                )
+            }
+            206i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED,
+                )
+            }
+            207i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED,
+                )
+            }
+            208i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED,
+                )
+            }
+            209i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED,
+                )
+            }
+            210i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT,
+                )
+            }
+            211i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INVALID_SIDE)
+            }
+            212i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE,
+                )
+            }
+            213i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE,
+                )
+            }
+            214i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS,
+                )
+            }
+            218i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED,
+                )
+            }
+            220i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE,
+                )
+            }
+            221i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE,
+                )
+            }
+            235i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED,
+                )
+            }
+            240i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED,
+                )
+            }
+            242i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID,
+                )
+            }
+            243i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID,
+                )
+            }
+            245i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID,
+                )
+            }
+            249i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID,
+                )
+            }
+            251i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID,
+                )
+            }
+            252i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID,
+                )
+            }
             254i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED,
+                )
+            }
+            267i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET,
+                )
+            }
+            268i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT,
+                )
+            }
+            269i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID,
+                )
+            }
+            271i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW,
+                )
+            }
+            272i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID,
+                )
+            }
+            273i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE,
+                )
+            }
+            274i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION,
+                )
+            }
+            275i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION,
+                )
+            }
+            300i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING,
+                )
+            }
+            302i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
+                )
+            }
+            306i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR,
+                )
+            }
+            307i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
+                )
+            }
+            316i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
                 )
             }
-            255i32 => {
+            317i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
                 )
             }
-            318i32 => {
+            331i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
                 )
             }
-            322i32 => {
+            338i32 => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL)
             }
-            329i32 => {
+            343i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID,
                 )
             }
-            998i32 => {
+            355i32 => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
+                    Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN,
                 )
             }
-            999i32 => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR)
+            356i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE,
+                )
+            }
+            357i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE,
+                )
+            }
+            359i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING,
+                )
+            }
+            360i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE,
+                )
             }
             _ => ::core::option::Option::None,
         }
@@ -2230,36 +2281,95 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_UNSPECIFIED => {
                 "TRIGGER_FAILURE_REASON_UNSPECIFIED"
             }
+            Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS => {
+                "TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS"
+            }
             Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL => {
                 "TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL"
+            }
+            Self::TRIGGER_FAILURE_REASON_BAD_PRICE => "TRIGGER_FAILURE_REASON_BAD_PRICE",
+            Self::TRIGGER_FAILURE_REASON_BAD_QTY => "TRIGGER_FAILURE_REASON_BAD_QTY",
+            Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL => {
+                "TRIGGER_FAILURE_REASON_MIN_NOTIONAL"
+            }
+            Self::TRIGGER_FAILURE_REASON_QTY_STEP_SIZE => {
+                "TRIGGER_FAILURE_REASON_QTY_STEP_SIZE"
+            }
+            Self::TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID => {
+                "TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID"
+            }
+            Self::TRIGGER_FAILURE_REASON_UNAVAILABLE => {
+                "TRIGGER_FAILURE_REASON_UNAVAILABLE"
+            }
+            Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED => {
+                "TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED"
             }
             Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED => {
                 "TRIGGER_FAILURE_REASON_PAIR_DISABLED"
             }
-            Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL => {
-                "TRIGGER_FAILURE_REASON_MIN_NOTIONAL"
+            Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN => {
+                "TRIGGER_FAILURE_REASON_ORDER_UNKNOWN"
             }
-            Self::TRIGGER_FAILURE_REASON_TICK_SIZE => "TRIGGER_FAILURE_REASON_TICK_SIZE",
-            Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS => {
-                "TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS"
+            Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR => {
+                "TRIGGER_FAILURE_REASON_INTERNAL_ERROR"
+            }
+            Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY => {
+                "TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY"
+            }
+            Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL => {
+                "TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL"
+            }
+            Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED => {
+                "TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED"
+            }
+            Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY => {
+                "TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY"
+            }
+            Self::TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE => {
+                "TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE"
+            }
+            Self::TRIGGER_FAILURE_REASON_MIN_QTY => "TRIGGER_FAILURE_REASON_MIN_QTY",
+            Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS => {
+                "TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS"
+            }
+            Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE => {
+                "TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE"
+            }
+            Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE => {
+                "TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE"
+            }
+            Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE => {
+                "TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE"
+            }
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID => {
+                "TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED => {
+                "TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED"
+            }
+            Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID => {
+                "TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID => {
+                "TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY => {
+                "TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY"
+            }
+            Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY => {
+                "TRIGGER_FAILURE_REASON_PAIR_POST_ONLY"
+            }
+            Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY => {
+                "TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY"
             }
             Self::TRIGGER_FAILURE_REASON_RISK_LIMIT => {
                 "TRIGGER_FAILURE_REASON_RISK_LIMIT"
             }
-            Self::TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID => {
-                "TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID"
-            }
             Self::TRIGGER_FAILURE_REASON_MARKET_HALTED => {
                 "TRIGGER_FAILURE_REASON_MARKET_HALTED"
             }
-            Self::TRIGGER_FAILURE_REASON_ENGINE_BUSY => {
-                "TRIGGER_FAILURE_REASON_ENGINE_BUSY"
-            }
             Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN => {
                 "TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN"
-            }
-            Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN => {
-                "TRIGGER_FAILURE_REASON_ORDER_UNKNOWN"
             }
             Self::TRIGGER_FAILURE_REASON_POST_ONLY_CROSS => {
                 "TRIGGER_FAILURE_REASON_POST_ONLY_CROSS"
@@ -2279,174 +2389,33 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY => {
                 "TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY"
             }
-            Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED => {
-                "TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED"
-            }
-            Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE => {
-                "TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE"
+            Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL => {
+                "TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL"
             }
             Self::TRIGGER_FAILURE_REASON_STALE_QUOTE => {
                 "TRIGGER_FAILURE_REASON_STALE_QUOTE"
             }
-            Self::TRIGGER_FAILURE_REASON_MIN_QUANTITY => {
-                "TRIGGER_FAILURE_REASON_MIN_QUANTITY"
-            }
-            Self::TRIGGER_FAILURE_REASON_STEP_SIZE => "TRIGGER_FAILURE_REASON_STEP_SIZE",
-            Self::TRIGGER_FAILURE_REASON_INVALID_SIZING => {
-                "TRIGGER_FAILURE_REASON_INVALID_SIZING"
-            }
             Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL => {
                 "TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL"
             }
-            Self::TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED => {
-                "TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED"
+            Self::TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED => {
+                "TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED"
             }
-            Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE => {
-                "TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE"
-            }
-            Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID => {
-                "TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED => {
-                "TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED"
-            }
-            Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID => {
-                "TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE => {
-                "TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE"
-            }
-            Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL => {
-                "TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL"
-            }
-            Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE => {
-                "TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE"
-            }
-            Self::TRIGGER_FAILURE_REASON_RATE_LIMITED => {
-                "TRIGGER_FAILURE_REASON_RATE_LIMITED"
-            }
-            Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY => {
-                "TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY"
-            }
-            Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY => {
-                "TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY"
-            }
-            Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL => {
-                "TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL"
-            }
-            Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS => {
-                "TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS"
-            }
-            Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED => {
-                "TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED"
-            }
-            Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID => {
-                "TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID => {
-                "TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID"
-            }
-            Self::TRIGGER_FAILURE_REASON_MAX_QUANTITY => {
-                "TRIGGER_FAILURE_REASON_MAX_QUANTITY"
-            }
+            Self::TRIGGER_FAILURE_REASON_MAX_QTY => "TRIGGER_FAILURE_REASON_MAX_QTY",
             Self::TRIGGER_FAILURE_REASON_MAX_NOTIONAL => {
                 "TRIGGER_FAILURE_REASON_MAX_NOTIONAL"
-            }
-            Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY => {
-                "TRIGGER_FAILURE_REASON_PAIR_POST_ONLY"
-            }
-            Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL => {
-                "TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL"
-            }
-            Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR => {
-                "TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR"
-            }
-            Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED => {
-                "TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED"
-            }
-            Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED => {
-                "TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED"
-            }
-            Self::TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED => {
-                "TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED"
-            }
-            Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE => {
-                "TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE"
-            }
-            Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY => {
-                "TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY"
-            }
-            Self::TRIGGER_FAILURE_REASON_QTY_INVALID => {
-                "TRIGGER_FAILURE_REASON_QTY_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID => {
-                "TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID => {
-                "TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW => {
-                "TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW"
-            }
-            Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID => {
-                "TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED => {
-                "TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED"
-            }
-            Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED => {
-                "TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED"
-            }
-            Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED => {
-                "TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED"
-            }
-            Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED => {
-                "TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED"
             }
             Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_ID => {
                 "TRIGGER_FAILURE_REASON_INVALID_ORDER_ID"
             }
-            Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT => {
-                "TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT"
-            }
-            Self::TRIGGER_FAILURE_REASON_INVALID_SIDE => {
-                "TRIGGER_FAILURE_REASON_INVALID_SIDE"
-            }
-            Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE => {
-                "TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE"
-            }
-            Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE => {
-                "TRIGGER_FAILURE_REASON_INVALID_STP_MODE"
-            }
-            Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS => {
-                "TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS"
-            }
-            Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT => {
-                "TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT"
-            }
             Self::TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED => {
                 "TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED"
             }
-            Self::TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED => {
-                "TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED"
+            Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED => {
+                "TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED"
             }
-            Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED => {
-                "TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED"
-            }
-            Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE => {
-                "TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE"
-            }
-            Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE => {
-                "TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE"
-            }
-            Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID => {
-                "TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID => {
-                "TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID"
-            }
-            Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID => {
-                "TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID"
+            Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED => {
+                "TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED"
             }
             Self::TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID => {
                 "TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID"
@@ -2466,20 +2435,116 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET => {
                 "TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET"
             }
+            Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED => {
+                "TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED"
+            }
+            Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT => {
+                "TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT"
+            }
+            Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE => {
+                "TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE"
+            }
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING => {
+                "TRIGGER_FAILURE_REASON_TRIGGER_STOPPING"
+            }
+            Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT => {
+                "TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT"
+            }
+            Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE => {
+                "TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE"
+            }
+            Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY => {
+                "TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY"
+            }
+            Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE => {
+                "TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE"
+            }
+            Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID => {
+                "TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID"
+            }
+            Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL => {
+                "TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL"
+            }
+            Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED => {
+                "TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED"
+            }
+            Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED => {
+                "TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED"
+            }
+            Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED => {
+                "TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED"
+            }
+            Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED => {
+                "TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED"
+            }
+            Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT => {
+                "TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT"
+            }
+            Self::TRIGGER_FAILURE_REASON_INVALID_SIDE => {
+                "TRIGGER_FAILURE_REASON_INVALID_SIDE"
+            }
+            Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE => {
+                "TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE"
+            }
+            Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE => {
+                "TRIGGER_FAILURE_REASON_INVALID_STP_MODE"
+            }
+            Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS => {
+                "TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS"
+            }
+            Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED => {
+                "TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED"
+            }
+            Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE => {
+                "TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE"
+            }
+            Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE => {
+                "TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE"
+            }
+            Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED => {
+                "TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED"
+            }
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED => {
+                "TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED"
+            }
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID => {
+                "TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID => {
+                "TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID => {
+                "TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID => {
+                "TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID"
+            }
             Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID => {
                 "TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID"
             }
             Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID => {
                 "TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID"
             }
-            Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT => {
-                "TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT"
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED => {
+                "TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED"
             }
             Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET => {
                 "TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET"
             }
-            Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED => {
-                "TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED"
+            Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT => {
+                "TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT"
+            }
+            Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID => {
+                "TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW => {
+                "TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW"
+            }
+            Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID => {
+                "TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE => {
+                "TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE"
             }
             Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION => {
                 "TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION"
@@ -2487,35 +2552,17 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION => {
                 "TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION"
             }
-            Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED => {
-                "TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED"
-            }
-            Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT => {
-                "TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT"
-            }
-            Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE => {
-                "TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE"
-            }
             Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING => {
                 "TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING"
-            }
-            Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE => {
-                "TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE"
             }
             Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY => {
                 "TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY"
             }
-            Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY => {
-                "TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY"
-            }
-            Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY => {
-                "TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY"
+            Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR => {
+                "TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR"
             }
             Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED => {
                 "TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED"
-            }
-            Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING => {
-                "TRIGGER_FAILURE_REASON_TRIGGER_STOPPING"
             }
             Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID => {
                 "TRIGGER_FAILURE_REASON_POV_RATE_INVALID"
@@ -2532,11 +2579,20 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID => {
                 "TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID"
             }
-            Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE => {
-                "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE"
+            Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN => {
+                "TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN"
             }
-            Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR => {
-                "TRIGGER_FAILURE_REASON_INTERNAL_ERROR"
+            Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE => {
+                "TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE"
+            }
+            Self::TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE => {
+                "TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE"
+            }
+            Self::TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING => {
+                "TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING"
+            }
+            Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE => {
+                "TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE"
             }
         }
     }
@@ -2545,44 +2601,139 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             "TRIGGER_FAILURE_REASON_UNSPECIFIED" => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_UNSPECIFIED)
             }
-            "TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL)
-            }
-            "TRIGGER_FAILURE_REASON_PAIR_DISABLED" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED)
-            }
-            "TRIGGER_FAILURE_REASON_MIN_NOTIONAL" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL)
-            }
-            "TRIGGER_FAILURE_REASON_TICK_SIZE" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_TICK_SIZE)
-            }
             "TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS,
                 )
             }
+            "TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL)
+            }
+            "TRIGGER_FAILURE_REASON_BAD_PRICE" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_BAD_PRICE)
+            }
+            "TRIGGER_FAILURE_REASON_BAD_QTY" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_BAD_QTY)
+            }
+            "TRIGGER_FAILURE_REASON_MIN_NOTIONAL" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL)
+            }
+            "TRIGGER_FAILURE_REASON_QTY_STEP_SIZE" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_QTY_STEP_SIZE)
+            }
+            "TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_UNAVAILABLE)
+            }
+            "TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_PAIR_DISABLED" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED)
+            }
+            "TRIGGER_FAILURE_REASON_ORDER_UNKNOWN" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN)
+            }
+            "TRIGGER_FAILURE_REASON_INTERNAL_ERROR" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR)
+            }
+            "TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_MIN_QTY" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MIN_QTY)
+            }
+            "TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_PAIR_POST_ONLY" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY)
+            }
+            "TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY,
+                )
+            }
             "TRIGGER_FAILURE_REASON_RISK_LIMIT" => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_RISK_LIMIT)
             }
-            "TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID,
-                )
-            }
             "TRIGGER_FAILURE_REASON_MARKET_HALTED" => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MARKET_HALTED)
-            }
-            "TRIGGER_FAILURE_REASON_ENGINE_BUSY" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_ENGINE_BUSY)
             }
             "TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN,
                 )
-            }
-            "TRIGGER_FAILURE_REASON_ORDER_UNKNOWN" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN)
             }
             "TRIGGER_FAILURE_REASON_POST_ONLY_CROSS" => {
                 ::core::option::Option::Some(
@@ -2612,229 +2763,33 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY,
                 )
             }
-            "TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED" => {
+            "TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL" => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE,
+                    Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL,
                 )
             }
             "TRIGGER_FAILURE_REASON_STALE_QUOTE" => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_STALE_QUOTE)
-            }
-            "TRIGGER_FAILURE_REASON_MIN_QUANTITY" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MIN_QUANTITY)
-            }
-            "TRIGGER_FAILURE_REASON_STEP_SIZE" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_STEP_SIZE)
-            }
-            "TRIGGER_FAILURE_REASON_INVALID_SIZING" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INVALID_SIZING)
             }
             "TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL,
                 )
             }
-            "TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED" => {
+            "TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED" => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED,
+                    Self::TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED,
                 )
             }
-            "TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_RATE_LIMITED" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_RATE_LIMITED)
-            }
-            "TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_MAX_QUANTITY" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MAX_QUANTITY)
+            "TRIGGER_FAILURE_REASON_MAX_QTY" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MAX_QTY)
             }
             "TRIGGER_FAILURE_REASON_MAX_NOTIONAL" => {
                 ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_MAX_NOTIONAL)
             }
-            "TRIGGER_FAILURE_REASON_PAIR_POST_ONLY" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY)
-            }
-            "TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_QTY_INVALID" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_QTY_INVALID)
-            }
-            "TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED,
-                )
-            }
             "TRIGGER_FAILURE_REASON_INVALID_ORDER_ID" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_ID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_INVALID_SIDE" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INVALID_SIDE)
-            }
-            "TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_INVALID_STP_MODE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT,
                 )
             }
             "TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED" => {
@@ -2842,39 +2797,14 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED,
                 )
             }
-            "TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED" => {
+            "TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED" => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED,
+                    Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED,
                 )
             }
-            "TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED" => {
+            "TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED" => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID,
+                    Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED,
                 )
             }
             "TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID" => {
@@ -2907,6 +2837,144 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET,
                 )
             }
+            "TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_TRIGGER_STOPPING" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_INVALID_SIDE" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INVALID_SIDE)
+            }
+            "TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_INVALID_STP_MODE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID,
+                )
+            }
             "TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID,
@@ -2917,9 +2985,9 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID,
                 )
             }
-            "TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT" => {
+            "TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED" => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT,
+                    Self::TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED,
                 )
             }
             "TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET" => {
@@ -2927,9 +2995,29 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET,
                 )
             }
-            "TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED" => {
+            "TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT" => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED,
+                    Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE,
                 )
             }
             "TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION" => {
@@ -2942,29 +3030,9 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION,
                 )
             }
-            "TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE,
-                )
-            }
             "TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE,
                 )
             }
             "TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY" => {
@@ -2972,24 +3040,14 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
                 )
             }
-            "TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY" => {
+            "TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR" => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY,
+                    Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR,
                 )
             }
             "TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
-                )
-            }
-            "TRIGGER_FAILURE_REASON_TRIGGER_STOPPING" => {
-                ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
                 )
             }
             "TRIGGER_FAILURE_REASON_POV_RATE_INVALID" => {
@@ -3015,13 +3073,30 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID,
                 )
             }
-            "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE" => {
+            "TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN" => {
                 ::core::option::Option::Some(
-                    Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
+                    Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN,
                 )
             }
-            "TRIGGER_FAILURE_REASON_INTERNAL_ERROR" => {
-                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR)
+            "TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE,
+                )
             }
             _ => ::core::option::Option::None,
         }
@@ -3029,110 +3104,113 @@ impl ::buffa::Enumeration for TriggerFailureReason {
     fn values() -> &'static [Self] {
         &[
             Self::TRIGGER_FAILURE_REASON_UNSPECIFIED,
-            Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL,
-            Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED,
-            Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL,
-            Self::TRIGGER_FAILURE_REASON_TICK_SIZE,
             Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_FUNDS,
-            Self::TRIGGER_FAILURE_REASON_RISK_LIMIT,
-            Self::TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID,
-            Self::TRIGGER_FAILURE_REASON_MARKET_HALTED,
-            Self::TRIGGER_FAILURE_REASON_ENGINE_BUSY,
-            Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN,
+            Self::TRIGGER_FAILURE_REASON_UNKNOWN_SYMBOL,
+            Self::TRIGGER_FAILURE_REASON_BAD_PRICE,
+            Self::TRIGGER_FAILURE_REASON_BAD_QTY,
+            Self::TRIGGER_FAILURE_REASON_MIN_NOTIONAL,
+            Self::TRIGGER_FAILURE_REASON_QTY_STEP_SIZE,
+            Self::TRIGGER_FAILURE_REASON_CONFLICT_DUPLICATE_CLIENT_ORDER_ID,
+            Self::TRIGGER_FAILURE_REASON_UNAVAILABLE,
+            Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED,
+            Self::TRIGGER_FAILURE_REASON_PAIR_DISABLED,
             Self::TRIGGER_FAILURE_REASON_ORDER_UNKNOWN,
+            Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR,
+            Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY,
+            Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL,
+            Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED,
+            Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY,
+            Self::TRIGGER_FAILURE_REASON_PRICE_TICK_SIZE,
+            Self::TRIGGER_FAILURE_REASON_MIN_QTY,
+            Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS,
+            Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE,
+            Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE,
+            Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE,
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID,
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+            Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID,
+            Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID,
+            Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY,
+            Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY,
+            Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY,
+            Self::TRIGGER_FAILURE_REASON_RISK_LIMIT,
+            Self::TRIGGER_FAILURE_REASON_MARKET_HALTED,
+            Self::TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN,
             Self::TRIGGER_FAILURE_REASON_POST_ONLY_CROSS,
             Self::TRIGGER_FAILURE_REASON_REDUCE_ONLY_BLOCKED,
             Self::TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION,
             Self::TRIGGER_FAILURE_REASON_MARKET_CAP_VIOLATION,
             Self::TRIGGER_FAILURE_REASON_EMPTY_BOOK,
             Self::TRIGGER_FAILURE_REASON_FOK_INSUFFICIENT_LIQUIDITY,
-            Self::TRIGGER_FAILURE_REASON_FEE_ASSET_NOT_ALLOWED,
-            Self::TRIGGER_FAILURE_REASON_MARKET_PRICE_UNAVAILABLE,
-            Self::TRIGGER_FAILURE_REASON_STALE_QUOTE,
-            Self::TRIGGER_FAILURE_REASON_MIN_QUANTITY,
-            Self::TRIGGER_FAILURE_REASON_STEP_SIZE,
-            Self::TRIGGER_FAILURE_REASON_INVALID_SIZING,
-            Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL,
-            Self::TRIGGER_FAILURE_REASON_FEE_CEILING_EXCEEDED,
-            Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE,
-            Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_INVALID,
-            Self::TRIGGER_FAILURE_REASON_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
-            Self::TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID,
-            Self::TRIGGER_FAILURE_REASON_MODIFICATION_REQUIRES_REPLACE,
             Self::TRIGGER_FAILURE_REASON_ORDER_ALREADY_TERMINAL,
-            Self::TRIGGER_FAILURE_REASON_CONFLICT_IDEMPOTENCY_KEY_REUSE,
-            Self::TRIGGER_FAILURE_REASON_RATE_LIMITED,
-            Self::TRIGGER_FAILURE_REASON_POLICY_SPOT_TRADE_DENY,
-            Self::TRIGGER_FAILURE_REASON_POLICY_MARKET_DENY,
-            Self::TRIGGER_FAILURE_REASON_POLICY_MAX_NOTIONAL,
-            Self::TRIGGER_FAILURE_REASON_POLICY_MAX_OPEN_ORDERS,
-            Self::TRIGGER_FAILURE_REASON_POLICY_TRADING_HALTED,
-            Self::TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID,
-            Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID,
-            Self::TRIGGER_FAILURE_REASON_MAX_QUANTITY,
+            Self::TRIGGER_FAILURE_REASON_STALE_QUOTE,
+            Self::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL,
+            Self::TRIGGER_FAILURE_REASON_RATE_LIMIT_EXCEEDED,
+            Self::TRIGGER_FAILURE_REASON_MAX_QTY,
             Self::TRIGGER_FAILURE_REASON_MAX_NOTIONAL,
-            Self::TRIGGER_FAILURE_REASON_PAIR_POST_ONLY,
-            Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL,
-            Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR,
-            Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED,
-            Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED,
-            Self::TRIGGER_FAILURE_REASON_MODE_NOT_SUPPORTED,
-            Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE,
-            Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY,
-            Self::TRIGGER_FAILURE_REASON_QTY_INVALID,
-            Self::TRIGGER_FAILURE_REASON_LIMIT_PRICE_INVALID,
-            Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID,
-            Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW,
-            Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID,
-            Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED,
-            Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED,
-            Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED,
-            Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED,
             Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_ID,
-            Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT,
-            Self::TRIGGER_FAILURE_REASON_INVALID_SIDE,
-            Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE,
-            Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE,
-            Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS,
-            Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT,
             Self::TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED,
-            Self::TRIGGER_FAILURE_REASON_TRIGGERS_EXHAUSTED,
-            Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED,
-            Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE,
-            Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE,
-            Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID,
-            Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID,
-            Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID,
+            Self::TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED,
+            Self::TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED,
             Self::TRIGGER_FAILURE_REASON_FEE_ASSET_INVALID,
             Self::TRIGGER_FAILURE_REASON_FEE_CEILING_INVALID,
             Self::TRIGGER_FAILURE_REASON_UNSUPPORTED_FIELD_SET,
             Self::TRIGGER_FAILURE_REASON_TRIGGER_FIRE_LIMIT_REACHED,
             Self::TRIGGER_FAILURE_REASON_CONDITION_FLAGS_INVALID,
             Self::TRIGGER_FAILURE_REASON_CONDITION_PARAMETER_SET,
-            Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID,
-            Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID,
-            Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT,
-            Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET,
-            Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED,
-            Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION,
-            Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION,
             Self::TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED,
             Self::TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT,
-            Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE,
-            Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING,
             Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE,
-            Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
-            Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY,
-            Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY,
-            Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
             Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
+            Self::TRIGGER_FAILURE_REASON_PRICE_LEVEL_QUANTITY_LIMIT,
+            Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_STALE,
+            Self::TRIGGER_FAILURE_REASON_MARKET_QUOTE_UNHEALTHY,
+            Self::TRIGGER_FAILURE_REASON_INVALID_TIME_IN_FORCE,
+            Self::TRIGGER_FAILURE_REASON_DUPLICATE_ORDER_ID,
+            Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_TOTAL,
+            Self::TRIGGER_FAILURE_REASON_STP_MODE_NOT_ALLOWED,
+            Self::TRIGGER_FAILURE_REASON_PAIR_BACKLOGGED,
+            Self::TRIGGER_FAILURE_REASON_PRICE_LEVELS_EXHAUSTED,
+            Self::TRIGGER_FAILURE_REASON_CLIENT_ORDER_IDS_EXHAUSTED,
+            Self::TRIGGER_FAILURE_REASON_ORDER_ID_CONFLICT,
+            Self::TRIGGER_FAILURE_REASON_INVALID_SIDE,
+            Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_TYPE,
+            Self::TRIGGER_FAILURE_REASON_INVALID_STP_MODE,
+            Self::TRIGGER_FAILURE_REASON_INVALID_ORDER_FLAGS,
+            Self::TRIGGER_FAILURE_REASON_ORDER_SEQUENCE_EXHAUSTED,
+            Self::TRIGGER_FAILURE_REASON_FEE_SCHEDULE_UNAVAILABLE,
+            Self::TRIGGER_FAILURE_REASON_POLICY_UNAVAILABLE,
+            Self::TRIGGER_FAILURE_REASON_NEW_ACCOUNT_CAPACITY_REACHED,
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_TYPE_NOT_SUPPORTED,
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_DIRECTION_INVALID,
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_QTY_INVALID,
+            Self::TRIGGER_FAILURE_REASON_ACCOUNT_ROUTING_INVALID,
+            Self::TRIGGER_FAILURE_REASON_CLIENT_TRIGGER_ID_INVALID,
+            Self::TRIGGER_FAILURE_REASON_SLIPPAGE_TICKS_INVALID,
+            Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BPS_INVALID,
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_CAPACITY_REACHED,
+            Self::TRIGGER_FAILURE_REASON_LIMIT_CHILD_SLIPPAGE_SET,
+            Self::TRIGGER_FAILURE_REASON_SLIPPAGE_BOUNDS_CONFLICT,
+            Self::TRIGGER_FAILURE_REASON_TWAP_INTERVAL_INVALID,
+            Self::TRIGGER_FAILURE_REASON_LADDER_RANGE_TOO_NARROW,
+            Self::TRIGGER_FAILURE_REASON_LADDER_LEVELS_INVALID,
+            Self::TRIGGER_FAILURE_REASON_ORDER_LIMITS_UNAVAILABLE,
+            Self::TRIGGER_FAILURE_REASON_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION,
+            Self::TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION,
+            Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING,
+            Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
+            Self::TRIGGER_FAILURE_REASON_MAX_OPEN_ORDERS_PER_PAIR,
+            Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
             Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
             Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
             Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
             Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL,
             Self::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID,
-            Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
-            Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR,
+            Self::TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN,
+            Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE,
+            Self::TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE,
+            Self::TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING,
+            Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE,
         ]
     }
 }
@@ -5843,7 +5921,8 @@ pub struct TwapTrigger {
     )]
     pub duration_ms: i64,
     /// Interval between slices in milliseconds, at least 100 and at most
-    /// duration_ms.
+    /// duration_ms. duration_ms divided by it, rounded up, must be at most
+    /// 1,000,000 slices.
     ///
     /// Field 3: `slice_interval_ms`
     #[serde(
@@ -9779,6 +9858,30 @@ pub struct CancelOcoRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub subaccount_id: ::core::option::Option<u64>,
+    /// True checks the cancel without making it: the response's
+    /// `dry_run_result` says what the same request would do now, and nothing
+    /// is canceled or released. Default false. A dry run is charged to the
+    /// account's trading read budget, never its cancel budget, and needs only
+    /// the spot read action; a refusal the cancel itself would get, the trade
+    /// action's included, is reported in `dry_run_result` with the same code.
+    /// The result lists both legs as ENDS and the OCO in
+    /// `ended_order_list_ids`; a leg's LIMIT exit resting on the book, which
+    /// the cancel cancels, as CANCELED; and per asset what the free balance
+    /// gets back once the cancel applies, if nothing fills before. The checks
+    /// the trading pair makes of a trigger are not evaluated (its
+    /// TRIGGER_STATE check is NOT_CHECKED): a leg that already fired or ended
+    /// at the trading pair can still refuse the submit with
+    /// ERROR_CODE_TRIGGER_STATUS_INVALID. Read the legs' status for their
+    /// current state.
+    ///
+    /// Field 3: `dry_run`
+    #[serde(
+        rename = "dryRun",
+        alias = "dry_run",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub dry_run: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -9788,6 +9891,7 @@ impl ::core::fmt::Debug for CancelOcoRequest {
         f.debug_struct("CancelOcoRequest")
             .field("order_list_id", &self.order_list_id)
             .field("subaccount_id", &self.subaccount_id)
+            .field("dry_run", &self.dry_run)
             .finish()
     }
 }
@@ -9831,6 +9935,9 @@ impl ::buffa::Message for CancelOcoRequest {
         if self.subaccount_id.is_some() {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.dry_run {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -9846,6 +9953,9 @@ impl ::buffa::Message for CancelOcoRequest {
         }
         if let Some(v) = self.subaccount_id {
             ::buffa::types::put_fixed64_field(2u32, v, buf);
+        }
+        if self.dry_run {
+            ::buffa::types::put_bool_field(3u32, self.dry_run, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -9876,6 +9986,13 @@ impl ::buffa::Message for CancelOcoRequest {
                     ::buffa::types::decode_fixed64(buf)?,
                 );
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.dry_run = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -9886,6 +10003,7 @@ impl ::buffa::Message for CancelOcoRequest {
     fn clear(&mut self) {
         self.order_list_id = 0u64;
         self.subaccount_id = ::core::option::Option::None;
+        self.dry_run = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -9934,7 +10052,8 @@ pub struct CancelOcoResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub order_list_id: u64,
-    /// Both legs' status after the cancel, which is always canceled.
+    /// Both legs' status after the cancel, which is always canceled;
+    /// unspecified for a dry run.
     ///
     /// Field 2: `status`
     #[serde(
@@ -9961,6 +10080,16 @@ pub struct CancelOcoResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
+    /// What the cancel would do. Set only when the request set `dry_run`;
+    /// `status` is then unspecified.
+    ///
+    /// Field 5: `dry_run_result`
+    #[serde(
+        rename = "dryRunResult",
+        alias = "dry_run_result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub dry_run_result: ::buffa::MessageField<super::super::orders::v1::DryRunResult>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -9972,6 +10101,7 @@ impl ::core::fmt::Debug for CancelOcoResponse {
             .field("status", &self.status)
             .field("ts", &self.ts)
             .field("ts_ns", &self.ts_ns)
+            .field("dry_run_result", &self.dry_run_result)
             .finish()
     }
 }
@@ -10020,6 +10150,14 @@ impl ::buffa::Message for CancelOcoResponse {
         if self.ts_ns != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
         }
+        if self.dry_run_result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.dry_run_result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -10045,6 +10183,10 @@ impl ::buffa::Message for CancelOcoResponse {
         }
         if self.ts_ns != 0u64 {
             ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+        }
+        if self.dry_run_result.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.dry_run_result.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -10093,6 +10235,17 @@ impl ::buffa::Message for CancelOcoResponse {
                 )?;
                 self.ts_ns = ::buffa::types::decode_uint64(buf)?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.dry_run_result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -10105,6 +10258,7 @@ impl ::buffa::Message for CancelOcoResponse {
         self.status = ::buffa::EnumValue::from(0);
         self.ts = ::buffa::MessageField::none();
         self.ts_ns = 0u64;
+        self.dry_run_result = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -12453,6 +12607,31 @@ pub struct CancelTriggerRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub subaccount_id: ::core::option::Option<u64>,
+    /// True checks the cancel without making it: the response's
+    /// `dry_run_result` says what the same request would do now, and nothing
+    /// is canceled or released. Default false. A dry run is charged to the
+    /// account's trading read budget, never its cancel budget, and needs only
+    /// the spot read action; a refusal the cancel itself would get, the trade
+    /// action's included, is reported in `dry_run_result` with the same code.
+    /// The result lists the trigger as ENDS, and for a standalone OCO's leg
+    /// the other leg and the OCO, which end with it; each order of the
+    /// trigger's resting on the book, which the cancel cancels, as CANCELED (a
+    /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); and per
+    /// asset what the free balance gets back once the cancel applies, if
+    /// nothing fills before. The checks the trading pair makes of a trigger
+    /// are not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger
+    /// that already fired or ended at the trading pair can still refuse the
+    /// submit with ERROR_CODE_TRIGGER_STATUS_INVALID. Read the trigger's
+    /// status for its current state.
+    ///
+    /// Field 3: `dry_run`
+    #[serde(
+        rename = "dryRun",
+        alias = "dry_run",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub dry_run: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -12462,6 +12641,7 @@ impl ::core::fmt::Debug for CancelTriggerRequest {
         f.debug_struct("CancelTriggerRequest")
             .field("trigger_id", &self.trigger_id)
             .field("subaccount_id", &self.subaccount_id)
+            .field("dry_run", &self.dry_run)
             .finish()
     }
 }
@@ -12505,6 +12685,9 @@ impl ::buffa::Message for CancelTriggerRequest {
         if self.subaccount_id.is_some() {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.dry_run {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -12520,6 +12703,9 @@ impl ::buffa::Message for CancelTriggerRequest {
         }
         if let Some(v) = self.subaccount_id {
             ::buffa::types::put_fixed64_field(2u32, v, buf);
+        }
+        if self.dry_run {
+            ::buffa::types::put_bool_field(3u32, self.dry_run, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -12550,6 +12736,13 @@ impl ::buffa::Message for CancelTriggerRequest {
                     ::buffa::types::decode_fixed64(buf)?,
                 );
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.dry_run = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -12560,6 +12753,7 @@ impl ::buffa::Message for CancelTriggerRequest {
     fn clear(&mut self) {
         self.trigger_id = 0u64;
         self.subaccount_id = ::core::option::Option::None;
+        self.dry_run = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -12607,7 +12801,8 @@ pub struct CancelTriggerResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub trigger_id: u64,
-    /// The trigger's status after the cancel, which is always canceled.
+    /// The trigger's status after the cancel, which is always canceled;
+    /// unspecified for a dry run.
     ///
     /// Field 2: `status`
     #[serde(
@@ -12634,6 +12829,16 @@ pub struct CancelTriggerResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
+    /// What the cancel would do. Set only when the request set `dry_run`;
+    /// `status` is then unspecified.
+    ///
+    /// Field 5: `dry_run_result`
+    #[serde(
+        rename = "dryRunResult",
+        alias = "dry_run_result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub dry_run_result: ::buffa::MessageField<super::super::orders::v1::DryRunResult>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -12645,6 +12850,7 @@ impl ::core::fmt::Debug for CancelTriggerResponse {
             .field("status", &self.status)
             .field("ts", &self.ts)
             .field("ts_ns", &self.ts_ns)
+            .field("dry_run_result", &self.dry_run_result)
             .finish()
     }
 }
@@ -12693,6 +12899,14 @@ impl ::buffa::Message for CancelTriggerResponse {
         if self.ts_ns != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
         }
+        if self.dry_run_result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.dry_run_result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -12718,6 +12932,10 @@ impl ::buffa::Message for CancelTriggerResponse {
         }
         if self.ts_ns != 0u64 {
             ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+        }
+        if self.dry_run_result.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.dry_run_result.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -12766,6 +12984,17 @@ impl ::buffa::Message for CancelTriggerResponse {
                 )?;
                 self.ts_ns = ::buffa::types::decode_uint64(buf)?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.dry_run_result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -12778,6 +13007,7 @@ impl ::buffa::Message for CancelTriggerResponse {
         self.status = ::buffa::EnumValue::from(0);
         self.ts = ::buffa::MessageField::none();
         self.ts_ns = 0u64;
+        self.dry_run_result = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -14519,6 +14749,27 @@ pub struct ModifyTriggerRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub activation_price_ticks: ::core::option::Option<i64>,
+    /// True checks the modification without making it: the response's
+    /// `dry_run_result` says what the same request would do now, and nothing
+    /// is changed or reserved. Default false. A dry run is charged to the
+    /// account's trading read budget, never its order placement budget, and
+    /// needs only the spot read action; a refusal the modification itself would
+    /// get, the trade action's included, is reported in `dry_run_result` with
+    /// the same code. The checks the trading pair makes of a trigger are not
+    /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+    /// flight, a pause or change made just before, or a trigger price the last
+    /// trade has already crossed, which the submit refuses with
+    /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+    /// submit. Read the trigger's status for its current state.
+    ///
+    /// Field 17: `dry_run`
+    #[serde(
+        rename = "dryRun",
+        alias = "dry_run",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub dry_run: bool,
     #[serde(flatten)]
     pub trailing_distance: ::core::option::Option<
         __buffa::oneof::modify_trigger_request::TrailingDistance,
@@ -14540,6 +14791,7 @@ impl ::core::fmt::Debug for ModifyTriggerRequest {
             .field("trigger_price_ticks", &self.trigger_price_ticks)
             .field("limit_price_ticks", &self.limit_price_ticks)
             .field("activation_price_ticks", &self.activation_price_ticks)
+            .field("dry_run", &self.dry_run)
             .field("trailing_distance", &self.trailing_distance)
             .field("max_slippage", &self.max_slippage)
             .finish()
@@ -14646,6 +14898,9 @@ impl ::buffa::Message for ModifyTriggerRequest {
                 }
             }
         }
+        if self.dry_run {
+            size += 2u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -14701,6 +14956,9 @@ impl ::buffa::Message for ModifyTriggerRequest {
                     ::buffa::types::put_int32_field(16u32, *x, buf);
                 }
             }
+        }
+        if self.dry_run {
+            ::buffa::types::put_bool_field(17u32, self.dry_run, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -14809,6 +15067,13 @@ impl ::buffa::Message for ModifyTriggerRequest {
                     ),
                 );
             }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.dry_run = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -14825,6 +15090,7 @@ impl ::buffa::Message for ModifyTriggerRequest {
         self.trailing_distance = ::core::option::Option::None;
         self.activation_price_ticks = ::core::option::Option::None;
         self.max_slippage = ::core::option::Option::None;
+        self.dry_run = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -14866,6 +15132,7 @@ impl<'de> serde::Deserialize<'de> for ModifyTriggerRequest {
                 let mut __f_activation_price_ticks: ::core::option::Option<
                     ::core::option::Option<i64>,
                 > = None;
+                let mut __f_dry_run: ::core::option::Option<bool> = None;
                 let mut __oneof_trailing_distance: ::core::option::Option<
                     __buffa::oneof::modify_trigger_request::TrailingDistance,
                 > = None;
@@ -14971,6 +15238,21 @@ impl<'de> serde::Deserialize<'de> for ModifyTriggerRequest {
                                         D::Error,
                                     > {
                                         ::buffa::json_helpers::opt_int64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "dryRun" | "dry_run" => {
+                            __f_dry_run = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -15120,6 +15402,9 @@ impl<'de> serde::Deserialize<'de> for ModifyTriggerRequest {
                 if let ::core::option::Option::Some(v) = __f_activation_price_ticks {
                     __r.activation_price_ticks = v;
                 }
+                if let ::core::option::Option::Some(v) = __f_dry_run {
+                    __r.dry_run = v;
+                }
                 __r.trailing_distance = __oneof_trailing_distance;
                 __r.max_slippage = __oneof_max_slippage;
                 Ok(__r)
@@ -15202,6 +15487,16 @@ pub struct ModifyTriggerResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
+    /// What the modification would do. Set only when the request set `dry_run`;
+    /// `status` is then unspecified.
+    ///
+    /// Field 5: `dry_run_result`
+    #[serde(
+        rename = "dryRunResult",
+        alias = "dry_run_result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub dry_run_result: ::buffa::MessageField<super::super::orders::v1::DryRunResult>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -15213,6 +15508,7 @@ impl ::core::fmt::Debug for ModifyTriggerResponse {
             .field("status", &self.status)
             .field("ts", &self.ts)
             .field("ts_ns", &self.ts_ns)
+            .field("dry_run_result", &self.dry_run_result)
             .finish()
     }
 }
@@ -15261,6 +15557,14 @@ impl ::buffa::Message for ModifyTriggerResponse {
         if self.ts_ns != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
         }
+        if self.dry_run_result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.dry_run_result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -15286,6 +15590,10 @@ impl ::buffa::Message for ModifyTriggerResponse {
         }
         if self.ts_ns != 0u64 {
             ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+        }
+        if self.dry_run_result.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.dry_run_result.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -15334,6 +15642,17 @@ impl ::buffa::Message for ModifyTriggerResponse {
                 )?;
                 self.ts_ns = ::buffa::types::decode_uint64(buf)?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.dry_run_result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -15346,6 +15665,7 @@ impl ::buffa::Message for ModifyTriggerResponse {
         self.status = ::buffa::EnumValue::from(0);
         self.ts = ::buffa::MessageField::none();
         self.ts_ns = 0u64;
+        self.dry_run_result = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -15409,6 +15729,27 @@ pub struct PauseTriggerRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub subaccount_id: ::core::option::Option<u64>,
+    /// True checks the pause without making it: the response's
+    /// `dry_run_result` says what the same request would do now, and nothing
+    /// is changed or reserved. Default false. A dry run is charged to the
+    /// account's trading read budget, never its cancel budget, and
+    /// needs only the spot read action; a refusal the pause itself would
+    /// get, the trade action's included, is reported in `dry_run_result` with
+    /// the same code. The checks the trading pair makes of a trigger are not
+    /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+    /// flight, a pause or change made just before, or a trigger price the last
+    /// trade has already crossed, which the submit refuses with
+    /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+    /// submit. Read the trigger's status for its current state.
+    ///
+    /// Field 3: `dry_run`
+    #[serde(
+        rename = "dryRun",
+        alias = "dry_run",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub dry_run: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -15418,6 +15759,7 @@ impl ::core::fmt::Debug for PauseTriggerRequest {
         f.debug_struct("PauseTriggerRequest")
             .field("trigger_id", &self.trigger_id)
             .field("subaccount_id", &self.subaccount_id)
+            .field("dry_run", &self.dry_run)
             .finish()
     }
 }
@@ -15461,6 +15803,9 @@ impl ::buffa::Message for PauseTriggerRequest {
         if self.subaccount_id.is_some() {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.dry_run {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -15476,6 +15821,9 @@ impl ::buffa::Message for PauseTriggerRequest {
         }
         if let Some(v) = self.subaccount_id {
             ::buffa::types::put_fixed64_field(2u32, v, buf);
+        }
+        if self.dry_run {
+            ::buffa::types::put_bool_field(3u32, self.dry_run, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -15506,6 +15854,13 @@ impl ::buffa::Message for PauseTriggerRequest {
                     ::buffa::types::decode_fixed64(buf)?,
                 );
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.dry_run = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -15516,6 +15871,7 @@ impl ::buffa::Message for PauseTriggerRequest {
     fn clear(&mut self) {
         self.trigger_id = 0u64;
         self.subaccount_id = ::core::option::Option::None;
+        self.dry_run = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -15590,6 +15946,16 @@ pub struct PauseTriggerResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
+    /// What the pause would do. Set only when the request set `dry_run`;
+    /// `status` is then unspecified.
+    ///
+    /// Field 5: `dry_run_result`
+    #[serde(
+        rename = "dryRunResult",
+        alias = "dry_run_result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub dry_run_result: ::buffa::MessageField<super::super::orders::v1::DryRunResult>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -15601,6 +15967,7 @@ impl ::core::fmt::Debug for PauseTriggerResponse {
             .field("status", &self.status)
             .field("ts", &self.ts)
             .field("ts_ns", &self.ts_ns)
+            .field("dry_run_result", &self.dry_run_result)
             .finish()
     }
 }
@@ -15649,6 +16016,14 @@ impl ::buffa::Message for PauseTriggerResponse {
         if self.ts_ns != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
         }
+        if self.dry_run_result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.dry_run_result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -15674,6 +16049,10 @@ impl ::buffa::Message for PauseTriggerResponse {
         }
         if self.ts_ns != 0u64 {
             ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+        }
+        if self.dry_run_result.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.dry_run_result.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -15722,6 +16101,17 @@ impl ::buffa::Message for PauseTriggerResponse {
                 )?;
                 self.ts_ns = ::buffa::types::decode_uint64(buf)?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.dry_run_result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -15734,6 +16124,7 @@ impl ::buffa::Message for PauseTriggerResponse {
         self.status = ::buffa::EnumValue::from(0);
         self.ts = ::buffa::MessageField::none();
         self.ts_ns = 0u64;
+        self.dry_run_result = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -15814,6 +16205,27 @@ pub struct ResumeTriggerRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub symbol_id: u32,
+    /// True checks the resume without making it: the response's
+    /// `dry_run_result` says what the same request would do now, and nothing
+    /// is changed or reserved. Default false. A dry run is charged to the
+    /// account's trading read budget, never its order placement budget, and
+    /// needs only the spot read action; a refusal the resume itself would
+    /// get, the trade action's included, is reported in `dry_run_result` with
+    /// the same code. The checks the trading pair makes of a trigger are not
+    /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+    /// flight, a pause or change made just before, or a trigger price the last
+    /// trade has already crossed, which the submit refuses with
+    /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+    /// submit. Read the trigger's status for its current state.
+    ///
+    /// Field 4: `dry_run`
+    #[serde(
+        rename = "dryRun",
+        alias = "dry_run",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub dry_run: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -15824,6 +16236,7 @@ impl ::core::fmt::Debug for ResumeTriggerRequest {
             .field("trigger_id", &self.trigger_id)
             .field("subaccount_id", &self.subaccount_id)
             .field("symbol_id", &self.symbol_id)
+            .field("dry_run", &self.dry_run)
             .finish()
     }
 }
@@ -15870,6 +16283,9 @@ impl ::buffa::Message for ResumeTriggerRequest {
         if self.symbol_id != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
         }
+        if self.dry_run {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -15888,6 +16304,9 @@ impl ::buffa::Message for ResumeTriggerRequest {
         }
         if self.symbol_id != 0u32 {
             ::buffa::types::put_uint32_field(3u32, self.symbol_id, buf);
+        }
+        if self.dry_run {
+            ::buffa::types::put_bool_field(4u32, self.dry_run, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -15925,6 +16344,13 @@ impl ::buffa::Message for ResumeTriggerRequest {
                 )?;
                 self.symbol_id = ::buffa::types::decode_uint32(buf)?;
             }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.dry_run = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -15936,6 +16362,7 @@ impl ::buffa::Message for ResumeTriggerRequest {
         self.trigger_id = 0u64;
         self.subaccount_id = ::core::option::Option::None;
         self.symbol_id = 0u32;
+        self.dry_run = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -16010,6 +16437,16 @@ pub struct ResumeTriggerResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
+    /// What the resume would do. Set only when the request set `dry_run`;
+    /// `status` is then unspecified.
+    ///
+    /// Field 5: `dry_run_result`
+    #[serde(
+        rename = "dryRunResult",
+        alias = "dry_run_result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub dry_run_result: ::buffa::MessageField<super::super::orders::v1::DryRunResult>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -16021,6 +16458,7 @@ impl ::core::fmt::Debug for ResumeTriggerResponse {
             .field("status", &self.status)
             .field("ts", &self.ts)
             .field("ts_ns", &self.ts_ns)
+            .field("dry_run_result", &self.dry_run_result)
             .finish()
     }
 }
@@ -16069,6 +16507,14 @@ impl ::buffa::Message for ResumeTriggerResponse {
         if self.ts_ns != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
         }
+        if self.dry_run_result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.dry_run_result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -16094,6 +16540,10 @@ impl ::buffa::Message for ResumeTriggerResponse {
         }
         if self.ts_ns != 0u64 {
             ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+        }
+        if self.dry_run_result.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.dry_run_result.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -16142,6 +16592,17 @@ impl ::buffa::Message for ResumeTriggerResponse {
                 )?;
                 self.ts_ns = ::buffa::types::decode_uint64(buf)?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.dry_run_result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -16154,6 +16615,7 @@ impl ::buffa::Message for ResumeTriggerResponse {
         self.status = ::buffa::EnumValue::from(0);
         self.ts = ::buffa::MessageField::none();
         self.ts_ns = 0u64;
+        self.dry_run_result = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -17879,7 +18341,7 @@ pub struct Trigger {
     /// keeps the quantity it had when it was paused until it resumes. For the
     /// total a leg executed, add up the filled quantities of the orders
     /// GetOrderHistory returns for its trigger_id. A leg that ends with
-    /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
+    /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QTY
     /// when its parent order ends shows that rounded filled quantity, the one
     /// it was checked at. While a leg's order is working, an OCO leg and an
     /// attached leg still show the whole remaining position, the working
@@ -23044,7 +23506,8 @@ pub mod __buffa {
             /// Field 2: `duration_ms`
             pub duration_ms: i64,
             /// Interval between slices in milliseconds, at least 100 and at most
-            /// duration_ms.
+            /// duration_ms. duration_ms divided by it, rounded up, must be at most
+            /// 1,000,000 slices.
             ///
             /// Field 3: `slice_interval_ms`
             pub slice_interval_ms: i64,
@@ -23561,7 +24024,8 @@ pub mod __buffa {
                 self.0.reborrow().duration_ms
             }
             /// Interval between slices in milliseconds, at least 100 and at most
-            /// duration_ms.
+            /// duration_ms. duration_ms divided by it, rounded up, must be at most
+            /// 1,000,000 slices.
             ///
             /// Field 3: `slice_interval_ms`
             #[must_use]
@@ -28880,6 +29344,24 @@ pub mod __buffa {
             ///
             /// Field 2: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
+            /// True checks the cancel without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is canceled or released. Default false. A dry run is charged to the
+            /// account's trading read budget, never its cancel budget, and needs only
+            /// the spot read action; a refusal the cancel itself would get, the trade
+            /// action's included, is reported in `dry_run_result` with the same code.
+            /// The result lists both legs as ENDS and the OCO in
+            /// `ended_order_list_ids`; a leg's LIMIT exit resting on the book, which
+            /// the cancel cancels, as CANCELED; and per asset what the free balance
+            /// gets back once the cancel applies, if nothing fills before. The checks
+            /// the trading pair makes of a trigger are not evaluated (its
+            /// TRIGGER_STATE check is NOT_CHECKED): a leg that already fired or ended
+            /// at the trading pair can still refuse the submit with
+            /// ERROR_CODE_TRIGGER_STATUS_INVALID. Read the legs' status for their
+            /// current state.
+            ///
+            /// Field 3: `dry_run`
+            pub dry_run: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CancelOcoRequestView<'a> {
@@ -28929,6 +29411,13 @@ pub mod __buffa {
                             ::buffa::types::decode_fixed64(&mut cur)?,
                         );
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.dry_run = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -28960,6 +29449,7 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::CancelOcoRequest {
                     order_list_id: self.order_list_id,
                     subaccount_id: self.subaccount_id,
+                    dry_run: self.dry_run,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -28980,6 +29470,9 @@ pub mod __buffa {
                 if self.subaccount_id.is_some() {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if self.dry_run {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -28996,6 +29489,9 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.subaccount_id {
                     ::buffa::types::put_fixed64_field(2u32, v, buf);
+                }
+                if self.dry_run {
+                    ::buffa::types::put_bool_field(3u32, self.dry_run, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -29031,6 +29527,9 @@ pub mod __buffa {
                             "subaccountId",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
+                }
+                if self.dry_run {
+                    __map.serialize_entry("dryRun", &self.dry_run)?;
                 }
                 __map.end()
             }
@@ -29154,6 +29653,27 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().subaccount_id
             }
+            /// True checks the cancel without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is canceled or released. Default false. A dry run is charged to the
+            /// account's trading read budget, never its cancel budget, and needs only
+            /// the spot read action; a refusal the cancel itself would get, the trade
+            /// action's included, is reported in `dry_run_result` with the same code.
+            /// The result lists both legs as ENDS and the OCO in
+            /// `ended_order_list_ids`; a leg's LIMIT exit resting on the book, which
+            /// the cancel cancels, as CANCELED; and per asset what the free balance
+            /// gets back once the cancel applies, if nothing fills before. The checks
+            /// the trading pair makes of a trigger are not evaluated (its
+            /// TRIGGER_STATE check is NOT_CHECKED): a leg that already fired or ended
+            /// at the trading pair can still refuse the submit with
+            /// ERROR_CODE_TRIGGER_STATUS_INVALID. Read the legs' status for their
+            /// current state.
+            ///
+            /// Field 3: `dry_run`
+            #[must_use]
+            pub fn dry_run(&self) -> bool {
+                self.0.reborrow().dry_run
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<CancelOcoRequestView<'static>>>
         for CancelOcoRequestOwnedView {
@@ -29193,7 +29713,8 @@ pub mod __buffa {
             ///
             /// Field 1: `order_list_id`
             pub order_list_id: u64,
-            /// Both legs' status after the cancel, which is always canceled.
+            /// Both legs' status after the cancel, which is always canceled;
+            /// unspecified for a dry run.
             ///
             /// Field 2: `status`
             pub status: ::buffa::EnumValue<super::super::TriggerStatus>,
@@ -29207,6 +29728,15 @@ pub mod __buffa {
             ///
             /// Field 4: `ts_ns`
             pub ts_ns: u64,
+            /// What the cancel would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            pub dry_run_result: ::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CancelOcoResponseView<'a> {
@@ -29288,6 +29818,31 @@ pub mod __buffa {
                         )?;
                         view.ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.dry_run_result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.dry_run_result = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::orders::v1::__buffa::view::DryRunResultView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -29328,6 +29883,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     ts_ns: self.ts_ns,
+                    dry_run_result: match self.dry_run_result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::orders::v1::DryRunResult,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -29362,6 +29925,14 @@ pub mod __buffa {
                 if self.ts_ns != 0u64 {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
                 }
+                if self.dry_run_result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.dry_run_result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -29392,6 +29963,14 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+                }
+                if self.dry_run_result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.dry_run_result.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -29435,6 +30014,14 @@ pub mod __buffa {
                             "tsNs",
                             &::buffa::json_helpers::ProtoJson(&self.ts_ns),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .dry_run_result
+                        .as_option()
+                    {
+                        __map.serialize_entry("dryRunResult", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -29539,7 +30126,8 @@ pub mod __buffa {
             pub fn order_list_id(&self) -> u64 {
                 self.0.reborrow().order_list_id
             }
-            /// Both legs' status after the cancel, which is always canceled.
+            /// Both legs' status after the cancel, which is always canceled;
+            /// unspecified for a dry run.
             ///
             /// Field 2: `status`
             #[must_use]
@@ -29563,6 +30151,20 @@ pub mod __buffa {
             #[must_use]
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
+            }
+            /// What the cancel would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            #[must_use]
+            pub fn dry_run_result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().dry_run_result
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<CancelOcoResponseView<'static>>>
@@ -33032,6 +33634,25 @@ pub mod __buffa {
             ///
             /// Field 2: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
+            /// True checks the cancel without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is canceled or released. Default false. A dry run is charged to the
+            /// account's trading read budget, never its cancel budget, and needs only
+            /// the spot read action; a refusal the cancel itself would get, the trade
+            /// action's included, is reported in `dry_run_result` with the same code.
+            /// The result lists the trigger as ENDS, and for a standalone OCO's leg
+            /// the other leg and the OCO, which end with it; each order of the
+            /// trigger's resting on the book, which the cancel cancels, as CANCELED (a
+            /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); and per
+            /// asset what the free balance gets back once the cancel applies, if
+            /// nothing fills before. The checks the trading pair makes of a trigger
+            /// are not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger
+            /// that already fired or ended at the trading pair can still refuse the
+            /// submit with ERROR_CODE_TRIGGER_STATUS_INVALID. Read the trigger's
+            /// status for its current state.
+            ///
+            /// Field 3: `dry_run`
+            pub dry_run: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CancelTriggerRequestView<'a> {
@@ -33081,6 +33702,13 @@ pub mod __buffa {
                             ::buffa::types::decode_fixed64(&mut cur)?,
                         );
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.dry_run = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -33112,6 +33740,7 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::CancelTriggerRequest {
                     trigger_id: self.trigger_id,
                     subaccount_id: self.subaccount_id,
+                    dry_run: self.dry_run,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -33132,6 +33761,9 @@ pub mod __buffa {
                 if self.subaccount_id.is_some() {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if self.dry_run {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -33148,6 +33780,9 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.subaccount_id {
                     ::buffa::types::put_fixed64_field(2u32, v, buf);
+                }
+                if self.dry_run {
+                    ::buffa::types::put_bool_field(3u32, self.dry_run, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -33183,6 +33818,9 @@ pub mod __buffa {
                             "subaccountId",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
+                }
+                if self.dry_run {
+                    __map.serialize_entry("dryRun", &self.dry_run)?;
                 }
                 __map.end()
             }
@@ -33296,6 +33934,28 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().subaccount_id
             }
+            /// True checks the cancel without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is canceled or released. Default false. A dry run is charged to the
+            /// account's trading read budget, never its cancel budget, and needs only
+            /// the spot read action; a refusal the cancel itself would get, the trade
+            /// action's included, is reported in `dry_run_result` with the same code.
+            /// The result lists the trigger as ENDS, and for a standalone OCO's leg
+            /// the other leg and the OCO, which end with it; each order of the
+            /// trigger's resting on the book, which the cancel cancels, as CANCELED (a
+            /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); and per
+            /// asset what the free balance gets back once the cancel applies, if
+            /// nothing fills before. The checks the trading pair makes of a trigger
+            /// are not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger
+            /// that already fired or ended at the trading pair can still refuse the
+            /// submit with ERROR_CODE_TRIGGER_STATUS_INVALID. Read the trigger's
+            /// status for its current state.
+            ///
+            /// Field 3: `dry_run`
+            #[must_use]
+            pub fn dry_run(&self) -> bool {
+                self.0.reborrow().dry_run
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<CancelTriggerRequestView<'static>>>
         for CancelTriggerRequestOwnedView {
@@ -33337,7 +33997,8 @@ pub mod __buffa {
             ///
             /// Field 1: `trigger_id`
             pub trigger_id: u64,
-            /// The trigger's status after the cancel, which is always canceled.
+            /// The trigger's status after the cancel, which is always canceled;
+            /// unspecified for a dry run.
             ///
             /// Field 2: `status`
             pub status: ::buffa::EnumValue<super::super::TriggerStatus>,
@@ -33351,6 +34012,15 @@ pub mod __buffa {
             ///
             /// Field 4: `ts_ns`
             pub ts_ns: u64,
+            /// What the cancel would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            pub dry_run_result: ::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CancelTriggerResponseView<'a> {
@@ -33432,6 +34102,31 @@ pub mod __buffa {
                         )?;
                         view.ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.dry_run_result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.dry_run_result = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::orders::v1::__buffa::view::DryRunResultView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -33472,6 +34167,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     ts_ns: self.ts_ns,
+                    dry_run_result: match self.dry_run_result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::orders::v1::DryRunResult,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -33506,6 +34209,14 @@ pub mod __buffa {
                 if self.ts_ns != 0u64 {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
                 }
+                if self.dry_run_result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.dry_run_result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -33536,6 +34247,14 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+                }
+                if self.dry_run_result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.dry_run_result.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -33579,6 +34298,14 @@ pub mod __buffa {
                             "tsNs",
                             &::buffa::json_helpers::ProtoJson(&self.ts_ns),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .dry_run_result
+                        .as_option()
+                    {
+                        __map.serialize_entry("dryRunResult", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -33683,7 +34410,8 @@ pub mod __buffa {
             pub fn trigger_id(&self) -> u64 {
                 self.0.reborrow().trigger_id
             }
-            /// The trigger's status after the cancel, which is always canceled.
+            /// The trigger's status after the cancel, which is always canceled;
+            /// unspecified for a dry run.
             ///
             /// Field 2: `status`
             #[must_use]
@@ -33707,6 +34435,20 @@ pub mod __buffa {
             #[must_use]
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
+            }
+            /// What the cancel would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            #[must_use]
+            pub fn dry_run_result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().dry_run_result
             }
         }
         impl ::core::convert::From<
@@ -36123,6 +36865,21 @@ pub mod __buffa {
             ///
             /// Field 14: `activation_price_ticks`
             pub activation_price_ticks: ::core::option::Option<i64>,
+            /// True checks the modification without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is changed or reserved. Default false. A dry run is charged to the
+            /// account's trading read budget, never its order placement budget, and
+            /// needs only the spot read action; a refusal the modification itself would
+            /// get, the trade action's included, is reported in `dry_run_result` with
+            /// the same code. The checks the trading pair makes of a trigger are not
+            /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+            /// flight, a pause or change made just before, or a trigger price the last
+            /// trade has already crossed, which the submit refuses with
+            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+            /// submit. Read the trigger's status for its current state.
+            ///
+            /// Field 17: `dry_run`
+            pub dry_run: bool,
             pub trailing_distance: ::core::option::Option<
                 super::super::__buffa::view::oneof::modify_trigger_request::TrailingDistance,
             >,
@@ -36212,6 +36969,13 @@ pub mod __buffa {
                             ::buffa::types::decode_int64(&mut cur)?,
                         );
                     }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.dry_run = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     12u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -36291,6 +37055,7 @@ pub mod __buffa {
                     trigger_price_ticks: self.trigger_price_ticks,
                     limit_price_ticks: self.limit_price_ticks,
                     activation_price_ticks: self.activation_price_ticks,
+                    dry_run: self.dry_run,
                     trailing_distance: self
                         .trailing_distance
                         .as_ref()
@@ -36391,6 +37156,9 @@ pub mod __buffa {
                         }
                     }
                 }
+                if self.dry_run {
+                    size += 2u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -36447,6 +37215,9 @@ pub mod __buffa {
                             ::buffa::types::put_int32_field(16u32, *x, buf);
                         }
                     }
+                }
+                if self.dry_run {
+                    ::buffa::types::put_bool_field(17u32, self.dry_run, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -36510,6 +37281,9 @@ pub mod __buffa {
                             "activationPriceTicks",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
+                }
+                if self.dry_run {
+                    __map.serialize_entry("dryRun", &self.dry_run)?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.trailing_distance {
                     match __ov {
@@ -36718,6 +37492,24 @@ pub mod __buffa {
             pub fn activation_price_ticks(&self) -> ::core::option::Option<i64> {
                 self.0.reborrow().activation_price_ticks
             }
+            /// True checks the modification without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is changed or reserved. Default false. A dry run is charged to the
+            /// account's trading read budget, never its order placement budget, and
+            /// needs only the spot read action; a refusal the modification itself would
+            /// get, the trade action's included, is reported in `dry_run_result` with
+            /// the same code. The checks the trading pair makes of a trigger are not
+            /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+            /// flight, a pause or change made just before, or a trigger price the last
+            /// trade has already crossed, which the submit refuses with
+            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+            /// submit. Read the trigger's status for its current state.
+            ///
+            /// Field 17: `dry_run`
+            #[must_use]
+            pub fn dry_run(&self) -> bool {
+                self.0.reborrow().dry_run
+            }
             /// Oneof `trailing_distance`.
             #[must_use]
             pub fn trailing_distance(
@@ -36791,6 +37583,15 @@ pub mod __buffa {
             ///
             /// Field 4: `ts_ns`
             pub ts_ns: u64,
+            /// What the modification would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            pub dry_run_result: ::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ModifyTriggerResponseView<'a> {
@@ -36872,6 +37673,31 @@ pub mod __buffa {
                         )?;
                         view.ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.dry_run_result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.dry_run_result = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::orders::v1::__buffa::view::DryRunResultView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -36912,6 +37738,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     ts_ns: self.ts_ns,
+                    dry_run_result: match self.dry_run_result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::orders::v1::DryRunResult,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -36946,6 +37780,14 @@ pub mod __buffa {
                 if self.ts_ns != 0u64 {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
                 }
+                if self.dry_run_result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.dry_run_result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -36976,6 +37818,14 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+                }
+                if self.dry_run_result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.dry_run_result.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -37019,6 +37869,14 @@ pub mod __buffa {
                             "tsNs",
                             &::buffa::json_helpers::ProtoJson(&self.ts_ns),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .dry_run_result
+                        .as_option()
+                    {
+                        __map.serialize_entry("dryRunResult", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -37148,6 +38006,20 @@ pub mod __buffa {
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
             }
+            /// What the modification would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            #[must_use]
+            pub fn dry_run_result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().dry_run_result
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<ModifyTriggerResponseView<'static>>,
@@ -37200,6 +38072,21 @@ pub mod __buffa {
             ///
             /// Field 2: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
+            /// True checks the pause without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is changed or reserved. Default false. A dry run is charged to the
+            /// account's trading read budget, never its cancel budget, and
+            /// needs only the spot read action; a refusal the pause itself would
+            /// get, the trade action's included, is reported in `dry_run_result` with
+            /// the same code. The checks the trading pair makes of a trigger are not
+            /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+            /// flight, a pause or change made just before, or a trigger price the last
+            /// trade has already crossed, which the submit refuses with
+            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+            /// submit. Read the trigger's status for its current state.
+            ///
+            /// Field 3: `dry_run`
+            pub dry_run: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for PauseTriggerRequestView<'a> {
@@ -37249,6 +38136,13 @@ pub mod __buffa {
                             ::buffa::types::decode_fixed64(&mut cur)?,
                         );
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.dry_run = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -37280,6 +38174,7 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::PauseTriggerRequest {
                     trigger_id: self.trigger_id,
                     subaccount_id: self.subaccount_id,
+                    dry_run: self.dry_run,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -37300,6 +38195,9 @@ pub mod __buffa {
                 if self.subaccount_id.is_some() {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if self.dry_run {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -37316,6 +38214,9 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.subaccount_id {
                     ::buffa::types::put_fixed64_field(2u32, v, buf);
+                }
+                if self.dry_run {
+                    ::buffa::types::put_bool_field(3u32, self.dry_run, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -37351,6 +38252,9 @@ pub mod __buffa {
                             "subaccountId",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
+                }
+                if self.dry_run {
+                    __map.serialize_entry("dryRun", &self.dry_run)?;
                 }
                 __map.end()
             }
@@ -37464,6 +38368,24 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().subaccount_id
             }
+            /// True checks the pause without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is changed or reserved. Default false. A dry run is charged to the
+            /// account's trading read budget, never its cancel budget, and
+            /// needs only the spot read action; a refusal the pause itself would
+            /// get, the trade action's included, is reported in `dry_run_result` with
+            /// the same code. The checks the trading pair makes of a trigger are not
+            /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+            /// flight, a pause or change made just before, or a trigger price the last
+            /// trade has already crossed, which the submit refuses with
+            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+            /// submit. Read the trigger's status for its current state.
+            ///
+            /// Field 3: `dry_run`
+            #[must_use]
+            pub fn dry_run(&self) -> bool {
+                self.0.reborrow().dry_run
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<PauseTriggerRequestView<'static>>>
         for PauseTriggerRequestOwnedView {
@@ -37518,6 +38440,15 @@ pub mod __buffa {
             ///
             /// Field 4: `ts_ns`
             pub ts_ns: u64,
+            /// What the pause would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            pub dry_run_result: ::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for PauseTriggerResponseView<'a> {
@@ -37599,6 +38530,31 @@ pub mod __buffa {
                         )?;
                         view.ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.dry_run_result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.dry_run_result = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::orders::v1::__buffa::view::DryRunResultView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -37639,6 +38595,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     ts_ns: self.ts_ns,
+                    dry_run_result: match self.dry_run_result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::orders::v1::DryRunResult,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -37673,6 +38637,14 @@ pub mod __buffa {
                 if self.ts_ns != 0u64 {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
                 }
+                if self.dry_run_result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.dry_run_result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -37703,6 +38675,14 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+                }
+                if self.dry_run_result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.dry_run_result.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -37746,6 +38726,14 @@ pub mod __buffa {
                             "tsNs",
                             &::buffa::json_helpers::ProtoJson(&self.ts_ns),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .dry_run_result
+                        .as_option()
+                    {
+                        __map.serialize_entry("dryRunResult", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -37875,6 +38863,20 @@ pub mod __buffa {
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
             }
+            /// What the pause would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            #[must_use]
+            pub fn dry_run_result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().dry_run_result
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<PauseTriggerResponseView<'static>>>
         for PauseTriggerResponseOwnedView {
@@ -37937,6 +38939,21 @@ pub mod __buffa {
             ///
             /// Field 3: `symbol_id`
             pub symbol_id: u32,
+            /// True checks the resume without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is changed or reserved. Default false. A dry run is charged to the
+            /// account's trading read budget, never its order placement budget, and
+            /// needs only the spot read action; a refusal the resume itself would
+            /// get, the trade action's included, is reported in `dry_run_result` with
+            /// the same code. The checks the trading pair makes of a trigger are not
+            /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+            /// flight, a pause or change made just before, or a trigger price the last
+            /// trade has already crossed, which the submit refuses with
+            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+            /// submit. Read the trigger's status for its current state.
+            ///
+            /// Field 4: `dry_run`
+            pub dry_run: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ResumeTriggerRequestView<'a> {
@@ -37993,6 +39010,13 @@ pub mod __buffa {
                         )?;
                         view.symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
                     }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.dry_run = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -38025,6 +39049,7 @@ pub mod __buffa {
                     trigger_id: self.trigger_id,
                     subaccount_id: self.subaccount_id,
                     symbol_id: self.symbol_id,
+                    dry_run: self.dry_run,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -38050,6 +39075,9 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
                 }
+                if self.dry_run {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -38069,6 +39097,9 @@ pub mod __buffa {
                 }
                 if self.symbol_id != 0u32 {
                     ::buffa::types::put_uint32_field(3u32, self.symbol_id, buf);
+                }
+                if self.dry_run {
+                    ::buffa::types::put_bool_field(4u32, self.dry_run, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -38111,6 +39142,9 @@ pub mod __buffa {
                             "symbolId",
                             &::buffa::json_helpers::ProtoJson(&self.symbol_id),
                         )?;
+                }
+                if self.dry_run {
+                    __map.serialize_entry("dryRun", &self.dry_run)?;
                 }
                 __map.end()
             }
@@ -38238,6 +39272,24 @@ pub mod __buffa {
             pub fn symbol_id(&self) -> u32 {
                 self.0.reborrow().symbol_id
             }
+            /// True checks the resume without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is changed or reserved. Default false. A dry run is charged to the
+            /// account's trading read budget, never its order placement budget, and
+            /// needs only the spot read action; a refusal the resume itself would
+            /// get, the trade action's included, is reported in `dry_run_result` with
+            /// the same code. The checks the trading pair makes of a trigger are not
+            /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
+            /// flight, a pause or change made just before, or a trigger price the last
+            /// trade has already crossed, which the submit refuses with
+            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
+            /// submit. Read the trigger's status for its current state.
+            ///
+            /// Field 4: `dry_run`
+            #[must_use]
+            pub fn dry_run(&self) -> bool {
+                self.0.reborrow().dry_run
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<ResumeTriggerRequestView<'static>>>
         for ResumeTriggerRequestOwnedView {
@@ -38293,6 +39345,15 @@ pub mod __buffa {
             ///
             /// Field 4: `ts_ns`
             pub ts_ns: u64,
+            /// What the resume would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            pub dry_run_result: ::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ResumeTriggerResponseView<'a> {
@@ -38374,6 +39435,31 @@ pub mod __buffa {
                         )?;
                         view.ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.dry_run_result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.dry_run_result = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::orders::v1::__buffa::view::DryRunResultView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -38414,6 +39500,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     ts_ns: self.ts_ns,
+                    dry_run_result: match self.dry_run_result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::orders::v1::DryRunResult,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -38448,6 +39542,14 @@ pub mod __buffa {
                 if self.ts_ns != 0u64 {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
                 }
+                if self.dry_run_result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.dry_run_result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -38478,6 +39580,14 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+                }
+                if self.dry_run_result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.dry_run_result.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -38521,6 +39631,14 @@ pub mod __buffa {
                             "tsNs",
                             &::buffa::json_helpers::ProtoJson(&self.ts_ns),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .dry_run_result
+                        .as_option()
+                    {
+                        __map.serialize_entry("dryRunResult", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -38649,6 +39767,20 @@ pub mod __buffa {
             #[must_use]
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
+            }
+            /// What the resume would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            #[must_use]
+            pub fn dry_run_result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::DryRunResultView<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().dry_run_result
             }
         }
         impl ::core::convert::From<
@@ -41480,7 +42612,7 @@ pub mod __buffa {
             /// keeps the quantity it had when it was paused until it resumes. For the
             /// total a leg executed, add up the filled quantities of the orders
             /// GetOrderHistory returns for its trigger_id. A leg that ends with
-            /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
+            /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QTY
             /// when its parent order ends shows that rounded filled quantity, the one
             /// it was checked at. While a leg's order is working, an OCO leg and an
             /// attached leg still show the whole remaining position, the working
@@ -43106,7 +44238,7 @@ pub mod __buffa {
             /// keeps the quantity it had when it was paused until it resumes. For the
             /// total a leg executed, add up the filled quantities of the orders
             /// GetOrderHistory returns for its trigger_id. A leg that ends with
-            /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
+            /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QTY
             /// when its parent order ends shows that rounded filled quantity, the one
             /// it was checked at. While a leg's order is working, an OCO leg and an
             /// attached leg still show the whole remaining position, the working

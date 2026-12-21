@@ -1226,7 +1226,11 @@ pub struct CreateInternalTransferRequest {
     pub amount_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
     /// Stable client-supplied idempotency key used to collapse safe retries.
     /// 1 to 128 characters of UTF-8 without NUL (U+0000); other keys are
-    /// refused with INVALID_ARGUMENT.
+    /// refused with error code INVALID_REQUEST (Connect status
+    /// invalid_argument). Surrounding Unicode whitespace is trimmed and the
+    /// trimmed key is the one stored, so keys that differ only in it are the
+    /// same key. The length counts the untrimmed key; a key that is blank once
+    /// trimmed is refused too.
     ///
     /// Field 7: `idempotency_key`
     #[serde(
@@ -2866,7 +2870,11 @@ pub struct BatchCreateInternalTransfersRequest {
     /// account, or the API key. A retry must send the same legs in the same
     /// order; different legs under the same key are refused. 1 to 128
     /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-    /// INVALID_ARGUMENT.
+    /// error code INVALID_REQUEST (Connect status invalid_argument).
+    /// Surrounding Unicode whitespace is trimmed and the trimmed key is the one
+    /// stored, so keys that differ only in it are the same key. The length
+    /// counts the untrimmed key; a key that is blank once trimmed is refused
+    /// too.
     ///
     /// Field 2: `idempotency_key`
     #[serde(
@@ -3649,7 +3657,9 @@ pub struct GetInternalTransferBatchRequest {
     /// to the authenticated caller as that request scoped it: the session's
     /// account, or the API key. Reads the batch's stored outcome when its answer
     /// was lost. At most 128 characters of UTF-8 without NUL (U+0000); other
-    /// keys are refused with INVALID_ARGUMENT.
+    /// keys are refused with error code INVALID_REQUEST (Connect status
+    /// invalid_argument). Surrounding Unicode whitespace is trimmed, as
+    /// BatchCreateInternalTransfers trims the key it stores.
     ///
     /// Field 2: `idempotency_key`
     #[serde(
@@ -4073,7 +4083,10 @@ pub struct AbandonInternalTransferBatchRequest {
     /// BatchCreateInternalTransfers, scoped to the authenticated caller as that
     /// request scopes it: the session's account, or the API key. 1 to 128
     /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-    /// INVALID_ARGUMENT.
+    /// error code INVALID_REQUEST (Connect status invalid_argument).
+    /// Surrounding Unicode whitespace is trimmed, as
+    /// BatchCreateInternalTransfers trims the key it stores. The length counts
+    /// the untrimmed key; a key that is blank once trimmed is refused too.
     ///
     /// Field 1: `idempotency_key`
     #[serde(
@@ -7571,7 +7584,11 @@ pub struct CreateDustConversionRequest {
     pub subaccount_id: u64,
     /// Stable client-supplied key collapsing retries for the account. 1 to 128
     /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-    /// INVALID_ARGUMENT.
+    /// error code INVALID_REQUEST (Connect status invalid_argument).
+    /// Surrounding Unicode whitespace is trimmed and the trimmed key is the one
+    /// stored, so keys that differ only in it are the same key. The length
+    /// counts the untrimmed key; a key that is blank once trimmed is refused
+    /// too.
     ///
     /// Field 2: `idempotency_key`
     #[serde(
@@ -8878,7 +8895,11 @@ pub mod __buffa {
             >,
             /// Stable client-supplied idempotency key used to collapse safe retries.
             /// 1 to 128 characters of UTF-8 without NUL (U+0000); other keys are
-            /// refused with INVALID_ARGUMENT.
+            /// refused with error code INVALID_REQUEST (Connect status
+            /// invalid_argument). Surrounding Unicode whitespace is trimmed and the
+            /// trimmed key is the one stored, so keys that differ only in it are the
+            /// same key. The length counts the untrimmed key; a key that is blank once
+            /// trimmed is refused too.
             ///
             /// Field 7: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -9372,7 +9393,11 @@ pub mod __buffa {
             }
             /// Stable client-supplied idempotency key used to collapse safe retries.
             /// 1 to 128 characters of UTF-8 without NUL (U+0000); other keys are
-            /// refused with INVALID_ARGUMENT.
+            /// refused with error code INVALID_REQUEST (Connect status
+            /// invalid_argument). Surrounding Unicode whitespace is trimmed and the
+            /// trimmed key is the one stored, so keys that differ only in it are the
+            /// same key. The length counts the untrimmed key; a key that is blank once
+            /// trimmed is refused too.
             ///
             /// Field 7: `idempotency_key`
             #[must_use]
@@ -11302,7 +11327,11 @@ pub mod __buffa {
             /// account, or the API key. A retry must send the same legs in the same
             /// order; different legs under the same key are refused. 1 to 128
             /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-            /// INVALID_ARGUMENT.
+            /// error code INVALID_REQUEST (Connect status invalid_argument).
+            /// Surrounding Unicode whitespace is trimmed and the trimmed key is the one
+            /// stored, so keys that differ only in it are the same key. The length
+            /// counts the untrimmed key; a key that is blank once trimmed is refused
+            /// too.
             ///
             /// Field 2: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -11595,7 +11624,11 @@ pub mod __buffa {
             /// account, or the API key. A retry must send the same legs in the same
             /// order; different legs under the same key are refused. 1 to 128
             /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-            /// INVALID_ARGUMENT.
+            /// error code INVALID_REQUEST (Connect status invalid_argument).
+            /// Surrounding Unicode whitespace is trimmed and the trimmed key is the one
+            /// stored, so keys that differ only in it are the same key. The length
+            /// counts the untrimmed key; a key that is blank once trimmed is refused
+            /// too.
             ///
             /// Field 2: `idempotency_key`
             #[must_use]
@@ -12751,7 +12784,9 @@ pub mod __buffa {
             /// to the authenticated caller as that request scoped it: the session's
             /// account, or the API key. Reads the batch's stored outcome when its answer
             /// was lost. At most 128 characters of UTF-8 without NUL (U+0000); other
-            /// keys are refused with INVALID_ARGUMENT.
+            /// keys are refused with error code INVALID_REQUEST (Connect status
+            /// invalid_argument). Surrounding Unicode whitespace is trimmed, as
+            /// BatchCreateInternalTransfers trims the key it stores.
             ///
             /// Field 2: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -13055,7 +13090,9 @@ pub mod __buffa {
             /// to the authenticated caller as that request scoped it: the session's
             /// account, or the API key. Reads the batch's stored outcome when its answer
             /// was lost. At most 128 characters of UTF-8 without NUL (U+0000); other
-            /// keys are refused with INVALID_ARGUMENT.
+            /// keys are refused with error code INVALID_REQUEST (Connect status
+            /// invalid_argument). Surrounding Unicode whitespace is trimmed, as
+            /// BatchCreateInternalTransfers trims the key it stores.
             ///
             /// Field 2: `idempotency_key`
             #[must_use]
@@ -13542,7 +13579,10 @@ pub mod __buffa {
             /// BatchCreateInternalTransfers, scoped to the authenticated caller as that
             /// request scopes it: the session's account, or the API key. 1 to 128
             /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-            /// INVALID_ARGUMENT.
+            /// error code INVALID_REQUEST (Connect status invalid_argument).
+            /// Surrounding Unicode whitespace is trimmed, as
+            /// BatchCreateInternalTransfers trims the key it stores. The length counts
+            /// the untrimmed key; a key that is blank once trimmed is refused too.
             ///
             /// Field 1: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -13812,7 +13852,10 @@ pub mod __buffa {
             /// BatchCreateInternalTransfers, scoped to the authenticated caller as that
             /// request scopes it: the session's account, or the API key. 1 to 128
             /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-            /// INVALID_ARGUMENT.
+            /// error code INVALID_REQUEST (Connect status invalid_argument).
+            /// Surrounding Unicode whitespace is trimmed, as
+            /// BatchCreateInternalTransfers trims the key it stores. The length counts
+            /// the untrimmed key; a key that is blank once trimmed is refused too.
             ///
             /// Field 1: `idempotency_key`
             #[must_use]
@@ -19173,7 +19216,11 @@ pub mod __buffa {
             pub subaccount_id: u64,
             /// Stable client-supplied key collapsing retries for the account. 1 to 128
             /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-            /// INVALID_ARGUMENT.
+            /// error code INVALID_REQUEST (Connect status invalid_argument).
+            /// Surrounding Unicode whitespace is trimmed and the trimmed key is the one
+            /// stored, so keys that differ only in it are the same key. The length
+            /// counts the untrimmed key; a key that is blank once trimmed is refused
+            /// too.
             ///
             /// Field 2: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -19459,7 +19506,11 @@ pub mod __buffa {
             }
             /// Stable client-supplied key collapsing retries for the account. 1 to 128
             /// characters of UTF-8 without NUL (U+0000); other keys are refused with
-            /// INVALID_ARGUMENT.
+            /// error code INVALID_REQUEST (Connect status invalid_argument).
+            /// Surrounding Unicode whitespace is trimmed and the trimmed key is the one
+            /// stored, so keys that differ only in it are the same key. The length
+            /// counts the untrimmed key; a key that is blank once trimmed is refused
+            /// too.
             ///
             /// Field 2: `idempotency_key`
             #[must_use]

@@ -1028,7 +1028,7 @@ pub struct Subscribe {
     )]
     pub token: ::buffa::alloc::string::String,
     /// Optional resume position: the last cursor the client applied, from
-    /// SnapshotEnd, Unit or Covered. Empty for a fresh snapshot.
+    /// SnapshotEnd or Unit. Empty for a fresh snapshot.
     ///
     /// Field 5: `cursor`
     #[serde(
@@ -1821,7 +1821,7 @@ pub const __PING_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_
 /// ServerMessage is one frame the server sends.
 ///
 /// Sequence: each frame of a subscription's stream (SnapshotBegin,
-/// SnapshotPage, SnapshotEnd, Unit, Covered, Ready, Synced, ResyncRequired,
+/// SnapshotPage, SnapshotEnd, Unit, Ready, Synced, ResyncRequired,
 /// Unavailable, Available) carries the subscription's `sub` and a `seq` that
 /// starts at 1 and increases by exactly 1 per such frame. On a gap or a
 /// repeat, drop the subscription and subscribe again. Subscribed,
@@ -1991,14 +1991,6 @@ impl ::buffa::Message for ServerMessage {
                         += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
-                __buffa::oneof::server_message::Frame::Covered(x) => {
-                    let __slot = __cache.reserve();
-                    let inner = x.compute_size(__cache);
-                    __cache.set(__slot, inner);
-                    size
-                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
-                            + inner;
-                }
                 __buffa::oneof::server_message::Frame::Ready(x) => {
                     let __slot = __cache.reserve();
                     let inner = x.compute_size(__cache);
@@ -2158,14 +2150,6 @@ impl ::buffa::Message for ServerMessage {
                 __buffa::oneof::server_message::Frame::Unit(x) => {
                     ::buffa::types::put_len_delimited_header(
                         19u32,
-                        __cache.consume_next(),
-                        buf,
-                    );
-                    x.write_to(__cache, buf);
-                }
-                __buffa::oneof::server_message::Frame::Covered(x) => {
-                    ::buffa::types::put_len_delimited_header(
-                        20u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -2469,26 +2453,6 @@ impl ::buffa::Message for ServerMessage {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.frame = ::core::option::Option::Some(
                         __buffa::oneof::server_message::Frame::Unit(
-                            ::buffa::alloc::boxed::Box::new(val),
-                        ),
-                    );
-                }
-            }
-            20u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                if let ::core::option::Option::Some(
-                    __buffa::oneof::server_message::Frame::Covered(ref mut existing),
-                ) = self.frame
-                {
-                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
-                } else {
-                    let mut val = ::core::default::Default::default();
-                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
-                    self.frame = ::core::option::Option::Some(
-                        __buffa::oneof::server_message::Frame::Covered(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -2969,30 +2933,6 @@ impl<'de> serde::Deserialize<'de> for ServerMessage {
                                 }
                                 __oneof_frame = Some(
                                     __buffa::oneof::server_message::Frame::Unit(
-                                        ::buffa::alloc::boxed::Box::new(v),
-                                    ),
-                                );
-                            }
-                        }
-                        "covered" => {
-                            let v: ::core::option::Option<Covered> = map
-                                .next_value_seed(
-                                    ::buffa::json_helpers::NullableDeserializeSeed(
-                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
-                                            Covered,
-                                        >::new(),
-                                    ),
-                                )?;
-                            if let Some(v) = v {
-                                if __oneof_frame.is_some() {
-                                    return Err(
-                                        serde::de::Error::custom(
-                                            "multiple oneof fields set for 'frame'",
-                                        ),
-                                    );
-                                }
-                                __oneof_frame = Some(
-                                    __buffa::oneof::server_message::Frame::Covered(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -5112,131 +5052,6 @@ pub const __UNIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_
     from_json: ::buffa::type_registry::any_from_json::<Unit>,
     is_wkt: false,
 };
-/// Covered says the account moved on with no change.
-#[derive(Clone, PartialEq, Default)]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-#[serde(default)]
-pub struct Covered {
-    /// The resume cursor at the new position.
-    ///
-    /// Field 1: `cursor`
-    #[serde(
-        rename = "cursor",
-        with = "::buffa::json_helpers::proto_string",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
-    )]
-    pub cursor: ::buffa::alloc::string::String,
-    #[serde(skip)]
-    #[doc(hidden)]
-    pub __buffa_unknown_fields: ::buffa::UnknownFields,
-}
-impl ::core::fmt::Debug for Covered {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("Covered").field("cursor", &self.cursor).finish()
-    }
-}
-impl Covered {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
-    ///
-    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
-    pub const TYPE_URL: &'static str = "type.googleapis.com/privatews.v1.Covered";
-}
-::buffa::impl_default_instance!(Covered);
-impl ::buffa::MessageName for Covered {
-    const PACKAGE: &'static str = "privatews.v1";
-    const NAME: &'static str = "Covered";
-    const FULL_NAME: &'static str = "privatews.v1.Covered";
-    const TYPE_URL: &'static str = "type.googleapis.com/privatews.v1.Covered";
-}
-impl ::buffa::Message for Covered {
-    /// Returns the total encoded size in bytes.
-    ///
-    /// The result is a `u32`; the protobuf specification requires all
-    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
-    /// compliant message will never overflow this type.
-    #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        let mut size = 0u32;
-        if !self.cursor.is_empty() {
-            size += 1u32 + ::buffa::types::string_encoded_len(&self.cursor) as u32;
-        }
-        size += self.__buffa_unknown_fields.encoded_len() as u32;
-        size
-    }
-    fn write_to(
-        &self,
-        _cache: &mut ::buffa::SizeCache,
-        buf: &mut impl ::buffa::bytes::BufMut,
-    ) {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        if !self.cursor.is_empty() {
-            ::buffa::types::put_string_field(1u32, &self.cursor, buf);
-        }
-        self.__buffa_unknown_fields.write_to(buf);
-    }
-    fn merge_field(
-        &mut self,
-        tag: ::buffa::encoding::Tag,
-        buf: &mut impl ::buffa::bytes::Buf,
-        ctx: ::buffa::DecodeContext<'_>,
-    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
-        #[allow(unused_imports)]
-        use ::buffa::bytes::Buf as _;
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                ::buffa::types::merge_string(&mut self.cursor, buf)?;
-            }
-            _ => {
-                self.__buffa_unknown_fields
-                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
-            }
-        }
-        ::core::result::Result::Ok(())
-    }
-    fn clear(&mut self) {
-        self.cursor.clear();
-        self.__buffa_unknown_fields.clear();
-    }
-}
-impl ::buffa::ExtensionSet for Covered {
-    const PROTO_FQN: &'static str = "privatews.v1.Covered";
-    fn unknown_fields(&self) -> &::buffa::UnknownFields {
-        &self.__buffa_unknown_fields
-    }
-    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
-        &mut self.__buffa_unknown_fields
-    }
-}
-impl ::buffa::json_helpers::ProtoElemJson for Covered {
-    fn serialize_proto_json<S: ::serde::Serializer>(
-        v: &Self,
-        s: S,
-    ) -> ::core::result::Result<S::Ok, S::Error> {
-        ::serde::Serialize::serialize(v, s)
-    }
-    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
-        d: D,
-    ) -> ::core::result::Result<Self, D::Error> {
-        <Self as ::serde::Deserialize>::deserialize(d)
-    }
-}
-#[doc(hidden)]
-pub const __COVERED_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
-    type_url: "type.googleapis.com/privatews.v1.Covered",
-    to_json: ::buffa::type_registry::any_to_json::<Covered>,
-    from_json: ::buffa::type_registry::any_from_json::<Covered>,
-    is_wkt: false,
-};
 /// Ready on ORDERS covers every acknowledgement and order read before subscribe.
 /// Any Unavailable that applies when Ready is sent comes before it on the same
 /// subscription, so a Ready with no Unavailable outstanding (none, or Available
@@ -7056,7 +6871,26 @@ pub struct OrderEvent {
         rename = "fill",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
-    pub fill: ::buffa::MessageField<Fill>,
+    pub fill: ::buffa::MessageField<super::super::orders::v1::Fill>,
+    /// The original order side, including on an auction fill.
+    ///
+    /// Field 9: `side`
+    #[serde(
+        rename = "side",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub side: ::buffa::EnumValue<super::super::orders::v1::Side>,
+    /// Executed base quantity across the replace lineage after this event.
+    ///
+    /// Field 10: `cumulative_qty_scaled`
+    #[serde(
+        rename = "cumulativeQtyScaled",
+        alias = "cumulative_qty_scaled",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub cumulative_qty_scaled: i64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -7071,6 +6905,8 @@ impl ::core::fmt::Debug for OrderEvent {
             .field("cancel_reason", &self.cancel_reason)
             .field("replacement_order_id", &self.replacement_order_id)
             .field("fill", &self.fill)
+            .field("side", &self.side)
+            .field("cumulative_qty_scaled", &self.cumulative_qty_scaled)
             .finish()
     }
 }
@@ -7134,6 +6970,18 @@ impl ::buffa::Message for OrderEvent {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.cumulative_qty_scaled != 0i64 {
+            size
+                += 1u32
+                    + ::buffa::types::int64_encoded_len(self.cumulative_qty_scaled)
+                        as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -7174,6 +7022,15 @@ impl ::buffa::Message for OrderEvent {
             if val != 0 {
                 ::buffa::types::put_int32_field(8u32, val, buf);
             }
+        }
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(9u32, val, buf);
+            }
+        }
+        if self.cumulative_qty_scaled != 0i64 {
+            ::buffa::types::put_int64_field(10u32, self.cumulative_qty_scaled, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7245,6 +7102,20 @@ impl ::buffa::Message for OrderEvent {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.side = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.cumulative_qty_scaled = ::buffa::types::decode_int64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7260,6 +7131,8 @@ impl ::buffa::Message for OrderEvent {
         self.fill = ::buffa::MessageField::none();
         self.reject_reason = ::buffa::EnumValue::from(0);
         self.cancel_reason = ::buffa::EnumValue::from(0);
+        self.side = ::buffa::EnumValue::from(0);
+        self.cumulative_qty_scaled = 0i64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -7482,390 +7355,6 @@ pub mod order_event {
                 Self::REPLACED,
                 Self::ATTACHED_RISK,
             ]
-        }
-    }
-}
-/// Fill is one fill of an order.
-#[derive(Clone, PartialEq, Default)]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
-#[serde(default)]
-pub struct Fill {
-    /// The match's identifier, equal to the trade's match_id in the Orders
-    /// API's user trades.
-    ///
-    /// Field 1: `match_id`
-    #[serde(
-        rename = "matchId",
-        alias = "match_id",
-        with = "::buffa::json_helpers::uint64",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
-    )]
-    pub match_id: u64,
-    /// The fill's ordinal among this order's fills, from 1.
-    ///
-    /// Field 2: `ordinal`
-    #[serde(
-        rename = "ordinal",
-        with = "::buffa::json_helpers::uint32",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
-    )]
-    pub ordinal: u32,
-    /// Maker or taker.
-    ///
-    /// Field 3: `role`
-    #[serde(
-        rename = "role",
-        with = "::buffa::json_helpers::proto_enum",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
-    )]
-    pub role: ::buffa::EnumValue<fill::Role>,
-    /// Filled quantity, scaled by the pair's base_quantity_scale from
-    /// GetSpotConfig for the order's symbol_id.
-    ///
-    /// Field 4: `qty_scaled`
-    #[serde(
-        rename = "qtyScaled",
-        alias = "qty_scaled",
-        with = "::buffa::json_helpers::int64",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
-    )]
-    pub qty_scaled: i64,
-    /// Fill price, in quote units scaled by 1e9.
-    ///
-    /// Field 5: `price_ticks`
-    #[serde(
-        rename = "priceTicks",
-        alias = "price_ticks",
-        with = "::buffa::json_helpers::int64",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
-    )]
-    pub price_ticks: i64,
-    #[serde(skip)]
-    #[doc(hidden)]
-    pub __buffa_unknown_fields: ::buffa::UnknownFields,
-}
-impl ::core::fmt::Debug for Fill {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("Fill")
-            .field("match_id", &self.match_id)
-            .field("ordinal", &self.ordinal)
-            .field("role", &self.role)
-            .field("qty_scaled", &self.qty_scaled)
-            .field("price_ticks", &self.price_ticks)
-            .finish()
-    }
-}
-impl Fill {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
-    ///
-    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
-    pub const TYPE_URL: &'static str = "type.googleapis.com/privatews.v1.Fill";
-}
-::buffa::impl_default_instance!(Fill);
-impl ::buffa::MessageName for Fill {
-    const PACKAGE: &'static str = "privatews.v1";
-    const NAME: &'static str = "Fill";
-    const FULL_NAME: &'static str = "privatews.v1.Fill";
-    const TYPE_URL: &'static str = "type.googleapis.com/privatews.v1.Fill";
-}
-impl ::buffa::Message for Fill {
-    /// Returns the total encoded size in bytes.
-    ///
-    /// The result is a `u32`; the protobuf specification requires all
-    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
-    /// compliant message will never overflow this type.
-    #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        let mut size = 0u32;
-        if self.match_id != 0u64 {
-            size += 1u32 + ::buffa::types::uint64_encoded_len(self.match_id) as u32;
-        }
-        if self.ordinal != 0u32 {
-            size += 1u32 + ::buffa::types::uint32_encoded_len(self.ordinal) as u32;
-        }
-        {
-            let val = self.role.to_i32();
-            if val != 0 {
-                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-            }
-        }
-        if self.qty_scaled != 0i64 {
-            size += 1u32 + ::buffa::types::int64_encoded_len(self.qty_scaled) as u32;
-        }
-        if self.price_ticks != 0i64 {
-            size += 1u32 + ::buffa::types::int64_encoded_len(self.price_ticks) as u32;
-        }
-        size += self.__buffa_unknown_fields.encoded_len() as u32;
-        size
-    }
-    fn write_to(
-        &self,
-        _cache: &mut ::buffa::SizeCache,
-        buf: &mut impl ::buffa::bytes::BufMut,
-    ) {
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        if self.match_id != 0u64 {
-            ::buffa::types::put_uint64_field(1u32, self.match_id, buf);
-        }
-        if self.ordinal != 0u32 {
-            ::buffa::types::put_uint32_field(2u32, self.ordinal, buf);
-        }
-        {
-            let val = self.role.to_i32();
-            if val != 0 {
-                ::buffa::types::put_int32_field(3u32, val, buf);
-            }
-        }
-        if self.qty_scaled != 0i64 {
-            ::buffa::types::put_int64_field(4u32, self.qty_scaled, buf);
-        }
-        if self.price_ticks != 0i64 {
-            ::buffa::types::put_int64_field(5u32, self.price_ticks, buf);
-        }
-        self.__buffa_unknown_fields.write_to(buf);
-    }
-    fn merge_field(
-        &mut self,
-        tag: ::buffa::encoding::Tag,
-        buf: &mut impl ::buffa::bytes::Buf,
-        ctx: ::buffa::DecodeContext<'_>,
-    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
-        #[allow(unused_imports)]
-        use ::buffa::bytes::Buf as _;
-        #[allow(unused_imports)]
-        use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.match_id = ::buffa::types::decode_uint64(buf)?;
-            }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.ordinal = ::buffa::types::decode_uint32(buf)?;
-            }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.role = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
-            }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.qty_scaled = ::buffa::types::decode_int64(buf)?;
-            }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.price_ticks = ::buffa::types::decode_int64(buf)?;
-            }
-            _ => {
-                self.__buffa_unknown_fields
-                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
-            }
-        }
-        ::core::result::Result::Ok(())
-    }
-    fn clear(&mut self) {
-        self.match_id = 0u64;
-        self.ordinal = 0u32;
-        self.role = ::buffa::EnumValue::from(0);
-        self.qty_scaled = 0i64;
-        self.price_ticks = 0i64;
-        self.__buffa_unknown_fields.clear();
-    }
-}
-impl ::buffa::ExtensionSet for Fill {
-    const PROTO_FQN: &'static str = "privatews.v1.Fill";
-    fn unknown_fields(&self) -> &::buffa::UnknownFields {
-        &self.__buffa_unknown_fields
-    }
-    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
-        &mut self.__buffa_unknown_fields
-    }
-}
-impl ::buffa::json_helpers::ProtoElemJson for Fill {
-    fn serialize_proto_json<S: ::serde::Serializer>(
-        v: &Self,
-        s: S,
-    ) -> ::core::result::Result<S::Ok, S::Error> {
-        ::serde::Serialize::serialize(v, s)
-    }
-    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
-        d: D,
-    ) -> ::core::result::Result<Self, D::Error> {
-        <Self as ::serde::Deserialize>::deserialize(d)
-    }
-}
-#[doc(hidden)]
-pub const __FILL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
-    type_url: "type.googleapis.com/privatews.v1.Fill",
-    to_json: ::buffa::type_registry::any_to_json::<Fill>,
-    from_json: ::buffa::type_registry::any_from_json::<Fill>,
-    is_wkt: false,
-};
-pub mod fill {
-    #[allow(unused_imports)]
-    use super::*;
-    /// Whether the order provided or took liquidity.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-    #[repr(i32)]
-    pub enum Role {
-        /// Not set.
-        ROLE_UNSPECIFIED = 0i32,
-        /// The order was resting.
-        MAKER = 1i32,
-        /// The order took resting liquidity.
-        TAKER = 2i32,
-    }
-    impl Role {
-        ///Idiomatic alias for [`Self::ROLE_UNSPECIFIED`]; `Debug` prints the variant name.
-        #[allow(non_upper_case_globals)]
-        pub const RoleUnspecified: Self = Self::ROLE_UNSPECIFIED;
-        ///Idiomatic alias for [`Self::MAKER`]; `Debug` prints the variant name.
-        #[allow(non_upper_case_globals)]
-        pub const Maker: Self = Self::MAKER;
-        ///Idiomatic alias for [`Self::TAKER`]; `Debug` prints the variant name.
-        #[allow(non_upper_case_globals)]
-        pub const Taker: Self = Self::TAKER;
-    }
-    impl ::core::default::Default for Role {
-        fn default() -> Self {
-            Self::ROLE_UNSPECIFIED
-        }
-    }
-    impl ::serde::Serialize for Role {
-        fn serialize<S: ::serde::Serializer>(
-            &self,
-            s: S,
-        ) -> ::core::result::Result<S::Ok, S::Error> {
-            s.serialize_str(::buffa::Enumeration::proto_name(self))
-        }
-    }
-    impl<'de> ::serde::Deserialize<'de> for Role {
-        fn deserialize<D: ::serde::Deserializer<'de>>(
-            d: D,
-        ) -> ::core::result::Result<Self, D::Error> {
-            struct _V;
-            impl ::serde::de::Visitor<'_> for _V {
-                type Value = Role;
-                fn expecting(
-                    &self,
-                    f: &mut ::core::fmt::Formatter<'_>,
-                ) -> ::core::fmt::Result {
-                    f.write_str(
-                        concat!("a string, integer, or null for ", stringify!(Role)),
-                    )
-                }
-                fn visit_str<E: ::serde::de::Error>(
-                    self,
-                    v: &str,
-                ) -> ::core::result::Result<Role, E> {
-                    <Role as ::buffa::Enumeration>::from_proto_name(v)
-                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
-                }
-                fn visit_i64<E: ::serde::de::Error>(
-                    self,
-                    v: i64,
-                ) -> ::core::result::Result<Role, E> {
-                    let v32 = i32::try_from(v)
-                        .map_err(|_| {
-                            ::serde::de::Error::custom(
-                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
-                            )
-                        })?;
-                    <Role as ::buffa::Enumeration>::from_i32(v32)
-                        .ok_or_else(|| {
-                            ::serde::de::Error::custom(
-                                ::buffa::alloc::format!("unknown enum value {v32}"),
-                            )
-                        })
-                }
-                fn visit_u64<E: ::serde::de::Error>(
-                    self,
-                    v: u64,
-                ) -> ::core::result::Result<Role, E> {
-                    let v32 = i32::try_from(v)
-                        .map_err(|_| {
-                            ::serde::de::Error::custom(
-                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
-                            )
-                        })?;
-                    <Role as ::buffa::Enumeration>::from_i32(v32)
-                        .ok_or_else(|| {
-                            ::serde::de::Error::custom(
-                                ::buffa::alloc::format!("unknown enum value {v32}"),
-                            )
-                        })
-                }
-                fn visit_unit<E: ::serde::de::Error>(
-                    self,
-                ) -> ::core::result::Result<Role, E> {
-                    ::core::result::Result::Ok(::core::default::Default::default())
-                }
-            }
-            d.deserialize_any(_V)
-        }
-    }
-    impl ::buffa::json_helpers::ProtoElemJson for Role {
-        fn serialize_proto_json<S: ::serde::Serializer>(
-            v: &Self,
-            s: S,
-        ) -> ::core::result::Result<S::Ok, S::Error> {
-            ::serde::Serialize::serialize(v, s)
-        }
-        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
-            d: D,
-        ) -> ::core::result::Result<Self, D::Error> {
-            <Self as ::serde::Deserialize>::deserialize(d)
-        }
-    }
-    impl ::buffa::Enumeration for Role {
-        fn from_i32(value: i32) -> ::core::option::Option<Self> {
-            match value {
-                0i32 => ::core::option::Option::Some(Self::ROLE_UNSPECIFIED),
-                1i32 => ::core::option::Option::Some(Self::MAKER),
-                2i32 => ::core::option::Option::Some(Self::TAKER),
-                _ => ::core::option::Option::None,
-            }
-        }
-        fn to_i32(&self) -> i32 {
-            *self as i32
-        }
-        fn proto_name(&self) -> &'static str {
-            match self {
-                Self::ROLE_UNSPECIFIED => "ROLE_UNSPECIFIED",
-                Self::MAKER => "MAKER",
-                Self::TAKER => "TAKER",
-            }
-        }
-        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
-            match name {
-                "ROLE_UNSPECIFIED" => {
-                    ::core::option::Option::Some(Self::ROLE_UNSPECIFIED)
-                }
-                "MAKER" => ::core::option::Option::Some(Self::MAKER),
-                "TAKER" => ::core::option::Option::Some(Self::TAKER),
-                _ => ::core::option::Option::None,
-            }
-        }
-        fn values() -> &'static [Self] {
-            &[Self::ROLE_UNSPECIFIED, Self::MAKER, Self::TAKER]
         }
     }
 }
@@ -9271,7 +8760,7 @@ pub mod __buffa {
             /// Field 4: `token`
             pub token: &'a str,
             /// Optional resume position: the last cursor the client applied, from
-            /// SnapshotEnd, Unit or Covered. Empty for a fresh snapshot.
+            /// SnapshotEnd or Unit. Empty for a fresh snapshot.
             ///
             /// Field 5: `cursor`
             pub cursor: &'a str,
@@ -9604,7 +9093,7 @@ pub mod __buffa {
                 self.0.reborrow().token
             }
             /// Optional resume position: the last cursor the client applied, from
-            /// SnapshotEnd, Unit or Covered. Empty for a fresh snapshot.
+            /// SnapshotEnd or Unit. Empty for a fresh snapshot.
             ///
             /// Field 5: `cursor`
             #[must_use]
@@ -10795,7 +10284,7 @@ pub mod __buffa {
         /// ServerMessage is one frame the server sends.
         ///
         /// Sequence: each frame of a subscription's stream (SnapshotBegin,
-        /// SnapshotPage, SnapshotEnd, Unit, Covered, Ready, Synced, ResyncRequired,
+        /// SnapshotPage, SnapshotEnd, Unit, Ready, Synced, ResyncRequired,
         /// Unavailable, Available) carries the subscription's `sub` and a `seq` that
         /// starts at 1 and increases by exactly 1 per such frame. On a gap or a
         /// repeat, drop the subscription and subscribe again. Subscribed,
@@ -11185,37 +10674,6 @@ pub mod __buffa {
                             );
                         }
                     }
-                    20u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
-                        )?;
-                        let __sub_ctx = ctx.descend()?;
-                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        if let Some(
-                            super::super::__buffa::view::oneof::server_message::Frame::Covered(
-                                ref mut existing,
-                            ),
-                        ) = view.frame
-                        {
-                            ::buffa::MessageView::merge_into_view(
-                                &mut **existing,
-                                sub,
-                                __sub_ctx,
-                            )?;
-                        } else {
-                            view.frame = Some(
-                                super::super::__buffa::view::oneof::server_message::Frame::Covered(
-                                    ::buffa::alloc::boxed::Box::new(
-                                        <super::super::__buffa::view::CoveredView as ::buffa::MessageView>::decode_view_ctx(
-                                            sub,
-                                            __sub_ctx,
-                                        )?,
-                                    ),
-                                ),
-                            );
-                        }
-                    }
                     21u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -11589,15 +11047,6 @@ pub mod __buffa {
                                             ),
                                         )
                                     }
-                                    super::super::__buffa::view::oneof::server_message::Frame::Covered(
-                                        v,
-                                    ) => {
-                                        super::super::__buffa::oneof::server_message::Frame::Covered(
-                                            ::buffa::alloc::boxed::Box::new(
-                                                v.to_owned_from_source(__buffa_src)?,
-                                            ),
-                                        )
-                                    }
                                     super::super::__buffa::view::oneof::server_message::Frame::Ready(
                                         v,
                                     ) => {
@@ -11788,16 +11237,6 @@ pub mod __buffa {
                                     + inner;
                         }
                         super::super::__buffa::view::oneof::server_message::Frame::Unit(
-                            x,
-                        ) => {
-                            let __slot = __cache.reserve();
-                            let inner = x.compute_size(__cache);
-                            __cache.set(__slot, inner);
-                            size
-                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
-                                    + inner;
-                        }
-                        super::super::__buffa::view::oneof::server_message::Frame::Covered(
                             x,
                         ) => {
                             let __slot = __cache.reserve();
@@ -12008,16 +11447,6 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
-                        super::super::__buffa::view::oneof::server_message::Frame::Covered(
-                            x,
-                        ) => {
-                            ::buffa::types::put_len_delimited_header(
-                                20u32,
-                                __cache.consume_next(),
-                                buf,
-                            );
-                            x.write_to(__cache, buf);
-                        }
                         super::super::__buffa::view::oneof::server_message::Frame::Ready(
                             x,
                         ) => {
@@ -12182,11 +11611,6 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("unit", v)?;
-                        }
-                        super::super::__buffa::view::oneof::server_message::Frame::Covered(
-                            v,
-                        ) => {
-                            __map.serialize_entry("covered", v)?;
                         }
                         super::super::__buffa::view::oneof::server_message::Frame::Ready(
                             v,
@@ -15697,263 +15121,6 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// Covered says the account moved on with no change.
-        #[derive(Clone, Debug, Default)]
-        pub struct CoveredView<'a> {
-            /// The resume cursor at the new position.
-            ///
-            /// Field 1: `cursor`
-            pub cursor: &'a str,
-            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
-        }
-        impl<'a> ::buffa::MessageView<'a> for CoveredView<'a> {
-            type Owned = super::super::Covered;
-            fn decode_view(
-                buf: &'a [u8],
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                let __limit = ::core::cell::Cell::new(
-                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
-                );
-                <Self as ::buffa::MessageView>::decode_view_ctx(
-                    buf,
-                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
-                )
-            }
-            fn decode_view_with_ctx(
-                buf: &'a [u8],
-                ctx: ::buffa::DecodeContext<'_>,
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
-            }
-            fn merge_view_field(
-                &mut self,
-                tag: ::buffa::encoding::Tag,
-                cur: &'a [u8],
-                before_tag: &'a [u8],
-                ctx: ::buffa::DecodeContext<'_>,
-            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
-                let _ = ctx;
-                #[allow(unused_variables)]
-                let view = self;
-                let mut cur = cur;
-                match tag.field_number() {
-                    1u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
-                        )?;
-                        view.cursor = ::buffa::types::borrow_str(&mut cur)?;
-                    }
-                    _ => {
-                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
-                        let span_len = before_tag.len() - cur.len();
-                        view.__buffa_unknown_fields
-                            .push_record(before_tag, span_len, ctx)?;
-                    }
-                }
-                ::core::result::Result::Ok(cur)
-            }
-            fn to_owned_message(
-                &self,
-            ) -> ::core::result::Result<super::super::Covered, ::buffa::DecodeError> {
-                self.to_owned_from_source(None)
-            }
-            #[allow(clippy::useless_conversion, clippy::needless_update)]
-            fn to_owned_from_source(
-                &self,
-                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
-            ) -> ::core::result::Result<super::super::Covered, ::buffa::DecodeError> {
-                #[allow(unused_imports)]
-                use ::buffa::alloc::string::ToString as _;
-                let _ = __buffa_src;
-                ::core::result::Result::Ok(super::super::Covered {
-                    cursor: self.cursor.to_string(),
-                    __buffa_unknown_fields: self
-                        .__buffa_unknown_fields
-                        .to_owned()?
-                        .into(),
-                    ..::core::default::Default::default()
-                })
-            }
-        }
-        impl<'a> ::buffa::ViewEncode<'a> for CoveredView<'a> {
-            #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
-                #[allow(unused_imports)]
-                use ::buffa::Enumeration as _;
-                let mut size = 0u32;
-                if !self.cursor.is_empty() {
-                    size
-                        += 1u32
-                            + ::buffa::types::string_encoded_len(&self.cursor) as u32;
-                }
-                size += self.__buffa_unknown_fields.encoded_len() as u32;
-                size
-            }
-            #[allow(clippy::needless_borrow)]
-            fn write_to(
-                &self,
-                _cache: &mut ::buffa::SizeCache,
-                buf: &mut impl ::buffa::bytes::BufMut,
-            ) {
-                #[allow(unused_imports)]
-                use ::buffa::Enumeration as _;
-                if !self.cursor.is_empty() {
-                    ::buffa::types::put_string_field(1u32, &self.cursor, buf);
-                }
-                self.__buffa_unknown_fields.write_to(buf);
-            }
-        }
-        /// Serializes this view as protobuf JSON.
-        ///
-        /// Implicit-presence fields with default values are omitted, `required`
-        /// fields are always emitted, explicit-presence (`optional`) fields are
-        /// emitted only when set, bytes fields are base64-encoded, and enum
-        /// values are their proto name strings.
-        ///
-        /// This impl uses `serialize_map(None)` because the number of emitted
-        /// fields depends on default-omission rules; serializers that require
-        /// known map lengths (e.g. `bincode`) will return a runtime error.
-        /// Use the owned message type for those formats.
-        impl<'__a> ::serde::Serialize for CoveredView<'__a> {
-            fn serialize<__S: ::serde::Serializer>(
-                &self,
-                __s: __S,
-            ) -> ::core::result::Result<__S::Ok, __S::Error> {
-                use ::serde::ser::SerializeMap as _;
-                let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !::buffa::json_helpers::skip_if::is_empty_str(self.cursor) {
-                    __map.serialize_entry("cursor", self.cursor)?;
-                }
-                __map.end()
-            }
-        }
-        impl<'a> ::buffa::MessageName for CoveredView<'a> {
-            const PACKAGE: &'static str = "privatews.v1";
-            const NAME: &'static str = "Covered";
-            const FULL_NAME: &'static str = "privatews.v1.Covered";
-            const TYPE_URL: &'static str = "type.googleapis.com/privatews.v1.Covered";
-        }
-        ::buffa::impl_default_view_instance!(CoveredView);
-        ::buffa::impl_view_reborrow!(CoveredView);
-        /** Self-contained, `'static` owned view of a `Covered` message.
-
- Wraps [`::buffa::OwnedView`]`<`[`CoveredView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
-
- Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`CoveredView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
-        #[derive(Clone, Debug)]
-        pub struct CoveredOwnedView(::buffa::OwnedView<CoveredView<'static>>);
-        impl CoveredOwnedView {
-            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
-            ///
-            /// The view borrows directly from the buffer's data; the buffer is
-            /// retained inside the returned handle.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
-            /// protobuf data.
-            pub fn decode(
-                bytes: ::buffa::bytes::Bytes,
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                ::core::result::Result::Ok(
-                    CoveredOwnedView(::buffa::OwnedView::decode(bytes)?),
-                )
-            }
-            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
-            /// max message size).
-            ///
-            /// # Errors
-            ///
-            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
-            /// exceeds the configured limits.
-            pub fn decode_with_options(
-                bytes: ::buffa::bytes::Bytes,
-                opts: &::buffa::DecodeOptions,
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                ::core::result::Result::Ok(
-                    CoveredOwnedView(
-                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
-                    ),
-                )
-            }
-            /// Build from an owned message via an encode → decode round-trip.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
-            /// somehow invalid (should not happen for well-formed messages).
-            pub fn from_owned(
-                msg: &super::super::Covered,
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                ::core::result::Result::Ok(
-                    CoveredOwnedView(::buffa::OwnedView::from_owned(msg)?),
-                )
-            }
-            /// Borrow the full [`CoveredView`] with its lifetime tied to `&self`.
-            #[must_use]
-            pub fn view(&self) -> &CoveredView<'_> {
-                self.0.reborrow()
-            }
-            /// Convert to the owned message type.
-            ///
-            /// # Errors
-            ///
-            /// Returns an error if re-materializing preserved unknown fields
-            /// fails (e.g. the unknown-field limit is exceeded).
-            pub fn to_owned_message(
-                &self,
-            ) -> ::core::result::Result<super::super::Covered, ::buffa::DecodeError> {
-                self.0.to_owned_message()
-            }
-            /// The underlying bytes buffer.
-            #[must_use]
-            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
-                self.0.bytes()
-            }
-            /// Consume the handle, returning the underlying bytes buffer.
-            #[must_use]
-            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
-                self.0.into_bytes()
-            }
-            /// The resume cursor at the new position.
-            ///
-            /// Field 1: `cursor`
-            #[must_use]
-            pub fn cursor(&self) -> &'_ str {
-                self.0.reborrow().cursor
-            }
-        }
-        impl ::core::convert::From<::buffa::OwnedView<CoveredView<'static>>>
-        for CoveredOwnedView {
-            fn from(inner: ::buffa::OwnedView<CoveredView<'static>>) -> Self {
-                CoveredOwnedView(inner)
-            }
-        }
-        impl ::core::convert::From<CoveredOwnedView>
-        for ::buffa::OwnedView<CoveredView<'static>> {
-            fn from(wrapper: CoveredOwnedView) -> Self {
-                wrapper.0
-            }
-        }
-        impl ::core::convert::AsRef<::buffa::OwnedView<CoveredView<'static>>>
-        for CoveredOwnedView {
-            fn as_ref(&self) -> &::buffa::OwnedView<CoveredView<'static>> {
-                &self.0
-            }
-        }
-        impl ::buffa::HasMessageView for super::super::Covered {
-            type View<'a> = CoveredView<'a>;
-            type ViewHandle = CoveredOwnedView;
-        }
-        impl ::serde::Serialize for CoveredOwnedView {
-            fn serialize<__S: ::serde::Serializer>(
-                &self,
-                __s: __S,
-            ) -> ::core::result::Result<__S::Ok, __S::Error> {
-                ::serde::Serialize::serialize(&self.0, __s)
-            }
-        }
         /// Ready on ORDERS covers every acknowledgement and order read before subscribe.
         /// Any Unavailable that applies when Ready is sent comes before it on the same
         /// subscription, so a Ready with no Unavailable outstanding (none, or Available
@@ -18570,8 +17737,16 @@ pub mod __buffa {
             ///
             /// Field 6: `fill`
             pub fill: ::buffa::MessageFieldView<
-                super::super::__buffa::view::FillView<'a>,
+                super::super::super::super::orders::v1::__buffa::view::FillView<'a>,
             >,
+            /// The original order side, including on an auction fill.
+            ///
+            /// Field 9: `side`
+            pub side: ::buffa::EnumValue<super::super::super::super::orders::v1::Side>,
+            /// Executed base quantity across the replace lineage after this event.
+            ///
+            /// Field 10: `cumulative_qty_scaled`
+            pub cumulative_qty_scaled: i64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for OrderEventView<'a> {
@@ -18672,13 +17847,31 @@ pub mod __buffa {
                             }
                             None => {
                                 view.fill = ::buffa::MessageFieldView::set(
-                                    <super::super::__buffa::view::FillView as ::buffa::MessageView>::decode_view_ctx(
+                                    <super::super::super::super::orders::v1::__buffa::view::FillView as ::buffa::MessageView>::decode_view_ctx(
                                         sub,
                                         __sub_ctx,
                                     )?,
                                 );
                             }
                         }
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.side = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.cumulative_qty_scaled = ::buffa::types::decode_int64(
+                            &mut cur,
+                        )?;
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -18712,11 +17905,13 @@ pub mod __buffa {
                     fill: match self.fill.as_option() {
                         Some(v) => {
                             ::buffa::MessageField::<
-                                super::super::Fill,
+                                super::super::super::super::orders::v1::Fill,
                             >::some(v.to_owned_from_source(__buffa_src)?)
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    side: self.side,
+                    cumulative_qty_scaled: self.cumulative_qty_scaled,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -18768,6 +17963,19 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.cumulative_qty_scaled != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(
+                                self.cumulative_qty_scaled,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -18817,6 +18025,19 @@ pub mod __buffa {
                     if val != 0 {
                         ::buffa::types::put_int32_field(8u32, val, buf);
                     }
+                }
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(9u32, val, buf);
+                    }
+                }
+                if self.cumulative_qty_scaled != 0i64 {
+                    ::buffa::types::put_int64_field(
+                        10u32,
+                        self.cumulative_qty_scaled,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -18879,6 +18100,20 @@ pub mod __buffa {
                     if let ::core::option::Option::Some(__v) = self.fill.as_option() {
                         __map.serialize_entry("fill", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.side) {
+                    __map.serialize_entry("side", &self.side)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(
+                    &self.cumulative_qty_scaled,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "cumulativeQtyScaled",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.cumulative_qty_scaled,
+                            ),
+                        )?;
                 }
                 __map.end()
             }
@@ -19033,8 +18268,26 @@ pub mod __buffa {
             #[must_use]
             pub fn fill(
                 &self,
-            ) -> &::buffa::MessageFieldView<super::super::__buffa::view::FillView<'_>> {
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::orders::v1::__buffa::view::FillView<'_>,
+            > {
                 &self.0.reborrow().fill
+            }
+            /// The original order side, including on an auction fill.
+            ///
+            /// Field 9: `side`
+            #[must_use]
+            pub fn side(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::super::super::orders::v1::Side> {
+                self.0.reborrow().side
+            }
+            /// Executed base quantity across the replace lineage after this event.
+            ///
+            /// Field 10: `cumulative_qty_scaled`
+            #[must_use]
+            pub fn cumulative_qty_scaled(&self) -> i64 {
+                self.0.reborrow().cumulative_qty_scaled
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<OrderEventView<'static>>>
@@ -19060,407 +18313,6 @@ pub mod __buffa {
             type ViewHandle = OrderEventOwnedView;
         }
         impl ::serde::Serialize for OrderEventOwnedView {
-            fn serialize<__S: ::serde::Serializer>(
-                &self,
-                __s: __S,
-            ) -> ::core::result::Result<__S::Ok, __S::Error> {
-                ::serde::Serialize::serialize(&self.0, __s)
-            }
-        }
-        /// Fill is one fill of an order.
-        #[derive(Clone, Debug, Default)]
-        pub struct FillView<'a> {
-            /// The match's identifier, equal to the trade's match_id in the Orders
-            /// API's user trades.
-            ///
-            /// Field 1: `match_id`
-            pub match_id: u64,
-            /// The fill's ordinal among this order's fills, from 1.
-            ///
-            /// Field 2: `ordinal`
-            pub ordinal: u32,
-            /// Maker or taker.
-            ///
-            /// Field 3: `role`
-            pub role: ::buffa::EnumValue<super::super::fill::Role>,
-            /// Filled quantity, scaled by the pair's base_quantity_scale from
-            /// GetSpotConfig for the order's symbol_id.
-            ///
-            /// Field 4: `qty_scaled`
-            pub qty_scaled: i64,
-            /// Fill price, in quote units scaled by 1e9.
-            ///
-            /// Field 5: `price_ticks`
-            pub price_ticks: i64,
-            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
-        }
-        impl<'a> ::buffa::MessageView<'a> for FillView<'a> {
-            type Owned = super::super::Fill;
-            fn decode_view(
-                buf: &'a [u8],
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                let __limit = ::core::cell::Cell::new(
-                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
-                );
-                <Self as ::buffa::MessageView>::decode_view_ctx(
-                    buf,
-                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
-                )
-            }
-            fn decode_view_with_ctx(
-                buf: &'a [u8],
-                ctx: ::buffa::DecodeContext<'_>,
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
-            }
-            fn merge_view_field(
-                &mut self,
-                tag: ::buffa::encoding::Tag,
-                cur: &'a [u8],
-                before_tag: &'a [u8],
-                ctx: ::buffa::DecodeContext<'_>,
-            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
-                let _ = ctx;
-                #[allow(unused_variables)]
-                let view = self;
-                let mut cur = cur;
-                match tag.field_number() {
-                    1u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.match_id = ::buffa::types::decode_uint64(&mut cur)?;
-                    }
-                    2u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.ordinal = ::buffa::types::decode_uint32(&mut cur)?;
-                    }
-                    3u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.role = ::buffa::EnumValue::from(
-                            ::buffa::types::decode_int32(&mut cur)?,
-                        );
-                    }
-                    4u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.qty_scaled = ::buffa::types::decode_int64(&mut cur)?;
-                    }
-                    5u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.price_ticks = ::buffa::types::decode_int64(&mut cur)?;
-                    }
-                    _ => {
-                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
-                        let span_len = before_tag.len() - cur.len();
-                        view.__buffa_unknown_fields
-                            .push_record(before_tag, span_len, ctx)?;
-                    }
-                }
-                ::core::result::Result::Ok(cur)
-            }
-            fn to_owned_message(
-                &self,
-            ) -> ::core::result::Result<super::super::Fill, ::buffa::DecodeError> {
-                self.to_owned_from_source(None)
-            }
-            #[allow(clippy::useless_conversion, clippy::needless_update)]
-            fn to_owned_from_source(
-                &self,
-                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
-            ) -> ::core::result::Result<super::super::Fill, ::buffa::DecodeError> {
-                #[allow(unused_imports)]
-                use ::buffa::alloc::string::ToString as _;
-                let _ = __buffa_src;
-                ::core::result::Result::Ok(super::super::Fill {
-                    match_id: self.match_id,
-                    ordinal: self.ordinal,
-                    role: self.role,
-                    qty_scaled: self.qty_scaled,
-                    price_ticks: self.price_ticks,
-                    __buffa_unknown_fields: self
-                        .__buffa_unknown_fields
-                        .to_owned()?
-                        .into(),
-                    ..::core::default::Default::default()
-                })
-            }
-        }
-        impl<'a> ::buffa::ViewEncode<'a> for FillView<'a> {
-            #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
-                #[allow(unused_imports)]
-                use ::buffa::Enumeration as _;
-                let mut size = 0u32;
-                if self.match_id != 0u64 {
-                    size
-                        += 1u32
-                            + ::buffa::types::uint64_encoded_len(self.match_id) as u32;
-                }
-                if self.ordinal != 0u32 {
-                    size
-                        += 1u32
-                            + ::buffa::types::uint32_encoded_len(self.ordinal) as u32;
-                }
-                {
-                    let val = self.role.to_i32();
-                    if val != 0 {
-                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-                    }
-                }
-                if self.qty_scaled != 0i64 {
-                    size
-                        += 1u32
-                            + ::buffa::types::int64_encoded_len(self.qty_scaled) as u32;
-                }
-                if self.price_ticks != 0i64 {
-                    size
-                        += 1u32
-                            + ::buffa::types::int64_encoded_len(self.price_ticks) as u32;
-                }
-                size += self.__buffa_unknown_fields.encoded_len() as u32;
-                size
-            }
-            #[allow(clippy::needless_borrow)]
-            fn write_to(
-                &self,
-                _cache: &mut ::buffa::SizeCache,
-                buf: &mut impl ::buffa::bytes::BufMut,
-            ) {
-                #[allow(unused_imports)]
-                use ::buffa::Enumeration as _;
-                if self.match_id != 0u64 {
-                    ::buffa::types::put_uint64_field(1u32, self.match_id, buf);
-                }
-                if self.ordinal != 0u32 {
-                    ::buffa::types::put_uint32_field(2u32, self.ordinal, buf);
-                }
-                {
-                    let val = self.role.to_i32();
-                    if val != 0 {
-                        ::buffa::types::put_int32_field(3u32, val, buf);
-                    }
-                }
-                if self.qty_scaled != 0i64 {
-                    ::buffa::types::put_int64_field(4u32, self.qty_scaled, buf);
-                }
-                if self.price_ticks != 0i64 {
-                    ::buffa::types::put_int64_field(5u32, self.price_ticks, buf);
-                }
-                self.__buffa_unknown_fields.write_to(buf);
-            }
-        }
-        /// Serializes this view as protobuf JSON.
-        ///
-        /// Implicit-presence fields with default values are omitted, `required`
-        /// fields are always emitted, explicit-presence (`optional`) fields are
-        /// emitted only when set, bytes fields are base64-encoded, and enum
-        /// values are their proto name strings.
-        ///
-        /// This impl uses `serialize_map(None)` because the number of emitted
-        /// fields depends on default-omission rules; serializers that require
-        /// known map lengths (e.g. `bincode`) will return a runtime error.
-        /// Use the owned message type for those formats.
-        impl<'__a> ::serde::Serialize for FillView<'__a> {
-            fn serialize<__S: ::serde::Serializer>(
-                &self,
-                __s: __S,
-            ) -> ::core::result::Result<__S::Ok, __S::Error> {
-                use ::serde::ser::SerializeMap as _;
-                let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.match_id) {
-                    __map
-                        .serialize_entry(
-                            "matchId",
-                            &::buffa::json_helpers::ProtoJson(&self.match_id),
-                        )?;
-                }
-                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.ordinal) {
-                    __map
-                        .serialize_entry(
-                            "ordinal",
-                            &::buffa::json_helpers::ProtoJson(&self.ordinal),
-                        )?;
-                }
-                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.role) {
-                    __map.serialize_entry("role", &self.role)?;
-                }
-                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.qty_scaled) {
-                    __map
-                        .serialize_entry(
-                            "qtyScaled",
-                            &::buffa::json_helpers::ProtoJson(&self.qty_scaled),
-                        )?;
-                }
-                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.price_ticks) {
-                    __map
-                        .serialize_entry(
-                            "priceTicks",
-                            &::buffa::json_helpers::ProtoJson(&self.price_ticks),
-                        )?;
-                }
-                __map.end()
-            }
-        }
-        impl<'a> ::buffa::MessageName for FillView<'a> {
-            const PACKAGE: &'static str = "privatews.v1";
-            const NAME: &'static str = "Fill";
-            const FULL_NAME: &'static str = "privatews.v1.Fill";
-            const TYPE_URL: &'static str = "type.googleapis.com/privatews.v1.Fill";
-        }
-        ::buffa::impl_default_view_instance!(FillView);
-        ::buffa::impl_view_reborrow!(FillView);
-        /** Self-contained, `'static` owned view of a `Fill` message.
-
- Wraps [`::buffa::OwnedView`]`<`[`FillView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
-
- Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`FillView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
-        #[derive(Clone, Debug)]
-        pub struct FillOwnedView(::buffa::OwnedView<FillView<'static>>);
-        impl FillOwnedView {
-            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
-            ///
-            /// The view borrows directly from the buffer's data; the buffer is
-            /// retained inside the returned handle.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
-            /// protobuf data.
-            pub fn decode(
-                bytes: ::buffa::bytes::Bytes,
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                ::core::result::Result::Ok(
-                    FillOwnedView(::buffa::OwnedView::decode(bytes)?),
-                )
-            }
-            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
-            /// max message size).
-            ///
-            /// # Errors
-            ///
-            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
-            /// exceeds the configured limits.
-            pub fn decode_with_options(
-                bytes: ::buffa::bytes::Bytes,
-                opts: &::buffa::DecodeOptions,
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                ::core::result::Result::Ok(
-                    FillOwnedView(::buffa::OwnedView::decode_with_options(bytes, opts)?),
-                )
-            }
-            /// Build from an owned message via an encode → decode round-trip.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
-            /// somehow invalid (should not happen for well-formed messages).
-            pub fn from_owned(
-                msg: &super::super::Fill,
-            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
-                ::core::result::Result::Ok(
-                    FillOwnedView(::buffa::OwnedView::from_owned(msg)?),
-                )
-            }
-            /// Borrow the full [`FillView`] with its lifetime tied to `&self`.
-            #[must_use]
-            pub fn view(&self) -> &FillView<'_> {
-                self.0.reborrow()
-            }
-            /// Convert to the owned message type.
-            ///
-            /// # Errors
-            ///
-            /// Returns an error if re-materializing preserved unknown fields
-            /// fails (e.g. the unknown-field limit is exceeded).
-            pub fn to_owned_message(
-                &self,
-            ) -> ::core::result::Result<super::super::Fill, ::buffa::DecodeError> {
-                self.0.to_owned_message()
-            }
-            /// The underlying bytes buffer.
-            #[must_use]
-            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
-                self.0.bytes()
-            }
-            /// Consume the handle, returning the underlying bytes buffer.
-            #[must_use]
-            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
-                self.0.into_bytes()
-            }
-            /// The match's identifier, equal to the trade's match_id in the Orders
-            /// API's user trades.
-            ///
-            /// Field 1: `match_id`
-            #[must_use]
-            pub fn match_id(&self) -> u64 {
-                self.0.reborrow().match_id
-            }
-            /// The fill's ordinal among this order's fills, from 1.
-            ///
-            /// Field 2: `ordinal`
-            #[must_use]
-            pub fn ordinal(&self) -> u32 {
-                self.0.reborrow().ordinal
-            }
-            /// Maker or taker.
-            ///
-            /// Field 3: `role`
-            #[must_use]
-            pub fn role(&self) -> ::buffa::EnumValue<super::super::fill::Role> {
-                self.0.reborrow().role
-            }
-            /// Filled quantity, scaled by the pair's base_quantity_scale from
-            /// GetSpotConfig for the order's symbol_id.
-            ///
-            /// Field 4: `qty_scaled`
-            #[must_use]
-            pub fn qty_scaled(&self) -> i64 {
-                self.0.reborrow().qty_scaled
-            }
-            /// Fill price, in quote units scaled by 1e9.
-            ///
-            /// Field 5: `price_ticks`
-            #[must_use]
-            pub fn price_ticks(&self) -> i64 {
-                self.0.reborrow().price_ticks
-            }
-        }
-        impl ::core::convert::From<::buffa::OwnedView<FillView<'static>>>
-        for FillOwnedView {
-            fn from(inner: ::buffa::OwnedView<FillView<'static>>) -> Self {
-                FillOwnedView(inner)
-            }
-        }
-        impl ::core::convert::From<FillOwnedView>
-        for ::buffa::OwnedView<FillView<'static>> {
-            fn from(wrapper: FillOwnedView) -> Self {
-                wrapper.0
-            }
-        }
-        impl ::core::convert::AsRef<::buffa::OwnedView<FillView<'static>>>
-        for FillOwnedView {
-            fn as_ref(&self) -> &::buffa::OwnedView<FillView<'static>> {
-                &self.0
-            }
-        }
-        impl ::buffa::HasMessageView for super::super::Fill {
-            type View<'a> = FillView<'a>;
-            type ViewHandle = FillOwnedView;
-        }
-        impl ::serde::Serialize for FillOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -19996,11 +18848,6 @@ pub mod __buffa {
                             super::super::super::super::__buffa::view::UnitView<'a>,
                         >,
                     ),
-                    Covered(
-                        ::buffa::alloc::boxed::Box<
-                            super::super::super::super::__buffa::view::CoveredView<'a>,
-                        >,
-                    ),
                     Ready(
                         ::buffa::alloc::boxed::Box<
                             super::super::super::super::__buffa::view::ReadyView<'a>,
@@ -20215,7 +19062,6 @@ pub mod __buffa {
                     ::buffa::alloc::boxed::Box<super::super::super::SnapshotEnd>,
                 ),
                 Unit(::buffa::alloc::boxed::Box<super::super::super::Unit>),
-                Covered(::buffa::alloc::boxed::Box<super::super::super::Covered>),
                 Ready(::buffa::alloc::boxed::Box<super::super::super::Ready>),
                 Synced(::buffa::alloc::boxed::Box<super::super::super::Synced>),
                 ResyncRequired(
@@ -20336,16 +19182,6 @@ pub mod __buffa {
             }
             impl From<super::super::super::Unit> for ::core::option::Option<Frame> {
                 fn from(v: super::super::super::Unit) -> Self {
-                    Self::Some(Frame::from(v))
-                }
-            }
-            impl From<super::super::super::Covered> for Frame {
-                fn from(v: super::super::super::Covered) -> Self {
-                    Self::Covered(::buffa::alloc::boxed::Box::new(v))
-                }
-            }
-            impl From<super::super::super::Covered> for ::core::option::Option<Frame> {
-                fn from(v: super::super::super::Covered) -> Self {
                     Self::Some(Frame::from(v))
                 }
             }
@@ -20470,9 +19306,6 @@ pub mod __buffa {
                         Self::Unit(v) => {
                             map.serialize_entry("unit", v)?;
                         }
-                        Self::Covered(v) => {
-                            map.serialize_entry("covered", v)?;
-                        }
                         Self::Ready(v) => {
                             map.serialize_entry("ready", v)?;
                         }
@@ -20573,7 +19406,6 @@ pub mod __buffa {
         reg.register_json_any(super::__SNAPSHOT_PAGE_JSON_ANY);
         reg.register_json_any(super::__SNAPSHOT_END_JSON_ANY);
         reg.register_json_any(super::__UNIT_JSON_ANY);
-        reg.register_json_any(super::__COVERED_JSON_ANY);
         reg.register_json_any(super::__READY_JSON_ANY);
         reg.register_json_any(super::__SYNCED_JSON_ANY);
         reg.register_json_any(super::__RESYNC_REQUIRED_JSON_ANY);
@@ -20584,7 +19416,6 @@ pub mod __buffa {
         reg.register_json_any(super::__PONG_JSON_ANY);
         reg.register_json_any(super::__UNIT_EVENT_JSON_ANY);
         reg.register_json_any(super::__ORDER_EVENT_JSON_ANY);
-        reg.register_json_any(super::__FILL_JSON_ANY);
         reg.register_json_any(super::__COMMAND_OUTCOME_JSON_ANY);
     }
 }
@@ -20661,10 +19492,6 @@ pub use self::__buffa::view::UnitView;
 #[doc(inline)]
 pub use self::__buffa::view::UnitOwnedView;
 #[doc(inline)]
-pub use self::__buffa::view::CoveredView;
-#[doc(inline)]
-pub use self::__buffa::view::CoveredOwnedView;
-#[doc(inline)]
 pub use self::__buffa::view::ReadyView;
 #[doc(inline)]
 pub use self::__buffa::view::ReadyOwnedView;
@@ -20704,10 +19531,6 @@ pub use self::__buffa::view::UnitEventOwnedView;
 pub use self::__buffa::view::OrderEventView;
 #[doc(inline)]
 pub use self::__buffa::view::OrderEventOwnedView;
-#[doc(inline)]
-pub use self::__buffa::view::FillView;
-#[doc(inline)]
-pub use self::__buffa::view::FillOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::CommandOutcomeView;
 #[doc(inline)]

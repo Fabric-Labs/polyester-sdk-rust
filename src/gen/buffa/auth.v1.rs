@@ -167,6 +167,19 @@ pub enum PolicyAction {
     /// Allow all spot order mutations: create, modify, replace, cancel, batch
     /// operations, live cancel-all, and arming or disabling cancel-all-after.
     /// Includes reading spot orders and trades and placing or modifying triggers.
+    /// An API key's spot market allowlist limits its cancels too: order,
+    /// order-list, batch, trigger, batch trigger and OCO cancels, trigger
+    /// pauses, and the cancel-all-after switch. Cancelling or pausing a live
+    /// order, order list, trigger or OCO on a market outside the allowlist
+    /// answers as if it did not exist, and cancels nothing. ORDER_UNKNOWN does
+    /// not show that an order never existed or never ended: an ended order, a
+    /// fully filled one included, can answer it. A trigger that has already ended
+    /// answers TRIGGER_STATUS_INVALID for at least 90 s after it ends, unless its
+    /// market is re-listed in that time, and may answer TRIGGER_NOT_FOUND after
+    /// that. A cancel of an OCO that has already ended answers either code at any
+    /// time. A cancel-all without symbols, and a cancel-all-after switch armed
+    /// without a symbol, reach only the allowed markets. A sub-account's
+    /// allowlist never limits cancels.
     /// Authorized cancellation remains available when trading activity is disabled;
     /// this does not grant mutation access to a read-only API key.
     TRADE_SPOT = 1i32,
@@ -405,6 +418,10 @@ pub enum PolicyAction {
     /// connected-app scope holds it, and no assistant, admin or strategy bot
     /// key's policy: each is refused with AUTH_OWNER_GRANT_REQUIRED.
     TRADE_MARGIN = 63i32,
+    /// Allow repaying what the account has borrowed from a lending pool, from
+    /// the account's free balance (lending.v1 Repay). It moves funds within
+    /// the account, never off the platform, and needs no step-up.
+    LENDING_REPAY = 64i32,
 }
 impl PolicyAction {
     ///Idiomatic alias for [`Self::UNSPECIFIED`]; `Debug` prints the variant name.
@@ -587,6 +604,9 @@ impl PolicyAction {
     ///Idiomatic alias for [`Self::TRADE_MARGIN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TradeMargin: Self = Self::TRADE_MARGIN;
+    ///Idiomatic alias for [`Self::LENDING_REPAY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingRepay: Self = Self::LENDING_REPAY;
 }
 impl ::core::default::Default for PolicyAction {
     fn default() -> Self {
@@ -742,6 +762,7 @@ impl ::buffa::Enumeration for PolicyAction {
             61i32 => ::core::option::Option::Some(Self::EXPORT_TRADE_HISTORY),
             62i32 => ::core::option::Option::Some(Self::READ_LENDING_POSITIONS),
             63i32 => ::core::option::Option::Some(Self::TRADE_MARGIN),
+            64i32 => ::core::option::Option::Some(Self::LENDING_REPAY),
             _ => ::core::option::Option::None,
         }
     }
@@ -810,6 +831,7 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::EXPORT_TRADE_HISTORY => "EXPORT_TRADE_HISTORY",
             Self::READ_LENDING_POSITIONS => "READ_LENDING_POSITIONS",
             Self::TRADE_MARGIN => "TRADE_MARGIN",
+            Self::LENDING_REPAY => "LENDING_REPAY",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -936,6 +958,7 @@ impl ::buffa::Enumeration for PolicyAction {
                 ::core::option::Option::Some(Self::READ_LENDING_POSITIONS)
             }
             "TRADE_MARGIN" => ::core::option::Option::Some(Self::TRADE_MARGIN),
+            "LENDING_REPAY" => ::core::option::Option::Some(Self::LENDING_REPAY),
             _ => ::core::option::Option::None,
         }
     }
@@ -1001,6 +1024,7 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::EXPORT_TRADE_HISTORY,
             Self::READ_LENDING_POSITIONS,
             Self::TRADE_MARGIN,
+            Self::LENDING_REPAY,
         ]
     }
 }
@@ -1111,7 +1135,11 @@ pub mod market_scope {
     use super::*;
     /// Value is the market-level scope:
     /// - ALL: no market-level restriction; new listings are automatically allowed.
-    /// - ALLOWLIST: only the listed markets are allowed.
+    /// - ALLOWLIST: only the listed markets are allowed. On an API key it also
+    ///   limits the key's cancels, including order-list, trigger, batch trigger
+    ///   and OCO cancels, trigger pauses and the cancel-all-after switch. On a
+    ///   sub-account it limits new and modified orders and triggers only, never
+    ///   cancels.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
     #[repr(i32)]
     pub enum Value {
@@ -20133,6 +20161,9 @@ pub enum SubaccountPermission {
     /// sub-account policy, which holds TRADE_MARGIN only when the main account's
     /// owner grants it.
     SUBACCOUNT_PERMISSION_TRADE_MARGIN = 42i32,
+    /// Repay what the sub-account has borrowed from a lending pool, from its
+    /// free balance.
+    SUBACCOUNT_PERMISSION_LENDING_REPAY = 43i32,
 }
 impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -20264,6 +20295,9 @@ impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TradeMargin: Self = Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_LENDING_REPAY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingRepay: Self = Self::SUBACCOUNT_PERMISSION_LENDING_REPAY;
 }
 impl ::core::default::Default for SubaccountPermission {
     fn default() -> Self {
@@ -20527,6 +20561,9 @@ impl ::buffa::Enumeration for SubaccountPermission {
             42i32 => {
                 ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN)
             }
+            43i32 => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_LENDING_REPAY)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -20655,6 +20692,9 @@ impl ::buffa::Enumeration for SubaccountPermission {
             }
             Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN => {
                 "SUBACCOUNT_PERMISSION_TRADE_MARGIN"
+            }
+            Self::SUBACCOUNT_PERMISSION_LENDING_REPAY => {
+                "SUBACCOUNT_PERMISSION_LENDING_REPAY"
             }
         }
     }
@@ -20835,6 +20875,9 @@ impl ::buffa::Enumeration for SubaccountPermission {
             "SUBACCOUNT_PERMISSION_TRADE_MARGIN" => {
                 ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN)
             }
+            "SUBACCOUNT_PERMISSION_LENDING_REPAY" => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_LENDING_REPAY)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -20883,6 +20926,7 @@ impl ::buffa::Enumeration for SubaccountPermission {
             Self::SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY,
             Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS,
             Self::SUBACCOUNT_PERMISSION_TRADE_MARGIN,
+            Self::SUBACCOUNT_PERMISSION_LENDING_REPAY,
         ]
     }
 }

@@ -25,7 +25,7 @@
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
-# descriptor-sha256: d8e8853e5907ea6bc8e25ce69a7fe555788c771f58f00bf2e2d7f987f2f267cb
+# descriptor-sha256: 7fdfa3d40024f57d9a4c458a8e88b12c1b1581eb33692052b69839d1ca0e12d1
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session
@@ -215,12 +215,14 @@ procedure	access
 /lending.v1.LendingReadService/ListLendingRequests	signed
 /lending.v1.LendingReadService/ListPools	public
 /lending.v1.LendingService/CancelWithdrawal	signed
+/lending.v1.LendingService/Repay	signed
 /lending.v1.LendingService/Supply	signed
 /lending.v1.LendingService/Withdraw	signed
 /lending.v1.LendingSettingsService/GetLendingSettings	signed
 /lending.v1.LendingSettingsService/SetAutoLend	signed
 /lending.v1.LendingSettingsService/UpdateLendingSettings	signed
 /marketdata.v1.HeatmapService/GetOrderbookHeatmap	public
+/marketdata.v1.MarketDataService/GetAuction	public
 /marketdata.v1.MarketDataService/GetCandles	public
 /marketdata.v1.MarketDataService/GetCandlesColumns	public
 /marketdata.v1.MarketDataService/GetIndexPriceCandles	public

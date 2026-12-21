@@ -2871,6 +2871,14 @@ pub type OwnedCancelWithdrawalRequestView = ::buffa::view::OwnedView<
 pub type OwnedCancelWithdrawalResponseView = ::buffa::view::OwnedView<
     crate::proto::lending::v1::__buffa::view::CancelWithdrawalResponseView<'static>,
 >;
+///Shorthand for `OwnedView<RepayRequestView<'static>>`.
+pub type OwnedRepayRequestView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::RepayRequestView<'static>,
+>;
+///Shorthand for `OwnedView<RepayResponseView<'static>>`.
+pub type OwnedRepayResponseView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::RepayResponseView<'static>,
+>;
 impl ::connectrpc::Encodable<crate::proto::lending::v1::SupplyResponse>
 for crate::proto::lending::v1::__buffa::view::SupplyResponseView<'_> {
     fn encode(
@@ -2931,6 +2939,26 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::lending::v1::RepayResponse>
+for crate::proto::lending::v1::__buffa::view::RepayResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::RepayResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::RepayResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 /// Full service name for this service.
 pub const LENDING_SERVICE_SERVICE_NAME: &str = "lending.v1.LendingService";
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `Supply` RPC.
@@ -2960,9 +2988,21 @@ pub const LENDING_SERVICE_CANCEL_WITHDRAWAL_SPEC: ::connectrpc::Spec = ::connect
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `Repay` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const LENDING_SERVICE_REPAY_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/lending.v1.LendingService/Repay",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// LendingService supplies to and withdraws from the lending pools with the
-/// account's Trading balance. Each command answers whether the request was
-/// taken, not its outcome: the outcome is read with the request lookup.
+/// account's Trading balance, and repays what the account has borrowed from
+/// them. Each command answers whether the request was taken, not its
+/// outcome: the outcome of a supply, a withdrawal or a cancel is read with
+/// the request lookup, and what a repay left owed with the lending account
+/// read.
 /// A request is taken at most once, and only at or before its not_after.
 /// To retry an unanswered request, use the same request_id and terms.
 /// A matching copy can replay the first answer while it is kept, for
@@ -2977,9 +3017,9 @@ pub const LENDING_SERVICE_CANCEL_WITHDRAWAL_SPEC: ::connectrpc::Spec = ::connect
 /// the expected revision is below the current revision, or
 /// POSITION_REVISION_EXHAUSTED), or the lookup answers NO_EFFECT or
 /// ADMITTED with POOL_REFUSED.
-/// Supply and withdraw move funds between the account's own free balance and
-/// a pool, never off the platform: like placing an order they need no
-/// step-up.
+/// Supply, withdraw and repay move funds between the account's own free
+/// balance and a pool, never off the platform: like placing an order they
+/// need no step-up.
 ///
 /// # Implementing handlers
 ///
@@ -3143,6 +3183,51 @@ pub trait LendingService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
+    /// Repay what the account has borrowed from one lending pool, from the
+    /// account's free balance: an amount, or all of it. Repaying an amount,
+    /// the pool takes what the account owes it, at most the amount, interest
+    /// first and then principal, and the rest returns to the free balance.
+    /// Repaying all, the whole debt is paid or the request is refused: no part
+    /// of the debt is left unpaid.
+    /// The answer says whether the request was taken. Read what the account
+    /// still owes with the lending account read: the request lookup does not
+    /// return a repay.
+    /// Needs the LENDING_REPAY action (owner, admin, treasury, leveraged
+    /// trader and trader roles), from a session or an API key.
+    /// Errors: as Supply, and INSUFFICIENT_FUNDS when the free balance does
+    /// not cover the amount, or a repay of all finds no debt recorded for the
+    /// account in the pool yet, or no free balance to repay with;
+    /// POOL_UNAVAILABLE also when a repay of all cannot be sized up to its
+    /// not_after: once that not_after has passed, send the intent as a new
+    /// request with a nearer one;
+    /// REPAY_ALREADY_OPEN when another repay of the account is open on the
+    /// same pool: keep this request and send it again once that repay has
+    /// ended. A copy of the open repay, under its own request_id and terms,
+    /// is answered as it was. After any of these the request stays alive
+    /// until its not_after: do not send the intent under a new request_id
+    /// before then.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn repay<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::lending::v1::RepayRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::lending::v1::RepayResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
 }
 /// Extension trait for registering a service implementation with a Router.
 ///
@@ -3260,6 +3345,33 @@ impl<S: LendingService> LendingServiceExt for S {
                 },
             )
             .with_spec(LENDING_SERVICE_CANCEL_WITHDRAWAL_SPEC)
+            .route_view(
+                LENDING_SERVICE_SERVICE_NAME,
+                "Repay",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::lending::v1::__buffa::view::RepayRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::lending::v1::RepayRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.repay(ctx, sreq)
+                                .await?
+                                .encode::<crate::proto::lending::v1::RepayResponse>(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LENDING_SERVICE_REPAY_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -3330,6 +3442,12 @@ impl<T: LendingService> ::connectrpc::Dispatcher for LendingServiceServer<T> {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(LENDING_SERVICE_CANCEL_WITHDRAWAL_SPEC),
+                )
+            }
+            "Repay" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(LENDING_SERVICE_REPAY_SPEC),
                 )
             }
             _ => None,
@@ -3404,6 +3522,25 @@ impl<T: LendingService> ::connectrpc::Dispatcher for LendingServiceServer<T> {
                         .encode::<
                             crate::proto::lending::v1::CancelWithdrawalResponse,
                         >(format)
+                })
+            }
+            "Repay" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::lending::v1::RepayRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::lending::v1::__buffa::view::RepayRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::lending::v1::RepayRequest,
+                    >::from_parts(&req, &body);
+                    svc.repay(ctx, req)
+                        .await?
+                        .encode::<crate::proto::lending::v1::RepayResponse>(format)
                 })
             }
             _ => ::connectrpc::dispatcher::codegen::unimplemented_unary(path),
@@ -3624,6 +3761,44 @@ where
                 &self.config,
                 LENDING_SERVICE_SERVICE_NAME,
                 "CancelWithdrawal",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the Repay RPC. Sends a request to /lending.v1.LendingService/Repay.
+    pub async fn repay(
+        &self,
+        request: crate::proto::lending::v1::RepayRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::RepayResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.repay_with_options(request, ::connectrpc::client::CallOptions::default())
+            .await
+    }
+    /// Call the Repay RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn repay_with_options(
+        &self,
+        request: crate::proto::lending::v1::RepayRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::RepayResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LENDING_SERVICE_SERVICE_NAME,
+                "Repay",
                 request,
                 options,
             )

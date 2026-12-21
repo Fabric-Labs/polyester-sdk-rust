@@ -434,7 +434,8 @@ pub enum LimiterScope {
     CLIENT_IP = 1i32,
     /// The authenticated API key owns the capacity.
     API_KEY = 2i32,
-    /// The authenticated account owns the capacity.
+    /// The authenticated account owns the capacity, or its main account and its
+    /// subaccounts together hold it.
     ACCOUNT = 3i32,
     /// The selected subaccount owns the capacity.
     SUBACCOUNT = 4i32,

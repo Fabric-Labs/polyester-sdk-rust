@@ -1912,7 +1912,7 @@ pub const __LIST_ASSET_INFO_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEn
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
 pub enum SideFilter {
-    /// Return trades from both BUY and SELL aggressors.
+    /// Return all prints, including auctions. BUY and SELL exclude auctions.
     SIDE_UNSPECIFIED = 0i32,
     /// Return trades where the taker/aggressor was buying the base asset.
     BUY = 1i32,
@@ -3058,13 +3058,17 @@ impl ::buffa::Enumeration for PriceBandReferenceSource {
 ///
 /// GetTradesRequest selects recent public trades for one spot market.
 ///
-/// Results are ordered newest-first by execution timestamp, with match_id as a
+/// Results are ordered newest-first by execution timestamp, with last_trade_id as a
 /// tie-breaker. When both start_time and end_time are set, both bounds are
 /// inclusive.
 ///
 /// With after_trade_id set, the request instead walks the symbol's trades by
-/// trade identifier (match_id), oldest first and gap-free, to backfill trades
+/// trade identifier (last_trade_id), oldest first and gap-free, to backfill trades
 /// missed on a live stream: see after_trade_id.
+///
+/// With through_trade_id set, the request instead returns the symbol's newest
+/// trades at or before one trade identifier, newest first and gap-free: see
+/// through_trade_id.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -3120,6 +3124,10 @@ pub struct GetTradesRequest {
     pub side: ::buffa::EnumValue<SideFilter>,
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to symbol, time bounds, side filter, and newest-first sort order.
+    /// With through_trade_id, it is bound to symbol and through_trade_id instead:
+    /// send it with the same through_trade_id. A page_token from another
+    /// request, or one that names no trade of this request, fails with
+    /// invalid_argument (PAGE_TOKEN_INVALID).
     ///
     /// Field 6: `page_token`
     #[serde(
@@ -3130,8 +3138,8 @@ pub struct GetTradesRequest {
     )]
     pub page_token: ::buffa::alloc::string::String,
     /// Exclusive trade-identifier cursor for gap-free backfill. When set, the
-    /// results are the symbol's trades with match_id greater than
-    /// after_trade_id, ascending by match_id, up to limit, and only trades at or
+    /// results are the symbol's trades with last_trade_id greater than
+    /// after_trade_id, ascending by last_trade_id, up to limit, and only trades at or
     /// below the response's complete_through_trade_id: every page is gap-free.
     /// Trade identifiers order trades across epochs too, so a walk crosses
     /// epoch ends without a gap. The inclusive maximum is 9223372036854775807.
@@ -3147,6 +3155,27 @@ pub struct GetTradesRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub after_trade_id: ::core::option::Option<u64>,
+    /// Inclusive trade-identifier bound for reading back from a known trade.
+    /// When set, the results are the symbol's newest trades whose
+    /// first_trade_id is at or below through_trade_id, newest first, up to
+    /// limit. A trade whose range from first_trade_id to last_trade_id contains
+    /// through_trade_id is included. Trade identifiers order trades across
+    /// epochs too, so a page can continue into an earlier epoch. Pages are
+    /// gap-free: no trade at or below through_trade_id is skipped. Pass 0 for
+    /// an empty page. The inclusive maximum is 9223372036854775807. A value
+    /// newer than the trades available yet fails with unavailable: retry with
+    /// backoff. Continue with the response's next_page_token and the same
+    /// through_trade_id. Cannot be combined with after_trade_id, start_time,
+    /// end_time or side.
+    ///
+    /// Field 8: `through_trade_id`
+    #[serde(
+        rename = "throughTradeId",
+        alias = "through_trade_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub through_trade_id: ::core::option::Option<u64>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3161,6 +3190,7 @@ impl ::core::fmt::Debug for GetTradesRequest {
             .field("side", &self.side)
             .field("page_token", &self.page_token)
             .field("after_trade_id", &self.after_trade_id)
+            .field("through_trade_id", &self.through_trade_id)
             .finish()
     }
 }
@@ -3177,6 +3207,13 @@ impl GetTradesRequest {
     ///Sets [`Self::after_trade_id`] to `Some(value)`, consuming and returning `self`.
     pub fn with_after_trade_id(mut self, value: u64) -> Self {
         self.after_trade_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::through_trade_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_through_trade_id(mut self, value: u64) -> Self {
+        self.through_trade_id = Some(value);
         self
     }
 }
@@ -3232,6 +3269,9 @@ impl ::buffa::Message for GetTradesRequest {
         if let Some(v) = self.after_trade_id {
             size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
         }
+        if let Some(v) = self.through_trade_id {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3267,6 +3307,9 @@ impl ::buffa::Message for GetTradesRequest {
         }
         if let Some(v) = self.after_trade_id {
             ::buffa::types::put_uint64_field(7u32, v, buf);
+        }
+        if let Some(v) = self.through_trade_id {
+            ::buffa::types::put_uint64_field(8u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3340,6 +3383,15 @@ impl ::buffa::Message for GetTradesRequest {
                     ::buffa::types::decode_uint64(buf)?,
                 );
             }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.through_trade_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3355,6 +3407,7 @@ impl ::buffa::Message for GetTradesRequest {
         self.side = ::buffa::EnumValue::from(0);
         self.page_token.clear();
         self.after_trade_id = ::core::option::Option::None;
+        self.through_trade_id = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3404,29 +3457,27 @@ pub struct MarketTrade {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub symbol_id: u32,
-    /// Stable trade id within the symbol, suitable for pagination and de-duplication.
-    /// Trades in epoch e have contiguous ids starting at (e-1) * 2^47 + 1.
-    /// The epoch is (match_id \>\> 47) + 1.
+    /// Inclusive last match ID. Within a symbol this is the replacement key.
+    /// The epoch is (last_trade_id \>\> 47) + 1.
     ///
-    /// Field 2: `match_id`
+    /// Field 2: `last_trade_id`
     #[serde(
-        rename = "matchId",
-        alias = "match_id",
+        rename = "lastTradeId",
+        alias = "last_trade_id",
         with = "::buffa::json_helpers::uint64",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
-    pub match_id: u64,
-    /// True when the taker/aggressor bought the base asset; false when the
-    /// taker/aggressor sold the base asset.
+    pub last_trade_id: u64,
+    /// NONE for auctions. BUY or SELL for continuous trades.
     ///
-    /// Field 3: `is_buy`
+    /// Field 3: `aggressor_side`
     #[serde(
-        rename = "isBuy",
-        alias = "is_buy",
-        with = "::buffa::json_helpers::proto_bool",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+        rename = "aggressorSide",
+        alias = "aggressor_side",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
-    pub is_buy: bool,
+    pub aggressor_side: ::buffa::EnumValue<market_trade::AggressorSide>,
     /// Trade price in quote-asset units scaled by 1e9.
     ///
     /// Field 4: `price_ticks`
@@ -3458,6 +3509,29 @@ pub struct MarketTrade {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
+    /// Inclusive first match ID, equal to last_trade_id for a single match.
+    /// Within an epoch this follows the previous print's last_trade_id by one.
+    /// The first print of epoch e starts at (e-1) * 2^47 + 1.
+    ///
+    /// Field 7: `first_trade_id`
+    #[serde(
+        rename = "firstTradeId",
+        alias = "first_trade_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub first_trade_id: u64,
+    /// An auction normally produces one print. If the total exceeds int64,
+    /// consecutive prints at the same price cover disjoint whole matches.
+    ///
+    /// Field 8: `trade_type`
+    #[serde(
+        rename = "tradeType",
+        alias = "trade_type",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub trade_type: ::buffa::EnumValue<market_trade::TradeType>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3466,11 +3540,13 @@ impl ::core::fmt::Debug for MarketTrade {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("MarketTrade")
             .field("symbol_id", &self.symbol_id)
-            .field("match_id", &self.match_id)
-            .field("is_buy", &self.is_buy)
+            .field("last_trade_id", &self.last_trade_id)
+            .field("aggressor_side", &self.aggressor_side)
             .field("price_ticks", &self.price_ticks)
             .field("qty_scaled", &self.qty_scaled)
             .field("ts_ns", &self.ts_ns)
+            .field("first_trade_id", &self.first_trade_id)
+            .field("trade_type", &self.trade_type)
             .finish()
     }
 }
@@ -3502,11 +3578,14 @@ impl ::buffa::Message for MarketTrade {
         if self.symbol_id != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
         }
-        if self.match_id != 0u64 {
-            size += 1u32 + ::buffa::types::uint64_encoded_len(self.match_id) as u32;
+        if self.last_trade_id != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.last_trade_id) as u32;
         }
-        if self.is_buy {
-            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        {
+            let val = self.aggressor_side.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
         }
         if self.price_ticks != 0i64 {
             size += 1u32 + ::buffa::types::int64_encoded_len(self.price_ticks) as u32;
@@ -3516,6 +3595,16 @@ impl ::buffa::Message for MarketTrade {
         }
         if self.ts_ns != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
+        }
+        if self.first_trade_id != 0u64 {
+            size
+                += 1u32 + ::buffa::types::uint64_encoded_len(self.first_trade_id) as u32;
+        }
+        {
+            let val = self.trade_type.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
@@ -3530,11 +3619,14 @@ impl ::buffa::Message for MarketTrade {
         if self.symbol_id != 0u32 {
             ::buffa::types::put_uint32_field(1u32, self.symbol_id, buf);
         }
-        if self.match_id != 0u64 {
-            ::buffa::types::put_uint64_field(2u32, self.match_id, buf);
+        if self.last_trade_id != 0u64 {
+            ::buffa::types::put_uint64_field(2u32, self.last_trade_id, buf);
         }
-        if self.is_buy {
-            ::buffa::types::put_bool_field(3u32, self.is_buy, buf);
+        {
+            let val = self.aggressor_side.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
         }
         if self.price_ticks != 0i64 {
             ::buffa::types::put_int64_field(4u32, self.price_ticks, buf);
@@ -3544,6 +3636,15 @@ impl ::buffa::Message for MarketTrade {
         }
         if self.ts_ns != 0u64 {
             ::buffa::types::put_uint64_field(6u32, self.ts_ns, buf);
+        }
+        if self.first_trade_id != 0u64 {
+            ::buffa::types::put_uint64_field(7u32, self.first_trade_id, buf);
+        }
+        {
+            let val = self.trade_type.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(8u32, val, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3570,14 +3671,16 @@ impl ::buffa::Message for MarketTrade {
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                self.match_id = ::buffa::types::decode_uint64(buf)?;
+                self.last_trade_id = ::buffa::types::decode_uint64(buf)?;
             }
             3u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                self.is_buy = ::buffa::types::decode_bool(buf)?;
+                self.aggressor_side = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
             }
             4u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -3600,6 +3703,22 @@ impl ::buffa::Message for MarketTrade {
                 )?;
                 self.ts_ns = ::buffa::types::decode_uint64(buf)?;
             }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.first_trade_id = ::buffa::types::decode_uint64(buf)?;
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.trade_type = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3609,11 +3728,13 @@ impl ::buffa::Message for MarketTrade {
     }
     fn clear(&mut self) {
         self.symbol_id = 0u32;
-        self.match_id = 0u64;
-        self.is_buy = false;
+        self.last_trade_id = 0u64;
+        self.aggressor_side = ::buffa::EnumValue::from(0);
         self.price_ticks = 0i64;
         self.qty_scaled = 0i64;
         self.ts_ns = 0u64;
+        self.first_trade_id = 0u64;
+        self.trade_type = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3646,12 +3767,318 @@ pub const __MARKET_TRADE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
     from_json: ::buffa::type_registry::any_from_json::<MarketTrade>,
     is_wkt: false,
 };
+pub mod market_trade {
+    #[allow(unused_imports)]
+    use super::*;
+    /// How this print was executed.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum TradeType {
+        /// Not set.
+        TRADE_TYPE_UNSPECIFIED = 0i32,
+        /// A single match in continuous trading.
+        CONTINUOUS = 1i32,
+        /// A call auction at one price.
+        AUCTION = 2i32,
+    }
+    impl TradeType {
+        ///Idiomatic alias for [`Self::TRADE_TYPE_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const TradeTypeUnspecified: Self = Self::TRADE_TYPE_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::CONTINUOUS`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Continuous: Self = Self::CONTINUOUS;
+        ///Idiomatic alias for [`Self::AUCTION`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Auction: Self = Self::AUCTION;
+    }
+    impl ::core::default::Default for TradeType {
+        fn default() -> Self {
+            Self::TRADE_TYPE_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for TradeType {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for TradeType {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = TradeType;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(TradeType)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<TradeType, E> {
+                    <TradeType as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<TradeType, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <TradeType as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<TradeType, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <TradeType as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<TradeType, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for TradeType {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for TradeType {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::TRADE_TYPE_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::CONTINUOUS),
+                2i32 => ::core::option::Option::Some(Self::AUCTION),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::TRADE_TYPE_UNSPECIFIED => "TRADE_TYPE_UNSPECIFIED",
+                Self::CONTINUOUS => "CONTINUOUS",
+                Self::AUCTION => "AUCTION",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "TRADE_TYPE_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::TRADE_TYPE_UNSPECIFIED)
+                }
+                "CONTINUOUS" => ::core::option::Option::Some(Self::CONTINUOUS),
+                "AUCTION" => ::core::option::Option::Some(Self::AUCTION),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[Self::TRADE_TYPE_UNSPECIFIED, Self::CONTINUOUS, Self::AUCTION]
+        }
+    }
+    /// Side that took liquidity, if any.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum AggressorSide {
+        /// Not set.
+        AGGRESSOR_SIDE_UNSPECIFIED = 0i32,
+        /// The aggressor bought base.
+        BUY = 1i32,
+        /// The aggressor sold base.
+        SELL = 2i32,
+        /// Neither side took liquidity in the auction.
+        NONE = 3i32,
+    }
+    impl AggressorSide {
+        ///Idiomatic alias for [`Self::AGGRESSOR_SIDE_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const AggressorSideUnspecified: Self = Self::AGGRESSOR_SIDE_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::BUY`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Buy: Self = Self::BUY;
+        ///Idiomatic alias for [`Self::SELL`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Sell: Self = Self::SELL;
+        ///Idiomatic alias for [`Self::NONE`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const None: Self = Self::NONE;
+    }
+    impl ::core::default::Default for AggressorSide {
+        fn default() -> Self {
+            Self::AGGRESSOR_SIDE_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for AggressorSide {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for AggressorSide {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = AggressorSide;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!(
+                            "a string, integer, or null for ", stringify!(AggressorSide)
+                        ),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<AggressorSide, E> {
+                    <AggressorSide as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<AggressorSide, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <AggressorSide as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<AggressorSide, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <AggressorSide as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<AggressorSide, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for AggressorSide {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for AggressorSide {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::AGGRESSOR_SIDE_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::BUY),
+                2i32 => ::core::option::Option::Some(Self::SELL),
+                3i32 => ::core::option::Option::Some(Self::NONE),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::AGGRESSOR_SIDE_UNSPECIFIED => "AGGRESSOR_SIDE_UNSPECIFIED",
+                Self::BUY => "BUY",
+                Self::SELL => "SELL",
+                Self::NONE => "NONE",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "AGGRESSOR_SIDE_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::AGGRESSOR_SIDE_UNSPECIFIED)
+                }
+                "BUY" => ::core::option::Option::Some(Self::BUY),
+                "SELL" => ::core::option::Option::Some(Self::SELL),
+                "NONE" => ::core::option::Option::Some(Self::NONE),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[Self::AGGRESSOR_SIDE_UNSPECIFIED, Self::BUY, Self::SELL, Self::NONE]
+        }
+    }
+}
 /// MarketTradeBatch is one realtime publication on a symbol's public trade
 /// stream: every trade queued for the stream when it was sent, at most 256 and
 /// at most 64 KiB, in execution order.
 ///
-/// match_id identifies a trade. Apply trades in array order and in publication
-/// order; a trade whose match_id was already received replaces the earlier copy.
+/// last_trade_id identifies a trade. Apply trades in array order and in publication
+/// order; a trade whose last_trade_id was already received replaces the earlier copy.
 /// When the subscription reports that missed publications could not be
 /// recovered, reload recent trades over REST.
 #[derive(Clone, PartialEq, Default)]
@@ -3803,7 +4230,7 @@ pub struct TradeEpochEnd {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub epoch: u64,
-    /// match_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
+    /// last_trade_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
     /// ended without trades.
     ///
     /// Field 2: `last_trade_id`
@@ -3947,8 +4374,9 @@ pub const __TRADE_EPOCH_END_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::b
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct GetTradesResponse {
-    /// Trades ordered newest-first by execution timestamp, with match_id as a
-    /// tie-breaker; with after_trade_id, ascending by match_id.
+    /// Trades ordered newest-first by execution timestamp, with last_trade_id as a
+    /// tie-breaker; with after_trade_id, ascending by last_trade_id. With
+    /// through_trade_id, newest first.
     ///
     /// Field 1: `trades`
     #[serde(
@@ -3958,7 +4386,8 @@ pub struct GetTradesResponse {
     )]
     pub trades: ::buffa::alloc::vec::Vec<MarketTrade>,
     /// Opaque cursor for the next page. Empty when no more results exist, and
-    /// always empty with after_trade_id.
+    /// always empty with after_trade_id. With through_trade_id, it continues
+    /// with the next older trades.
     ///
     /// Field 2: `next_page_token`
     #[serde(
@@ -3969,7 +4398,7 @@ pub struct GetTradesResponse {
     )]
     pub next_page_token: ::buffa::alloc::string::String,
     /// Set only with after_trade_id; 0 otherwise. Every trade of the symbol
-    /// with match_id at or below this value exists and is returned by this
+    /// with last_trade_id at or below this value exists and is returned by this
     /// method. Identifiers in that range that no trade has, the rest of an
     /// ended epoch and every identifier below a later epoch's first, are
     /// covered too. Newer trades may exist that are not available here yet; it
@@ -3985,7 +4414,7 @@ pub struct GetTradesResponse {
     pub complete_through_trade_id: u64,
     /// Set only with after_trade_id; 0 otherwise. The after_trade_id of the
     /// next call; it never moves backwards. On a full page (limit trades) it is
-    /// the last trade's match_id. Otherwise it is the greater of after_trade_id
+    /// the last trade's last_trade_id. Otherwise it is the greater of after_trade_id
     /// and complete_through_trade_id, so a walk progresses across epoch ends
     /// and empty epochs without trades to carry it. When it equals the
     /// request's after_trade_id, nothing newer is available yet: retry later
@@ -10522,6 +10951,1080 @@ pub const __GET_PRICE_BAND_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
     from_json: ::buffa::type_registry::any_from_json::<GetPriceBandResponse>,
     is_wkt: false,
 };
+/// LiveAuction is one pair's call auction state as of as_of_ts_ns. While a
+/// call auction runs, the pair collects limit orders without matching them,
+/// then matches them all at one price when the auction closes. The pair's
+/// status in GetSpotConfig stays ENABLED throughout: show the pair as in an
+/// auction while phase is `COLLECTING` or `EXTENDED`.
+///
+/// The indicative price and quantities are an advisory estimate, recomputed
+/// about once a second from the orders collected so far, not a firm price:
+/// label them as indicative. The auction's own match decides the price when
+/// it closes. REST responses render prices and quantities as decimal strings
+/// and times as RFC 3339 timestamps.
+///
+/// GetAuction returns a state confirmed current; the auction streams also send
+/// phase `UNKNOWN`, once, when the state lapses.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LiveAuction {
+    /// Stable numeric pair id from GetSpotConfig.
+    ///
+    /// Field 1: `symbol_id`
+    #[serde(
+        rename = "symbolId",
+        alias = "symbol_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub symbol_id: u32,
+    /// The call auction's phase. `UNKNOWN` is sent only on the auction streams,
+    /// once, when the state lapses; GetAuction never returns it.
+    ///
+    /// Field 2: `phase`
+    #[serde(
+        rename = "phase",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub phase: ::buffa::EnumValue<live_auction::Phase>,
+    /// When the call auction is scheduled to close and match, in nanoseconds
+    /// since the Unix epoch (UTC). It moves later when the auction is extended.
+    /// Set only when `phase` is `COLLECTING` or `EXTENDED`.
+    ///
+    /// Field 3: `close_ts_ns`
+    #[serde(
+        rename = "closeTsNs",
+        alias = "close_ts_ns",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub close_ts_ns: ::core::option::Option<u64>,
+    /// The price the auction would match at if it closed now, in quote-asset
+    /// units scaled by 1e9. Absent when no price clears, for example while no
+    /// buy and sell orders cross, and when no call auction is in progress.
+    ///
+    /// Field 4: `indicative_price_ticks`
+    #[serde(
+        rename = "indicativePriceTicks",
+        alias = "indicative_price_ticks",
+        with = "::buffa::json_helpers::opt_int64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub indicative_price_ticks: ::core::option::Option<i64>,
+    /// The base-asset quantity that would match at the indicative price, scaled
+    /// by the pair's base_quantity_scale from GetSpotConfig. Zero when no price
+    /// clears.
+    ///
+    /// Field 5: `executable_qty_scaled`
+    #[serde(
+        rename = "executableQtyScaled",
+        alias = "executable_qty_scaled",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub executable_qty_scaled: ::buffa::MessageField<
+        super::super::polyester::r#type::v1::U128,
+    >,
+    /// The base-asset quantity on imbalance_side that would stay unmatched at
+    /// the indicative price, scaled by the pair's base_quantity_scale from
+    /// GetSpotConfig. Zero when imbalance_side is `NONE`.
+    ///
+    /// Field 6: `imbalance_qty_scaled`
+    #[serde(
+        rename = "imbalanceQtyScaled",
+        alias = "imbalance_qty_scaled",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub imbalance_qty_scaled: ::buffa::MessageField<
+        super::super::polyester::r#type::v1::U128,
+    >,
+    /// The side with more quantity than the indicative price can match.
+    ///
+    /// Field 7: `imbalance_side`
+    #[serde(
+        rename = "imbalanceSide",
+        alias = "imbalance_side",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub imbalance_side: ::buffa::EnumValue<live_auction::ImbalanceSide>,
+    /// The epoch of the pair's order book this state describes. It never
+    /// decreases, but at a reset (as_of_ts_ns), and a state of a greater epoch
+    /// is newer. Compare update_id only within one epoch. Zero when no call auction of the pair is on
+    /// record: it has had none, or its last one was dropped (GetAuction).
+    ///
+    /// Field 8: `epoch`
+    #[serde(
+        rename = "epoch",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub epoch: u64,
+    /// The order book update this state describes. Compare it only within one
+    /// epoch: a greater value is newer. Two states with the same epoch and
+    /// update ID can differ, as when an estimate completes between two order
+    /// book updates: the later as_of_ts_ns is the newer one, never a conflict.
+    /// Zero when no call auction of the pair is on record.
+    ///
+    /// Field 9: `update_id`
+    #[serde(
+        rename = "updateId",
+        alias = "update_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub update_id: u64,
+    /// When the state was last confirmed current, in nanoseconds since the Unix
+    /// epoch (UTC). For CLOSED, the time the pair's price band was last
+    /// confirmed current: a call auction that started by then would have been
+    /// reported. Keep the state with the greatest epoch, then update ID, then
+    /// as-of time; at an equal one, UNKNOWN replaces the state, and a later
+    /// confirmation replaces UNKNOWN. A state whose epoch and update ID are both
+    /// 0 is a reset: it replaces whatever state is held, and ordering resumes
+    /// from it.
+    ///
+    /// Field 10: `as_of_ts_ns`
+    #[serde(
+        rename = "asOfTsNs",
+        alias = "as_of_ts_ns",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub as_of_ts_ns: u64,
+    /// Exactly 5 seconds after `as_of_ts_ns`. After it, treat the state as
+    /// unknown, not as CLOSED, and read it again.
+    ///
+    /// Field 11: `valid_until_ts_ns`
+    #[serde(
+        rename = "validUntilTsNs",
+        alias = "valid_until_ts_ns",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub valid_until_ts_ns: u64,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LiveAuction {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LiveAuction")
+            .field("symbol_id", &self.symbol_id)
+            .field("phase", &self.phase)
+            .field("close_ts_ns", &self.close_ts_ns)
+            .field("indicative_price_ticks", &self.indicative_price_ticks)
+            .field("executable_qty_scaled", &self.executable_qty_scaled)
+            .field("imbalance_qty_scaled", &self.imbalance_qty_scaled)
+            .field("imbalance_side", &self.imbalance_side)
+            .field("epoch", &self.epoch)
+            .field("update_id", &self.update_id)
+            .field("as_of_ts_ns", &self.as_of_ts_ns)
+            .field("valid_until_ts_ns", &self.valid_until_ts_ns)
+            .finish()
+    }
+}
+impl LiveAuction {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.LiveAuction";
+}
+impl LiveAuction {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::close_ts_ns`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_close_ts_ns(mut self, value: u64) -> Self {
+        self.close_ts_ns = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::indicative_price_ticks`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_indicative_price_ticks(mut self, value: i64) -> Self {
+        self.indicative_price_ticks = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(LiveAuction);
+impl ::buffa::MessageName for LiveAuction {
+    const PACKAGE: &'static str = "marketdata.v1";
+    const NAME: &'static str = "LiveAuction";
+    const FULL_NAME: &'static str = "marketdata.v1.LiveAuction";
+    const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.LiveAuction";
+}
+impl ::buffa::Message for LiveAuction {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.symbol_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+        }
+        {
+            let val = self.phase.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if let Some(v) = self.close_ts_ns {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.indicative_price_ticks {
+            size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
+        }
+        if self.executable_qty_scaled.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.executable_qty_scaled.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.imbalance_qty_scaled.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.imbalance_qty_scaled.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.imbalance_side.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.epoch != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.epoch) as u32;
+        }
+        if self.update_id != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.update_id) as u32;
+        }
+        if self.as_of_ts_ns != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.as_of_ts_ns) as u32;
+        }
+        if self.valid_until_ts_ns != 0u64 {
+            size
+                += 1u32
+                    + ::buffa::types::uint64_encoded_len(self.valid_until_ts_ns) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.symbol_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.symbol_id, buf);
+        }
+        {
+            let val = self.phase.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        if let Some(v) = self.close_ts_ns {
+            ::buffa::types::put_uint64_field(3u32, v, buf);
+        }
+        if let Some(v) = self.indicative_price_ticks {
+            ::buffa::types::put_int64_field(4u32, v, buf);
+        }
+        if self.executable_qty_scaled.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.executable_qty_scaled.write_to(__cache, buf);
+        }
+        if self.imbalance_qty_scaled.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.imbalance_qty_scaled.write_to(__cache, buf);
+        }
+        {
+            let val = self.imbalance_side.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(7u32, val, buf);
+            }
+        }
+        if self.epoch != 0u64 {
+            ::buffa::types::put_uint64_field(8u32, self.epoch, buf);
+        }
+        if self.update_id != 0u64 {
+            ::buffa::types::put_uint64_field(9u32, self.update_id, buf);
+        }
+        if self.as_of_ts_ns != 0u64 {
+            ::buffa::types::put_uint64_field(10u32, self.as_of_ts_ns, buf);
+        }
+        if self.valid_until_ts_ns != 0u64 {
+            ::buffa::types::put_uint64_field(11u32, self.valid_until_ts_ns, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.symbol_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.phase = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.close_ts_ns = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.indicative_price_ticks = ::core::option::Option::Some(
+                    ::buffa::types::decode_int64(buf)?,
+                );
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.executable_qty_scaled.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.imbalance_qty_scaled.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.imbalance_side = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.epoch = ::buffa::types::decode_uint64(buf)?;
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.update_id = ::buffa::types::decode_uint64(buf)?;
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.as_of_ts_ns = ::buffa::types::decode_uint64(buf)?;
+            }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.valid_until_ts_ns = ::buffa::types::decode_uint64(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.symbol_id = 0u32;
+        self.phase = ::buffa::EnumValue::from(0);
+        self.close_ts_ns = ::core::option::Option::None;
+        self.indicative_price_ticks = ::core::option::Option::None;
+        self.executable_qty_scaled = ::buffa::MessageField::none();
+        self.imbalance_qty_scaled = ::buffa::MessageField::none();
+        self.imbalance_side = ::buffa::EnumValue::from(0);
+        self.epoch = 0u64;
+        self.update_id = 0u64;
+        self.as_of_ts_ns = 0u64;
+        self.valid_until_ts_ns = 0u64;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LiveAuction {
+    const PROTO_FQN: &'static str = "marketdata.v1.LiveAuction";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LiveAuction {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIVE_AUCTION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/marketdata.v1.LiveAuction",
+    to_json: ::buffa::type_registry::any_to_json::<LiveAuction>,
+    from_json: ::buffa::type_registry::any_from_json::<LiveAuction>,
+    is_wkt: false,
+};
+pub mod live_auction {
+    #[allow(unused_imports)]
+    use super::*;
+    /// Phase is where the pair's call auction stands.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum Phase {
+        /// Never returned.
+        PHASE_UNSPECIFIED = 0i32,
+        /// A call auction is collecting orders until its close time.
+        COLLECTING = 1i32,
+        /// A call auction could not match at its close and goes on collecting
+        /// with a wider price range, until a later close time.
+        EXTENDED = 2i32,
+        /// No call auction is in progress: the last one ended, or the pair has
+        /// had none. The pair trades continuously, as its status says.
+        CLOSED = 3i32,
+        /// No auction state was confirmed current within the last 5 seconds: do
+        /// not rely on the state received before, and do not read it as CLOSED.
+        /// Only the auction streams send it, once, when the state lapses;
+        /// GetAuction answers AUCTION_STALE or AUCTION_UNKNOWN instead, which
+        /// means the same. An UNKNOWN state has no close time or indicative price,
+        /// zero quantities and imbalance side NONE. Its epoch, update ID and as-of
+        /// time are those of the last confirmation of the state it replaces, 0
+        /// when there was none, and its valid-until time equals its as-of time.
+        UNKNOWN = 4i32,
+    }
+    impl Phase {
+        ///Idiomatic alias for [`Self::PHASE_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const PhaseUnspecified: Self = Self::PHASE_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::COLLECTING`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Collecting: Self = Self::COLLECTING;
+        ///Idiomatic alias for [`Self::EXTENDED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Extended: Self = Self::EXTENDED;
+        ///Idiomatic alias for [`Self::CLOSED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Closed: Self = Self::CLOSED;
+        ///Idiomatic alias for [`Self::UNKNOWN`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Unknown: Self = Self::UNKNOWN;
+    }
+    impl ::core::default::Default for Phase {
+        fn default() -> Self {
+            Self::PHASE_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for Phase {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for Phase {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = Phase;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(Phase)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<Phase, E> {
+                    <Phase as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<Phase, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Phase as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<Phase, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Phase as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<Phase, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for Phase {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for Phase {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::PHASE_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::COLLECTING),
+                2i32 => ::core::option::Option::Some(Self::EXTENDED),
+                3i32 => ::core::option::Option::Some(Self::CLOSED),
+                4i32 => ::core::option::Option::Some(Self::UNKNOWN),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::PHASE_UNSPECIFIED => "PHASE_UNSPECIFIED",
+                Self::COLLECTING => "COLLECTING",
+                Self::EXTENDED => "EXTENDED",
+                Self::CLOSED => "CLOSED",
+                Self::UNKNOWN => "UNKNOWN",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "PHASE_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::PHASE_UNSPECIFIED)
+                }
+                "COLLECTING" => ::core::option::Option::Some(Self::COLLECTING),
+                "EXTENDED" => ::core::option::Option::Some(Self::EXTENDED),
+                "CLOSED" => ::core::option::Option::Some(Self::CLOSED),
+                "UNKNOWN" => ::core::option::Option::Some(Self::UNKNOWN),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[
+                Self::PHASE_UNSPECIFIED,
+                Self::COLLECTING,
+                Self::EXTENDED,
+                Self::CLOSED,
+                Self::UNKNOWN,
+            ]
+        }
+    }
+    /// ImbalanceSide is the side with more quantity than the indicative price
+    /// can match.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum ImbalanceSide {
+        /// Never returned.
+        IMBALANCE_SIDE_UNSPECIFIED = 0i32,
+        /// Buy orders exceed sell orders at the indicative price.
+        BUY = 1i32,
+        /// Sell orders exceed buy orders at the indicative price.
+        SELL = 2i32,
+        /// The quantities balance, or no price clears, or no call auction is in
+        /// progress.
+        NONE = 3i32,
+    }
+    impl ImbalanceSide {
+        ///Idiomatic alias for [`Self::IMBALANCE_SIDE_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const ImbalanceSideUnspecified: Self = Self::IMBALANCE_SIDE_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::BUY`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Buy: Self = Self::BUY;
+        ///Idiomatic alias for [`Self::SELL`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Sell: Self = Self::SELL;
+        ///Idiomatic alias for [`Self::NONE`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const None: Self = Self::NONE;
+    }
+    impl ::core::default::Default for ImbalanceSide {
+        fn default() -> Self {
+            Self::IMBALANCE_SIDE_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for ImbalanceSide {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for ImbalanceSide {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = ImbalanceSide;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!(
+                            "a string, integer, or null for ", stringify!(ImbalanceSide)
+                        ),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<ImbalanceSide, E> {
+                    <ImbalanceSide as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<ImbalanceSide, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <ImbalanceSide as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<ImbalanceSide, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <ImbalanceSide as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<ImbalanceSide, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for ImbalanceSide {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for ImbalanceSide {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::IMBALANCE_SIDE_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::BUY),
+                2i32 => ::core::option::Option::Some(Self::SELL),
+                3i32 => ::core::option::Option::Some(Self::NONE),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::IMBALANCE_SIDE_UNSPECIFIED => "IMBALANCE_SIDE_UNSPECIFIED",
+                Self::BUY => "BUY",
+                Self::SELL => "SELL",
+                Self::NONE => "NONE",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "IMBALANCE_SIDE_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::IMBALANCE_SIDE_UNSPECIFIED)
+                }
+                "BUY" => ::core::option::Option::Some(Self::BUY),
+                "SELL" => ::core::option::Option::Some(Self::SELL),
+                "NONE" => ::core::option::Option::Some(Self::NONE),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[Self::IMBALANCE_SIDE_UNSPECIFIED, Self::BUY, Self::SELL, Self::NONE]
+        }
+    }
+}
+/// GetAuctionRequest selects one spot pair.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetAuctionRequest {
+    /// Stable numeric pair id from GetSpotConfig.
+    ///
+    /// Field 1: `symbol_id`
+    #[serde(
+        rename = "symbolId",
+        alias = "symbol_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub symbol_id: u32,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetAuctionRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetAuctionRequest").field("symbol_id", &self.symbol_id).finish()
+    }
+}
+impl GetAuctionRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.GetAuctionRequest";
+}
+::buffa::impl_default_instance!(GetAuctionRequest);
+impl ::buffa::MessageName for GetAuctionRequest {
+    const PACKAGE: &'static str = "marketdata.v1";
+    const NAME: &'static str = "GetAuctionRequest";
+    const FULL_NAME: &'static str = "marketdata.v1.GetAuctionRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.GetAuctionRequest";
+}
+impl ::buffa::Message for GetAuctionRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.symbol_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.symbol_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.symbol_id, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.symbol_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.symbol_id = 0u32;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetAuctionRequest {
+    const PROTO_FQN: &'static str = "marketdata.v1.GetAuctionRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetAuctionRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_AUCTION_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/marketdata.v1.GetAuctionRequest",
+    to_json: ::buffa::type_registry::any_to_json::<GetAuctionRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<GetAuctionRequest>,
+    is_wkt: false,
+};
+/// GetAuctionResponse carries the pair's live call auction state.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetAuctionResponse {
+    /// The pair's call auction state, confirmed current within the last 5
+    /// seconds. GetAuction never returns an UNKNOWN state: it refuses one. The
+    /// auction streams send this message with an UNKNOWN state too.
+    ///
+    /// Field 1: `auction`
+    #[serde(
+        rename = "auction",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub auction: ::buffa::MessageField<LiveAuction>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetAuctionResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetAuctionResponse").field("auction", &self.auction).finish()
+    }
+}
+impl GetAuctionResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.GetAuctionResponse";
+}
+::buffa::impl_default_instance!(GetAuctionResponse);
+impl ::buffa::MessageName for GetAuctionResponse {
+    const PACKAGE: &'static str = "marketdata.v1";
+    const NAME: &'static str = "GetAuctionResponse";
+    const FULL_NAME: &'static str = "marketdata.v1.GetAuctionResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.GetAuctionResponse";
+}
+impl ::buffa::Message for GetAuctionResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.auction.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.auction.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.auction.is_set() {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            self.auction.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.auction.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.auction = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetAuctionResponse {
+    const PROTO_FQN: &'static str = "marketdata.v1.GetAuctionResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetAuctionResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_AUCTION_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/marketdata.v1.GetAuctionResponse",
+    to_json: ::buffa::type_registry::any_to_json::<GetAuctionResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<GetAuctionResponse>,
+    is_wkt: false,
+};
 /// ErrorDetail is attached to a ConnectRPC error the caller can correct:
 /// BAD_REQUEST, INVALID_ARGUMENT, UNKNOWN_SYMBOL, NOT_FOUND and
 /// PAGE_TOKEN_INVALID. The error message is the stable error code; branch on
@@ -17031,13 +18534,17 @@ pub mod __buffa {
         ///
         /// GetTradesRequest selects recent public trades for one spot market.
         ///
-        /// Results are ordered newest-first by execution timestamp, with match_id as a
+        /// Results are ordered newest-first by execution timestamp, with last_trade_id as a
         /// tie-breaker. When both start_time and end_time are set, both bounds are
         /// inclusive.
         ///
         /// With after_trade_id set, the request instead walks the symbol's trades by
-        /// trade identifier (match_id), oldest first and gap-free, to backfill trades
+        /// trade identifier (last_trade_id), oldest first and gap-free, to backfill trades
         /// missed on a live stream: see after_trade_id.
+        ///
+        /// With through_trade_id set, the request instead returns the symbol's newest
+        /// trades at or before one trade identifier, newest first and gap-free: see
+        /// through_trade_id.
         #[derive(Clone, Debug, Default)]
         pub struct GetTradesRequestView<'a> {
             /// Stable numeric pair id from GetSpotConfig.
@@ -17069,12 +18576,16 @@ pub mod __buffa {
             pub side: ::buffa::EnumValue<super::super::SideFilter>,
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to symbol, time bounds, side filter, and newest-first sort order.
+            /// With through_trade_id, it is bound to symbol and through_trade_id instead:
+            /// send it with the same through_trade_id. A page_token from another
+            /// request, or one that names no trade of this request, fails with
+            /// invalid_argument (PAGE_TOKEN_INVALID).
             ///
             /// Field 6: `page_token`
             pub page_token: &'a str,
             /// Exclusive trade-identifier cursor for gap-free backfill. When set, the
-            /// results are the symbol's trades with match_id greater than
-            /// after_trade_id, ascending by match_id, up to limit, and only trades at or
+            /// results are the symbol's trades with last_trade_id greater than
+            /// after_trade_id, ascending by last_trade_id, up to limit, and only trades at or
             /// below the response's complete_through_trade_id: every page is gap-free.
             /// Trade identifiers order trades across epochs too, so a walk crosses
             /// epoch ends without a gap. The inclusive maximum is 9223372036854775807.
@@ -17084,6 +18595,21 @@ pub mod __buffa {
             ///
             /// Field 7: `after_trade_id`
             pub after_trade_id: ::core::option::Option<u64>,
+            /// Inclusive trade-identifier bound for reading back from a known trade.
+            /// When set, the results are the symbol's newest trades whose
+            /// first_trade_id is at or below through_trade_id, newest first, up to
+            /// limit. A trade whose range from first_trade_id to last_trade_id contains
+            /// through_trade_id is included. Trade identifiers order trades across
+            /// epochs too, so a page can continue into an earlier epoch. Pages are
+            /// gap-free: no trade at or below through_trade_id is skipped. Pass 0 for
+            /// an empty page. The inclusive maximum is 9223372036854775807. A value
+            /// newer than the trades available yet fails with unavailable: retry with
+            /// backoff. Continue with the response's next_page_token and the same
+            /// through_trade_id. Cannot be combined with after_trade_id, start_time,
+            /// end_time or side.
+            ///
+            /// Field 8: `through_trade_id`
+            pub through_trade_id: ::core::option::Option<u64>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetTradesRequestView<'a> {
@@ -17206,6 +18732,15 @@ pub mod __buffa {
                             ::buffa::types::decode_uint64(&mut cur)?,
                         );
                     }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.through_trade_id = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -17256,6 +18791,7 @@ pub mod __buffa {
                     side: self.side,
                     page_token: self.page_token.to_string(),
                     after_trade_id: self.after_trade_id,
+                    through_trade_id: self.through_trade_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -17309,6 +18845,9 @@ pub mod __buffa {
                 if let Some(v) = self.after_trade_id {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
                 }
+                if let Some(v) = self.through_trade_id {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -17353,6 +18892,9 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.after_trade_id {
                     ::buffa::types::put_uint64_field(7u32, v, buf);
+                }
+                if let Some(v) = self.through_trade_id {
+                    ::buffa::types::put_uint64_field(8u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -17413,6 +18955,13 @@ pub mod __buffa {
                     __map
                         .serialize_entry(
                             "afterTradeId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.through_trade_id {
+                    __map
+                        .serialize_entry(
+                            "throughTradeId",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
@@ -17560,6 +19109,10 @@ pub mod __buffa {
             }
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to symbol, time bounds, side filter, and newest-first sort order.
+            /// With through_trade_id, it is bound to symbol and through_trade_id instead:
+            /// send it with the same through_trade_id. A page_token from another
+            /// request, or one that names no trade of this request, fails with
+            /// invalid_argument (PAGE_TOKEN_INVALID).
             ///
             /// Field 6: `page_token`
             #[must_use]
@@ -17567,8 +19120,8 @@ pub mod __buffa {
                 self.0.reborrow().page_token
             }
             /// Exclusive trade-identifier cursor for gap-free backfill. When set, the
-            /// results are the symbol's trades with match_id greater than
-            /// after_trade_id, ascending by match_id, up to limit, and only trades at or
+            /// results are the symbol's trades with last_trade_id greater than
+            /// after_trade_id, ascending by last_trade_id, up to limit, and only trades at or
             /// below the response's complete_through_trade_id: every page is gap-free.
             /// Trade identifiers order trades across epochs too, so a walk crosses
             /// epoch ends without a gap. The inclusive maximum is 9223372036854775807.
@@ -17580,6 +19133,24 @@ pub mod __buffa {
             #[must_use]
             pub fn after_trade_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().after_trade_id
+            }
+            /// Inclusive trade-identifier bound for reading back from a known trade.
+            /// When set, the results are the symbol's newest trades whose
+            /// first_trade_id is at or below through_trade_id, newest first, up to
+            /// limit. A trade whose range from first_trade_id to last_trade_id contains
+            /// through_trade_id is included. Trade identifiers order trades across
+            /// epochs too, so a page can continue into an earlier epoch. Pages are
+            /// gap-free: no trade at or below through_trade_id is skipped. Pass 0 for
+            /// an empty page. The inclusive maximum is 9223372036854775807. A value
+            /// newer than the trades available yet fails with unavailable: retry with
+            /// backoff. Continue with the response's next_page_token and the same
+            /// through_trade_id. Cannot be combined with after_trade_id, start_time,
+            /// end_time or side.
+            ///
+            /// Field 8: `through_trade_id`
+            #[must_use]
+            pub fn through_trade_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().through_trade_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<GetTradesRequestView<'static>>>
@@ -17621,17 +19192,17 @@ pub mod __buffa {
             ///
             /// Field 1: `symbol_id`
             pub symbol_id: u32,
-            /// Stable trade id within the symbol, suitable for pagination and de-duplication.
-            /// Trades in epoch e have contiguous ids starting at (e-1) * 2^47 + 1.
-            /// The epoch is (match_id \>\> 47) + 1.
+            /// Inclusive last match ID. Within a symbol this is the replacement key.
+            /// The epoch is (last_trade_id \>\> 47) + 1.
             ///
-            /// Field 2: `match_id`
-            pub match_id: u64,
-            /// True when the taker/aggressor bought the base asset; false when the
-            /// taker/aggressor sold the base asset.
+            /// Field 2: `last_trade_id`
+            pub last_trade_id: u64,
+            /// NONE for auctions. BUY or SELL for continuous trades.
             ///
-            /// Field 3: `is_buy`
-            pub is_buy: bool,
+            /// Field 3: `aggressor_side`
+            pub aggressor_side: ::buffa::EnumValue<
+                super::super::market_trade::AggressorSide,
+            >,
             /// Trade price in quote-asset units scaled by 1e9.
             ///
             /// Field 4: `price_ticks`
@@ -17645,6 +19216,17 @@ pub mod __buffa {
             ///
             /// Field 6: `ts_ns`
             pub ts_ns: u64,
+            /// Inclusive first match ID, equal to last_trade_id for a single match.
+            /// Within an epoch this follows the previous print's last_trade_id by one.
+            /// The first print of epoch e starts at (e-1) * 2^47 + 1.
+            ///
+            /// Field 7: `first_trade_id`
+            pub first_trade_id: u64,
+            /// An auction normally produces one print. If the total exceeds int64,
+            /// consecutive prints at the same price cover disjoint whole matches.
+            ///
+            /// Field 8: `trade_type`
+            pub trade_type: ::buffa::EnumValue<super::super::market_trade::TradeType>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for MarketTradeView<'a> {
@@ -17690,14 +19272,16 @@ pub mod __buffa {
                             tag,
                             ::buffa::encoding::WireType::Varint,
                         )?;
-                        view.match_id = ::buffa::types::decode_uint64(&mut cur)?;
+                        view.last_trade_id = ::buffa::types::decode_uint64(&mut cur)?;
                     }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
                             ::buffa::encoding::WireType::Varint,
                         )?;
-                        view.is_buy = ::buffa::types::decode_bool(&mut cur)?;
+                        view.aggressor_side = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
                     }
                     4u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -17719,6 +19303,22 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Varint,
                         )?;
                         view.ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.first_trade_id = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.trade_type = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -17750,11 +19350,13 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::MarketTrade {
                     symbol_id: self.symbol_id,
-                    match_id: self.match_id,
-                    is_buy: self.is_buy,
+                    last_trade_id: self.last_trade_id,
+                    aggressor_side: self.aggressor_side,
                     price_ticks: self.price_ticks,
                     qty_scaled: self.qty_scaled,
                     ts_ns: self.ts_ns,
+                    first_trade_id: self.first_trade_id,
+                    trade_type: self.trade_type,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -17774,13 +19376,17 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
                 }
-                if self.match_id != 0u64 {
+                if self.last_trade_id != 0u64 {
                     size
                         += 1u32
-                            + ::buffa::types::uint64_encoded_len(self.match_id) as u32;
+                            + ::buffa::types::uint64_encoded_len(self.last_trade_id)
+                                as u32;
                 }
-                if self.is_buy {
-                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                {
+                    let val = self.aggressor_side.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
                 }
                 if self.price_ticks != 0i64 {
                     size
@@ -17794,6 +19400,18 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
+                }
+                if self.first_trade_id != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.first_trade_id)
+                                as u32;
+                }
+                {
+                    let val = self.trade_type.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -17809,11 +19427,14 @@ pub mod __buffa {
                 if self.symbol_id != 0u32 {
                     ::buffa::types::put_uint32_field(1u32, self.symbol_id, buf);
                 }
-                if self.match_id != 0u64 {
-                    ::buffa::types::put_uint64_field(2u32, self.match_id, buf);
+                if self.last_trade_id != 0u64 {
+                    ::buffa::types::put_uint64_field(2u32, self.last_trade_id, buf);
                 }
-                if self.is_buy {
-                    ::buffa::types::put_bool_field(3u32, self.is_buy, buf);
+                {
+                    let val = self.aggressor_side.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
                 }
                 if self.price_ticks != 0i64 {
                     ::buffa::types::put_int64_field(4u32, self.price_ticks, buf);
@@ -17823,6 +19444,15 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     ::buffa::types::put_uint64_field(6u32, self.ts_ns, buf);
+                }
+                if self.first_trade_id != 0u64 {
+                    ::buffa::types::put_uint64_field(7u32, self.first_trade_id, buf);
+                }
+                {
+                    let val = self.trade_type.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(8u32, val, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -17852,15 +19482,17 @@ pub mod __buffa {
                             &::buffa::json_helpers::ProtoJson(&self.symbol_id),
                         )?;
                 }
-                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.match_id) {
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.last_trade_id) {
                     __map
                         .serialize_entry(
-                            "matchId",
-                            &::buffa::json_helpers::ProtoJson(&self.match_id),
+                            "lastTradeId",
+                            &::buffa::json_helpers::ProtoJson(&self.last_trade_id),
                         )?;
                 }
-                if self.is_buy {
-                    __map.serialize_entry("isBuy", &self.is_buy)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.aggressor_side,
+                ) {
+                    __map.serialize_entry("aggressorSide", &self.aggressor_side)?;
                 }
                 if !::buffa::json_helpers::skip_if::is_zero_i64(&self.price_ticks) {
                     __map
@@ -17882,6 +19514,18 @@ pub mod __buffa {
                             "tsNs",
                             &::buffa::json_helpers::ProtoJson(&self.ts_ns),
                         )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.first_trade_id) {
+                    __map
+                        .serialize_entry(
+                            "firstTradeId",
+                            &::buffa::json_helpers::ProtoJson(&self.first_trade_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.trade_type,
+                ) {
+                    __map.serialize_entry("tradeType", &self.trade_type)?;
                 }
                 __map.end()
             }
@@ -17984,22 +19628,22 @@ pub mod __buffa {
             pub fn symbol_id(&self) -> u32 {
                 self.0.reborrow().symbol_id
             }
-            /// Stable trade id within the symbol, suitable for pagination and de-duplication.
-            /// Trades in epoch e have contiguous ids starting at (e-1) * 2^47 + 1.
-            /// The epoch is (match_id \>\> 47) + 1.
+            /// Inclusive last match ID. Within a symbol this is the replacement key.
+            /// The epoch is (last_trade_id \>\> 47) + 1.
             ///
-            /// Field 2: `match_id`
+            /// Field 2: `last_trade_id`
             #[must_use]
-            pub fn match_id(&self) -> u64 {
-                self.0.reborrow().match_id
+            pub fn last_trade_id(&self) -> u64 {
+                self.0.reborrow().last_trade_id
             }
-            /// True when the taker/aggressor bought the base asset; false when the
-            /// taker/aggressor sold the base asset.
+            /// NONE for auctions. BUY or SELL for continuous trades.
             ///
-            /// Field 3: `is_buy`
+            /// Field 3: `aggressor_side`
             #[must_use]
-            pub fn is_buy(&self) -> bool {
-                self.0.reborrow().is_buy
+            pub fn aggressor_side(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::market_trade::AggressorSide> {
+                self.0.reborrow().aggressor_side
             }
             /// Trade price in quote-asset units scaled by 1e9.
             ///
@@ -18022,6 +19666,25 @@ pub mod __buffa {
             #[must_use]
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
+            }
+            /// Inclusive first match ID, equal to last_trade_id for a single match.
+            /// Within an epoch this follows the previous print's last_trade_id by one.
+            /// The first print of epoch e starts at (e-1) * 2^47 + 1.
+            ///
+            /// Field 7: `first_trade_id`
+            #[must_use]
+            pub fn first_trade_id(&self) -> u64 {
+                self.0.reborrow().first_trade_id
+            }
+            /// An auction normally produces one print. If the total exceeds int64,
+            /// consecutive prints at the same price cover disjoint whole matches.
+            ///
+            /// Field 8: `trade_type`
+            #[must_use]
+            pub fn trade_type(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::market_trade::TradeType> {
+                self.0.reborrow().trade_type
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<MarketTradeView<'static>>>
@@ -18058,8 +19721,8 @@ pub mod __buffa {
         /// stream: every trade queued for the stream when it was sent, at most 256 and
         /// at most 64 KiB, in execution order.
         ///
-        /// match_id identifies a trade. Apply trades in array order and in publication
-        /// order; a trade whose match_id was already received replaces the earlier copy.
+        /// last_trade_id identifies a trade. Apply trades in array order and in publication
+        /// order; a trade whose last_trade_id was already received replaces the earlier copy.
         /// When the subscription reports that missed publications could not be
         /// recovered, reload recent trades over REST.
         #[derive(Clone, Debug, Default)]
@@ -18367,7 +20030,7 @@ pub mod __buffa {
             ///
             /// Field 1: `epoch`
             pub epoch: u64,
-            /// match_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
+            /// last_trade_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
             /// ended without trades.
             ///
             /// Field 2: `last_trade_id`
@@ -18628,7 +20291,7 @@ pub mod __buffa {
             pub fn epoch(&self) -> u64 {
                 self.0.reborrow().epoch
             }
-            /// match_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
+            /// last_trade_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
             /// ended without trades.
             ///
             /// Field 2: `last_trade_id`
@@ -18670,8 +20333,9 @@ pub mod __buffa {
         /// GetTradesResponse contains public trades for one spot market.
         #[derive(Clone, Debug, Default)]
         pub struct GetTradesResponseView<'a> {
-            /// Trades ordered newest-first by execution timestamp, with match_id as a
-            /// tie-breaker; with after_trade_id, ascending by match_id.
+            /// Trades ordered newest-first by execution timestamp, with last_trade_id as a
+            /// tie-breaker; with after_trade_id, ascending by last_trade_id. With
+            /// through_trade_id, newest first.
             ///
             /// Field 1: `trades`
             pub trades: ::buffa::RepeatedView<
@@ -18679,12 +20343,13 @@ pub mod __buffa {
                 super::super::__buffa::view::MarketTradeView<'a>,
             >,
             /// Opaque cursor for the next page. Empty when no more results exist, and
-            /// always empty with after_trade_id.
+            /// always empty with after_trade_id. With through_trade_id, it continues
+            /// with the next older trades.
             ///
             /// Field 2: `next_page_token`
             pub next_page_token: &'a str,
             /// Set only with after_trade_id; 0 otherwise. Every trade of the symbol
-            /// with match_id at or below this value exists and is returned by this
+            /// with last_trade_id at or below this value exists and is returned by this
             /// method. Identifiers in that range that no trade has, the rest of an
             /// ended epoch and every identifier below a later epoch's first, are
             /// covered too. Newer trades may exist that are not available here yet; it
@@ -18694,7 +20359,7 @@ pub mod __buffa {
             pub complete_through_trade_id: u64,
             /// Set only with after_trade_id; 0 otherwise. The after_trade_id of the
             /// next call; it never moves backwards. On a full page (limit trades) it is
-            /// the last trade's match_id. Otherwise it is the greater of after_trade_id
+            /// the last trade's last_trade_id. Otherwise it is the greater of after_trade_id
             /// and complete_through_trade_id, so a walk progresses across epoch ends
             /// and empty epochs without trades to carry it. When it equals the
             /// request's after_trade_id, nothing newer is available yet: retry later
@@ -19083,8 +20748,9 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Trades ordered newest-first by execution timestamp, with match_id as a
-            /// tie-breaker; with after_trade_id, ascending by match_id.
+            /// Trades ordered newest-first by execution timestamp, with last_trade_id as a
+            /// tie-breaker; with after_trade_id, ascending by last_trade_id. With
+            /// through_trade_id, newest first.
             ///
             /// Field 1: `trades`
             #[must_use]
@@ -19097,7 +20763,8 @@ pub mod __buffa {
                 &self.0.reborrow().trades
             }
             /// Opaque cursor for the next page. Empty when no more results exist, and
-            /// always empty with after_trade_id.
+            /// always empty with after_trade_id. With through_trade_id, it continues
+            /// with the next older trades.
             ///
             /// Field 2: `next_page_token`
             #[must_use]
@@ -19105,7 +20772,7 @@ pub mod __buffa {
                 self.0.reborrow().next_page_token
             }
             /// Set only with after_trade_id; 0 otherwise. Every trade of the symbol
-            /// with match_id at or below this value exists and is returned by this
+            /// with last_trade_id at or below this value exists and is returned by this
             /// method. Identifiers in that range that no trade has, the rest of an
             /// ended epoch and every identifier below a later epoch's first, are
             /// covered too. Newer trades may exist that are not available here yet; it
@@ -19118,7 +20785,7 @@ pub mod __buffa {
             }
             /// Set only with after_trade_id; 0 otherwise. The after_trade_id of the
             /// next call; it never moves backwards. On a full page (limit trades) it is
-            /// the last trade's match_id. Otherwise it is the greater of after_trade_id
+            /// the last trade's last_trade_id. Otherwise it is the greater of after_trade_id
             /// and complete_through_trade_id, so a walk progresses across epoch ends
             /// and empty epochs without trades to carry it. When it equals the
             /// request's after_trade_id, nothing newer is available yet: retry later
@@ -29218,6 +30885,1366 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// LiveAuction is one pair's call auction state as of as_of_ts_ns. While a
+        /// call auction runs, the pair collects limit orders without matching them,
+        /// then matches them all at one price when the auction closes. The pair's
+        /// status in GetSpotConfig stays ENABLED throughout: show the pair as in an
+        /// auction while phase is `COLLECTING` or `EXTENDED`.
+        ///
+        /// The indicative price and quantities are an advisory estimate, recomputed
+        /// about once a second from the orders collected so far, not a firm price:
+        /// label them as indicative. The auction's own match decides the price when
+        /// it closes. REST responses render prices and quantities as decimal strings
+        /// and times as RFC 3339 timestamps.
+        ///
+        /// GetAuction returns a state confirmed current; the auction streams also send
+        /// phase `UNKNOWN`, once, when the state lapses.
+        #[derive(Clone, Debug, Default)]
+        pub struct LiveAuctionView<'a> {
+            /// Stable numeric pair id from GetSpotConfig.
+            ///
+            /// Field 1: `symbol_id`
+            pub symbol_id: u32,
+            /// The call auction's phase. `UNKNOWN` is sent only on the auction streams,
+            /// once, when the state lapses; GetAuction never returns it.
+            ///
+            /// Field 2: `phase`
+            pub phase: ::buffa::EnumValue<super::super::live_auction::Phase>,
+            /// When the call auction is scheduled to close and match, in nanoseconds
+            /// since the Unix epoch (UTC). It moves later when the auction is extended.
+            /// Set only when `phase` is `COLLECTING` or `EXTENDED`.
+            ///
+            /// Field 3: `close_ts_ns`
+            pub close_ts_ns: ::core::option::Option<u64>,
+            /// The price the auction would match at if it closed now, in quote-asset
+            /// units scaled by 1e9. Absent when no price clears, for example while no
+            /// buy and sell orders cross, and when no call auction is in progress.
+            ///
+            /// Field 4: `indicative_price_ticks`
+            pub indicative_price_ticks: ::core::option::Option<i64>,
+            /// The base-asset quantity that would match at the indicative price, scaled
+            /// by the pair's base_quantity_scale from GetSpotConfig. Zero when no price
+            /// clears.
+            ///
+            /// Field 5: `executable_qty_scaled`
+            pub executable_qty_scaled: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// The base-asset quantity on imbalance_side that would stay unmatched at
+            /// the indicative price, scaled by the pair's base_quantity_scale from
+            /// GetSpotConfig. Zero when imbalance_side is `NONE`.
+            ///
+            /// Field 6: `imbalance_qty_scaled`
+            pub imbalance_qty_scaled: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// The side with more quantity than the indicative price can match.
+            ///
+            /// Field 7: `imbalance_side`
+            pub imbalance_side: ::buffa::EnumValue<
+                super::super::live_auction::ImbalanceSide,
+            >,
+            /// The epoch of the pair's order book this state describes. It never
+            /// decreases, but at a reset (as_of_ts_ns), and a state of a greater epoch
+            /// is newer. Compare update_id only within one epoch. Zero when no call auction of the pair is on
+            /// record: it has had none, or its last one was dropped (GetAuction).
+            ///
+            /// Field 8: `epoch`
+            pub epoch: u64,
+            /// The order book update this state describes. Compare it only within one
+            /// epoch: a greater value is newer. Two states with the same epoch and
+            /// update ID can differ, as when an estimate completes between two order
+            /// book updates: the later as_of_ts_ns is the newer one, never a conflict.
+            /// Zero when no call auction of the pair is on record.
+            ///
+            /// Field 9: `update_id`
+            pub update_id: u64,
+            /// When the state was last confirmed current, in nanoseconds since the Unix
+            /// epoch (UTC). For CLOSED, the time the pair's price band was last
+            /// confirmed current: a call auction that started by then would have been
+            /// reported. Keep the state with the greatest epoch, then update ID, then
+            /// as-of time; at an equal one, UNKNOWN replaces the state, and a later
+            /// confirmation replaces UNKNOWN. A state whose epoch and update ID are both
+            /// 0 is a reset: it replaces whatever state is held, and ordering resumes
+            /// from it.
+            ///
+            /// Field 10: `as_of_ts_ns`
+            pub as_of_ts_ns: u64,
+            /// Exactly 5 seconds after `as_of_ts_ns`. After it, treat the state as
+            /// unknown, not as CLOSED, and read it again.
+            ///
+            /// Field 11: `valid_until_ts_ns`
+            pub valid_until_ts_ns: u64,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LiveAuctionView<'a> {
+            type Owned = super::super::LiveAuction;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.phase = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.close_ts_ns = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.indicative_price_ticks = Some(
+                            ::buffa::types::decode_int64(&mut cur)?,
+                        );
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.executable_qty_scaled.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.executable_qty_scaled = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.imbalance_qty_scaled.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.imbalance_qty_scaled = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.imbalance_side = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.epoch = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.update_id = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.as_of_ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.valid_until_ts_ns = ::buffa::types::decode_uint64(
+                            &mut cur,
+                        )?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LiveAuction,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LiveAuction,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LiveAuction {
+                    symbol_id: self.symbol_id,
+                    phase: self.phase,
+                    close_ts_ns: self.close_ts_ns,
+                    indicative_price_ticks: self.indicative_price_ticks,
+                    executable_qty_scaled: match self.executable_qty_scaled.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    imbalance_qty_scaled: match self.imbalance_qty_scaled.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    imbalance_side: self.imbalance_side,
+                    epoch: self.epoch,
+                    update_id: self.update_id,
+                    as_of_ts_ns: self.as_of_ts_ns,
+                    valid_until_ts_ns: self.valid_until_ts_ns,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LiveAuctionView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.symbol_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+                }
+                {
+                    let val = self.phase.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if let Some(v) = self.close_ts_ns {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.indicative_price_ticks {
+                    size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
+                }
+                if self.executable_qty_scaled.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.executable_qty_scaled.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.imbalance_qty_scaled.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.imbalance_qty_scaled.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.imbalance_side.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.epoch != 0u64 {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(self.epoch) as u32;
+                }
+                if self.update_id != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.update_id) as u32;
+                }
+                if self.as_of_ts_ns != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.as_of_ts_ns)
+                                as u32;
+                }
+                if self.valid_until_ts_ns != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.valid_until_ts_ns)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.symbol_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.symbol_id, buf);
+                }
+                {
+                    let val = self.phase.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                if let Some(v) = self.close_ts_ns {
+                    ::buffa::types::put_uint64_field(3u32, v, buf);
+                }
+                if let Some(v) = self.indicative_price_ticks {
+                    ::buffa::types::put_int64_field(4u32, v, buf);
+                }
+                if self.executable_qty_scaled.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.executable_qty_scaled.write_to(__cache, buf);
+                }
+                if self.imbalance_qty_scaled.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.imbalance_qty_scaled.write_to(__cache, buf);
+                }
+                {
+                    let val = self.imbalance_side.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(7u32, val, buf);
+                    }
+                }
+                if self.epoch != 0u64 {
+                    ::buffa::types::put_uint64_field(8u32, self.epoch, buf);
+                }
+                if self.update_id != 0u64 {
+                    ::buffa::types::put_uint64_field(9u32, self.update_id, buf);
+                }
+                if self.as_of_ts_ns != 0u64 {
+                    ::buffa::types::put_uint64_field(10u32, self.as_of_ts_ns, buf);
+                }
+                if self.valid_until_ts_ns != 0u64 {
+                    ::buffa::types::put_uint64_field(11u32, self.valid_until_ts_ns, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LiveAuctionView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.symbol_id) {
+                    __map
+                        .serialize_entry(
+                            "symbolId",
+                            &::buffa::json_helpers::ProtoJson(&self.symbol_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.phase) {
+                    __map.serialize_entry("phase", &self.phase)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.close_ts_ns {
+                    __map
+                        .serialize_entry(
+                            "closeTsNs",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.indicative_price_ticks {
+                    __map
+                        .serialize_entry(
+                            "indicativePriceTicks",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .executable_qty_scaled
+                        .as_option()
+                    {
+                        __map.serialize_entry("executableQtyScaled", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .imbalance_qty_scaled
+                        .as_option()
+                    {
+                        __map.serialize_entry("imbalanceQtyScaled", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.imbalance_side,
+                ) {
+                    __map.serialize_entry("imbalanceSide", &self.imbalance_side)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.epoch) {
+                    __map
+                        .serialize_entry(
+                            "epoch",
+                            &::buffa::json_helpers::ProtoJson(&self.epoch),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.update_id) {
+                    __map
+                        .serialize_entry(
+                            "updateId",
+                            &::buffa::json_helpers::ProtoJson(&self.update_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.as_of_ts_ns) {
+                    __map
+                        .serialize_entry(
+                            "asOfTsNs",
+                            &::buffa::json_helpers::ProtoJson(&self.as_of_ts_ns),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.valid_until_ts_ns,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "validUntilTsNs",
+                            &::buffa::json_helpers::ProtoJson(&self.valid_until_ts_ns),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LiveAuctionView<'a> {
+            const PACKAGE: &'static str = "marketdata.v1";
+            const NAME: &'static str = "LiveAuction";
+            const FULL_NAME: &'static str = "marketdata.v1.LiveAuction";
+            const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.LiveAuction";
+        }
+        ::buffa::impl_default_view_instance!(LiveAuctionView);
+        ::buffa::impl_view_reborrow!(LiveAuctionView);
+        /** Self-contained, `'static` owned view of a `LiveAuction` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LiveAuctionView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LiveAuctionView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LiveAuctionOwnedView(::buffa::OwnedView<LiveAuctionView<'static>>);
+        impl LiveAuctionOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiveAuctionOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiveAuctionOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LiveAuction,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiveAuctionOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`LiveAuctionView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LiveAuctionView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LiveAuction,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Stable numeric pair id from GetSpotConfig.
+            ///
+            /// Field 1: `symbol_id`
+            #[must_use]
+            pub fn symbol_id(&self) -> u32 {
+                self.0.reborrow().symbol_id
+            }
+            /// The call auction's phase. `UNKNOWN` is sent only on the auction streams,
+            /// once, when the state lapses; GetAuction never returns it.
+            ///
+            /// Field 2: `phase`
+            #[must_use]
+            pub fn phase(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::live_auction::Phase> {
+                self.0.reborrow().phase
+            }
+            /// When the call auction is scheduled to close and match, in nanoseconds
+            /// since the Unix epoch (UTC). It moves later when the auction is extended.
+            /// Set only when `phase` is `COLLECTING` or `EXTENDED`.
+            ///
+            /// Field 3: `close_ts_ns`
+            #[must_use]
+            pub fn close_ts_ns(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().close_ts_ns
+            }
+            /// The price the auction would match at if it closed now, in quote-asset
+            /// units scaled by 1e9. Absent when no price clears, for example while no
+            /// buy and sell orders cross, and when no call auction is in progress.
+            ///
+            /// Field 4: `indicative_price_ticks`
+            #[must_use]
+            pub fn indicative_price_ticks(&self) -> ::core::option::Option<i64> {
+                self.0.reborrow().indicative_price_ticks
+            }
+            /// The base-asset quantity that would match at the indicative price, scaled
+            /// by the pair's base_quantity_scale from GetSpotConfig. Zero when no price
+            /// clears.
+            ///
+            /// Field 5: `executable_qty_scaled`
+            #[must_use]
+            pub fn executable_qty_scaled(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().executable_qty_scaled
+            }
+            /// The base-asset quantity on imbalance_side that would stay unmatched at
+            /// the indicative price, scaled by the pair's base_quantity_scale from
+            /// GetSpotConfig. Zero when imbalance_side is `NONE`.
+            ///
+            /// Field 6: `imbalance_qty_scaled`
+            #[must_use]
+            pub fn imbalance_qty_scaled(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().imbalance_qty_scaled
+            }
+            /// The side with more quantity than the indicative price can match.
+            ///
+            /// Field 7: `imbalance_side`
+            #[must_use]
+            pub fn imbalance_side(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::live_auction::ImbalanceSide> {
+                self.0.reborrow().imbalance_side
+            }
+            /// The epoch of the pair's order book this state describes. It never
+            /// decreases, but at a reset (as_of_ts_ns), and a state of a greater epoch
+            /// is newer. Compare update_id only within one epoch. Zero when no call auction of the pair is on
+            /// record: it has had none, or its last one was dropped (GetAuction).
+            ///
+            /// Field 8: `epoch`
+            #[must_use]
+            pub fn epoch(&self) -> u64 {
+                self.0.reborrow().epoch
+            }
+            /// The order book update this state describes. Compare it only within one
+            /// epoch: a greater value is newer. Two states with the same epoch and
+            /// update ID can differ, as when an estimate completes between two order
+            /// book updates: the later as_of_ts_ns is the newer one, never a conflict.
+            /// Zero when no call auction of the pair is on record.
+            ///
+            /// Field 9: `update_id`
+            #[must_use]
+            pub fn update_id(&self) -> u64 {
+                self.0.reborrow().update_id
+            }
+            /// When the state was last confirmed current, in nanoseconds since the Unix
+            /// epoch (UTC). For CLOSED, the time the pair's price band was last
+            /// confirmed current: a call auction that started by then would have been
+            /// reported. Keep the state with the greatest epoch, then update ID, then
+            /// as-of time; at an equal one, UNKNOWN replaces the state, and a later
+            /// confirmation replaces UNKNOWN. A state whose epoch and update ID are both
+            /// 0 is a reset: it replaces whatever state is held, and ordering resumes
+            /// from it.
+            ///
+            /// Field 10: `as_of_ts_ns`
+            #[must_use]
+            pub fn as_of_ts_ns(&self) -> u64 {
+                self.0.reborrow().as_of_ts_ns
+            }
+            /// Exactly 5 seconds after `as_of_ts_ns`. After it, treat the state as
+            /// unknown, not as CLOSED, and read it again.
+            ///
+            /// Field 11: `valid_until_ts_ns`
+            #[must_use]
+            pub fn valid_until_ts_ns(&self) -> u64 {
+                self.0.reborrow().valid_until_ts_ns
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<LiveAuctionView<'static>>>
+        for LiveAuctionOwnedView {
+            fn from(inner: ::buffa::OwnedView<LiveAuctionView<'static>>) -> Self {
+                LiveAuctionOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LiveAuctionOwnedView>
+        for ::buffa::OwnedView<LiveAuctionView<'static>> {
+            fn from(wrapper: LiveAuctionOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<LiveAuctionView<'static>>>
+        for LiveAuctionOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<LiveAuctionView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LiveAuction {
+            type View<'a> = LiveAuctionView<'a>;
+            type ViewHandle = LiveAuctionOwnedView;
+        }
+        impl ::serde::Serialize for LiveAuctionOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// GetAuctionRequest selects one spot pair.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetAuctionRequestView<'a> {
+            /// Stable numeric pair id from GetSpotConfig.
+            ///
+            /// Field 1: `symbol_id`
+            pub symbol_id: u32,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetAuctionRequestView<'a> {
+            type Owned = super::super::GetAuctionRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetAuctionRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetAuctionRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetAuctionRequest {
+                    symbol_id: self.symbol_id,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetAuctionRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.symbol_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.symbol_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.symbol_id, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetAuctionRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.symbol_id) {
+                    __map
+                        .serialize_entry(
+                            "symbolId",
+                            &::buffa::json_helpers::ProtoJson(&self.symbol_id),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetAuctionRequestView<'a> {
+            const PACKAGE: &'static str = "marketdata.v1";
+            const NAME: &'static str = "GetAuctionRequest";
+            const FULL_NAME: &'static str = "marketdata.v1.GetAuctionRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.GetAuctionRequest";
+        }
+        ::buffa::impl_default_view_instance!(GetAuctionRequestView);
+        ::buffa::impl_view_reborrow!(GetAuctionRequestView);
+        /** Self-contained, `'static` owned view of a `GetAuctionRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetAuctionRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetAuctionRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetAuctionRequestOwnedView(
+            ::buffa::OwnedView<GetAuctionRequestView<'static>>,
+        );
+        impl GetAuctionRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetAuctionRequestOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetAuctionRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetAuctionRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetAuctionRequestOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`GetAuctionRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetAuctionRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetAuctionRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Stable numeric pair id from GetSpotConfig.
+            ///
+            /// Field 1: `symbol_id`
+            #[must_use]
+            pub fn symbol_id(&self) -> u32 {
+                self.0.reborrow().symbol_id
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<GetAuctionRequestView<'static>>>
+        for GetAuctionRequestOwnedView {
+            fn from(inner: ::buffa::OwnedView<GetAuctionRequestView<'static>>) -> Self {
+                GetAuctionRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetAuctionRequestOwnedView>
+        for ::buffa::OwnedView<GetAuctionRequestView<'static>> {
+            fn from(wrapper: GetAuctionRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<GetAuctionRequestView<'static>>>
+        for GetAuctionRequestOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<GetAuctionRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetAuctionRequest {
+            type View<'a> = GetAuctionRequestView<'a>;
+            type ViewHandle = GetAuctionRequestOwnedView;
+        }
+        impl ::serde::Serialize for GetAuctionRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// GetAuctionResponse carries the pair's live call auction state.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetAuctionResponseView<'a> {
+            /// The pair's call auction state, confirmed current within the last 5
+            /// seconds. GetAuction never returns an UNKNOWN state: it refuses one. The
+            /// auction streams send this message with an UNKNOWN state too.
+            ///
+            /// Field 1: `auction`
+            pub auction: ::buffa::MessageFieldView<
+                super::super::__buffa::view::LiveAuctionView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetAuctionResponseView<'a> {
+            type Owned = super::super::GetAuctionResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.auction.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.auction = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::LiveAuctionView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetAuctionResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetAuctionResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetAuctionResponse {
+                    auction: match self.auction.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::LiveAuction,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetAuctionResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.auction.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.auction.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.auction.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.auction.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetAuctionResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                {
+                    if let ::core::option::Option::Some(__v) = self.auction.as_option() {
+                        __map.serialize_entry("auction", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetAuctionResponseView<'a> {
+            const PACKAGE: &'static str = "marketdata.v1";
+            const NAME: &'static str = "GetAuctionResponse";
+            const FULL_NAME: &'static str = "marketdata.v1.GetAuctionResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/marketdata.v1.GetAuctionResponse";
+        }
+        ::buffa::impl_default_view_instance!(GetAuctionResponseView);
+        ::buffa::impl_view_reborrow!(GetAuctionResponseView);
+        /** Self-contained, `'static` owned view of a `GetAuctionResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetAuctionResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetAuctionResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetAuctionResponseOwnedView(
+            ::buffa::OwnedView<GetAuctionResponseView<'static>>,
+        );
+        impl GetAuctionResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetAuctionResponseOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetAuctionResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetAuctionResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetAuctionResponseOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`GetAuctionResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetAuctionResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetAuctionResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The pair's call auction state, confirmed current within the last 5
+            /// seconds. GetAuction never returns an UNKNOWN state: it refuses one. The
+            /// auction streams send this message with an UNKNOWN state too.
+            ///
+            /// Field 1: `auction`
+            #[must_use]
+            pub fn auction(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::LiveAuctionView<'_>,
+            > {
+                &self.0.reborrow().auction
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<GetAuctionResponseView<'static>>>
+        for GetAuctionResponseOwnedView {
+            fn from(inner: ::buffa::OwnedView<GetAuctionResponseView<'static>>) -> Self {
+                GetAuctionResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetAuctionResponseOwnedView>
+        for ::buffa::OwnedView<GetAuctionResponseView<'static>> {
+            fn from(wrapper: GetAuctionResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<GetAuctionResponseView<'static>>>
+        for GetAuctionResponseOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<GetAuctionResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetAuctionResponse {
+            type View<'a> = GetAuctionResponseView<'a>;
+            type ViewHandle = GetAuctionResponseOwnedView;
+        }
+        impl ::serde::Serialize for GetAuctionResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// ErrorDetail is attached to a ConnectRPC error the caller can correct:
         /// BAD_REQUEST, INVALID_ARGUMENT, UNKNOWN_SYMBOL, NOT_FOUND and
         /// PAGE_TOKEN_INVALID. The error message is the stable error code; branch on
@@ -34148,6 +37175,9 @@ pub mod __buffa {
         reg.register_json_any(super::__LIVE_PRICE_BAND_JSON_ANY);
         reg.register_json_any(super::__GET_PRICE_BAND_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_PRICE_BAND_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__LIVE_AUCTION_JSON_ANY);
+        reg.register_json_any(super::__GET_AUCTION_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__GET_AUCTION_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__ERROR_DETAIL_JSON_ANY);
         reg.register_json_any(super::__HEATMAP_TIME_RANGE_JSON_ANY);
         reg.register_json_any(super::__GET_ORDERBOOK_HEATMAP_REQUEST_JSON_ANY);
@@ -34280,6 +37310,18 @@ pub use self::__buffa::view::GetPriceBandRequestOwnedView;
 pub use self::__buffa::view::GetPriceBandResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::GetPriceBandResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LiveAuctionView;
+#[doc(inline)]
+pub use self::__buffa::view::LiveAuctionOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetAuctionRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::GetAuctionRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetAuctionResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::GetAuctionResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ErrorDetailView;
 #[doc(inline)]

@@ -1103,8 +1103,9 @@ pub enum ErrorCode {
     /// attached leg past its parent's price is named by a field violation on
     /// its trigger price, as RiskPolicy describes.
     ERROR_CODE_TRIGGER_PRICE_INVALID = 40i32,
-    /// Trigger price source not supported (e.g., INDEX_PRICE before it's
-    /// available).
+    /// The trigger price source is not defined, or is not supported on the
+    /// market (MARK_PRICE on a spot market). A market without an index price
+    /// refuses INDEX_PRICE with ERROR_CODE_INDEX_PRICE_UNAVAILABLE instead.
     ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED = 41i32,
     /// Trailing stop distance must be positive.
     ERROR_CODE_TRAILING_DISTANCE_INVALID = 42i32,
@@ -1140,7 +1141,9 @@ pub enum ErrorCode {
     /// all-in quote budget at the order's highest price, or a quote proceeds
     /// target at its lowest price.
     ERROR_CODE_QUOTE_SIZE_TOO_SMALL = 68i32,
-    /// The account exhausted its current order-admission quota.
+    /// The account exhausted its current order-admission quota, or its main
+    /// account and its subaccounts together exhausted the share of the venue's
+    /// admission rate they hold. The rate-limit details give the wait.
     ERROR_CODE_RATE_LIMIT_EXCEEDED = 69i32,
     /// Caller has a sub-account role that does not allow reading spot data.
     ERROR_CODE_SUBACCOUNT_READ_FORBIDDEN = 70i32,
@@ -1209,6 +1212,8 @@ pub enum ErrorCode {
     ERROR_CODE_DUPLICATE_ORDER_ID = 204i32,
     /// The account has reached its maximum number of open orders across all markets.
     /// A stricter sub-account policy cap returns POLICY_MAX_OPEN_ORDERS instead.
+    /// While the account has borrowed, the cap for an order that adds risk is 32
+    /// open orders; cancel orders or repay to place more.
     ERROR_CODE_MAX_OPEN_ORDERS_TOTAL = 205i32,
     /// The self-trade prevention mode is not one the venue accepts for this order.
     ERROR_CODE_STP_MODE_NOT_ALLOWED = 206i32,
@@ -1240,8 +1245,9 @@ pub enum ErrorCode {
     /// The replacement order identifier equals the identifier of the order it
     /// replaces.
     ERROR_CODE_REPLACE_ONTO_OWN_ID = 216i32,
-    /// The client order ID is longer than 36 bytes, starts with the reserved
-    /// prefix trg: or is otherwise invalid.
+    /// The client order ID is longer than 36 bytes, starts with a reserved
+    /// prefix, trg: or liq:, or is otherwise invalid. Also returned for a modify
+    /// or a replacement of an order whose own client order ID starts with liq:.
     ERROR_CODE_INVALID_CLIENT_ORDER_ID = 217i32,
     /// The account used every order identifier available to it in this market.
     /// Retrying does not help; contact support.
@@ -1392,8 +1398,8 @@ pub enum ErrorCode {
     ERROR_CODE_LIMIT_CHILD_SLIPPAGE_SET = 267i32,
     /// The slippage bound is given both in ticks and in basis points; give only one.
     ERROR_CODE_SLIPPAGE_BOUNDS_CONFLICT = 268i32,
-    /// The TWAP slice interval is shorter than 100 milliseconds or longer than its
-    /// duration.
+    /// The TWAP slice interval is shorter than 100 milliseconds, longer than its
+    /// duration, or so short that the TWAP would plan more than 1,000,000 slices.
     ERROR_CODE_TWAP_INTERVAL_INVALID = 269i32,
     /// One of the ladder's orders can't be placed, so the ladder was not created.
     /// Nothing changed.
@@ -1405,9 +1411,11 @@ pub enum ErrorCode {
     ERROR_CODE_LADDER_LEVELS_INVALID = 272i32,
     /// This market's order limits aren't set yet, so it can't take new orders.
     ERROR_CODE_ORDER_LIMITS_UNAVAILABLE = 273i32,
-    /// This market is in an auction call and takes only limit orders that rest
-    /// without crossing the book; market, immediate-or-cancel and fill-or-kill
-    /// orders are refused. Nothing changed.
+    /// This market is in an auction call. Market, immediate-or-cancel,
+    /// fill-or-kill and pegged orders are refused. Good-till-cancelled and
+    /// good-till-date limit orders that aren't post-only are accepted and rest
+    /// without matching until the auction ends, even at a price that crosses the
+    /// book. Nothing changed.
     ERROR_CODE_ORDER_TYPE_NOT_ALLOWED_IN_AUCTION = 274i32,
     /// This market is in an auction call; new post-only orders are refused.
     /// Nothing changed.
@@ -1536,6 +1544,12 @@ pub enum ErrorCode {
     /// New trades and price updates do not fire it while the other order is first
     /// in line at the best price; once that order is gone or no longer first
     /// there, it fires again if its trigger condition still holds.
+    /// It is also an order list's failure, with failure stage
+    /// LIST_WORKING_REFUSED, when DECREMENT self-trade prevention ended the
+    /// list's working order before it filled completely: unfilled, or cut down
+    /// to a partial fill. The list then ends LIST_ENDED without placing its
+    /// pending member. A working order that self-trade prevention expires ends
+    /// the list with no failure.
     ERROR_CODE_SELF_TRADE_PREVENTED = 307i32,
     /// The order already carries every attached leg it may hold, so another
     /// attached leg was refused. Legs being cancelled count until they end:
@@ -1581,6 +1595,15 @@ pub enum ErrorCode {
     /// GetUserTrades, the lists that answer it, then cover the whole history,
     /// and page_token leads through all of it.
     ERROR_CODE_TIME_RANGE_TOO_LONG = 98i32,
+    /// The stop, take-profit or trailing stop watches the index price, and the
+    /// market has no index price. Nothing was placed. A market whose index price
+    /// is only out of date accepts the trigger, which then waits for a current
+    /// index price.
+    ERROR_CODE_INDEX_PRICE_UNAVAILABLE = 99i32,
+    /// A cancel-all, or a dead-man switch, with triggers included was stopping
+    /// the trigger, so its fire placed no order. The trigger then ends canceled.
+    /// Reported as a trigger's fire refusal reason, never as a request's answer.
+    ERROR_CODE_TRIGGER_STOPPING = 100i32,
     /// The request's deadline passed before it was recorded for processing: the
     /// request was not processed and changed nothing. The deadline is the
     /// request's timestamp plus its receive window plus 1 ms: the X-API-TIMESTAMP
@@ -1734,7 +1757,11 @@ pub enum ErrorCode {
     ERROR_CODE_CELL_BOOK_FULL = 338i32,
     /// Independent order lists are unavailable for this request.
     ERROR_CODE_ORDER_LIST_NOT_SUPPORTED = 341i32,
-    /// List members cannot be amended. Cancel the list and place a new one.
+    /// The order can't be changed: it belongs to an order list that is still
+    /// working, or a take-profit or stop-loss of an order list placed it. Cancel a
+    /// working list and place a new one, or cancel the exit order and place a new
+    /// order. A working order that a list leaves open once the list has ended is
+    /// an ordinary order and can be changed.
     ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE = 340i32,
     /// The market is listed but not open for trading right now. The order or
     /// trigger was not placed and nothing changed.
@@ -1746,6 +1773,12 @@ pub enum ErrorCode {
     /// Retry once the market's public configuration shows it open; retrying
     /// sooner returns the same answer.
     ERROR_CODE_PAIR_NOT_IN_SERVICE = 335i32,
+    /// A cancel-all-after arm by an API key on an account whose cancel-all-after
+    /// timers are already armed by eight other API keys: each API key arms its
+    /// own timer, at most eight API keys per account. Nothing was armed. Disarm
+    /// one of those timers (timeout 0) or arm with one of those keys; refreshing
+    /// a key's armed timer is always accepted.
+    ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED = 342i32,
     /// The TWAP's slice size variance is above 2000 basis points (20 %) of the
     /// even slice. The trigger was not placed and nothing changed.
     ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID = 343i32,
@@ -1753,23 +1786,79 @@ pub enum ErrorCode {
     /// orders that may borrow, and the role is the one named: it does not hold
     /// TRADE_MARGIN. The order was not placed. Answered for an order, an order
     /// preview and a batch create item that sets allow_borrow, even when the
-    /// balance covers the order. Margin trading is not available yet: send the
-    /// order without allow_borrow.
+    /// balance covers the order. Retrying returns the same answer until the
+    /// role is granted TRADE_MARGIN, which is not possible yet: send the order
+    /// without allow_borrow.
     ERROR_CODE_ROLE_MARGIN_TRADE_DENY = 347i32,
     /// As ERROR_CODE_ROLE_MARGIN_TRADE_DENY, and the API key's policy is the one
-    /// named: the role holds TRADE_MARGIN and the key's policy does not. Margin
-    /// trading is not available yet: send the order without allow_borrow.
+    /// named: the role holds TRADE_MARGIN and the key's policy does not.
+    /// Retrying returns the same answer until the key's policy holds it.
     ERROR_CODE_API_KEY_MARGIN_TRADE_DENY = 348i32,
     /// As ERROR_CODE_ROLE_MARGIN_TRADE_DENY, and the sub-account's policy is the
     /// one named: the role, and the API key's policy when a key places the
-    /// order, hold TRADE_MARGIN and the sub-account's policy does not. Margin
-    /// trading is not available yet: send the order without allow_borrow.
+    /// order, hold TRADE_MARGIN and the sub-account's policy does not. Retrying
+    /// returns the same answer until the sub-account's policy holds it.
     ERROR_CODE_POLICY_MARGIN_TRADE_DENY = 349i32,
-    /// Borrowing is not available for this order. The order was not placed, and
-    /// it is never placed as a cash order instead. Answered for an order, an
-    /// order preview and a batch create item that sets allow_borrow, from a
-    /// caller that holds TRADE_MARGIN. Do not retry.
-    ERROR_CODE_BORROW_NOT_AVAILABLE = 350i32,
+    /// The asset the order would pay with cannot be borrowed: it is not offered
+    /// for borrowing. Answered for an order, an order preview and a batch create
+    /// item that sets allow_borrow and that the free balance does not cover,
+    /// from a caller that holds TRADE_MARGIN. The order was not placed, and it
+    /// is never placed as a cash order instead. Retrying returns the same answer
+    /// until the asset is offered for borrowing.
+    ERROR_CODE_ASSET_NOT_BORROWABLE = 350i32,
+    /// No borrow capacity is free for the order right now: the asset's lending
+    /// pool has none to lend it, or lending from the pool is paused. Answered as
+    /// ERROR_CODE_ASSET_NOT_BORROWABLE is, for an asset that can be borrowed on
+    /// an account with margin enabled. The order was not placed. Capacity
+    /// returns as lenders supply and borrowers repay: a later retry of the same
+    /// order can succeed.
+    ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE = 351i32,
+    /// Margin is not enabled for the account the order is for
+    /// (lending.v1 LendingSettings.margin_enabled). Answered as
+    /// ERROR_CODE_ASSET_NOT_BORROWABLE is, before the asset is looked at. The
+    /// order was not placed. Retrying returns the same answer until margin is
+    /// enabled for the account.
+    ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED = 352i32,
+    /// The order would take the account's debt past its limit, counting what it
+    /// already owes and what its open orders may still borrow. Answered as
+    /// ERROR_CODE_ASSET_NOT_BORROWABLE is. The order was not placed. Retrying
+    /// returns the same answer until the account repays, its open orders that
+    /// may borrow end, or the order is made smaller.
+    ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED = 353i32,
+    /// The API key's policy allows trading only some pairs, and
+    /// cancel-on-disconnect cancels the account's orders on every pair: such a
+    /// key cannot opt in to it. Answered with HTTP 403 to a trade WebSocket
+    /// upgrade that asks for cancel-on-disconnect; no session starts and
+    /// nothing is armed. Open the session without cancel-on-disconnect, or
+    /// use a key whose policy allows every pair (spot market scope ALL).
+    ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY = 354i32,
+    /// The account has borrowed, and this order adds risk: placing it would
+    /// leave the account's collateral below the initial margin its debt needs.
+    /// The order was not placed and nothing changed. A smaller order, a
+    /// repayment, more collateral or a price move lets a retry pass. Orders that
+    /// reduce risk, cancels, and any order of an account that owes nothing are
+    /// not refused this way.
+    ERROR_CODE_INSUFFICIENT_MARGIN = 355i32,
+    /// The account has borrowed, and this order adds risk, but a price needed to
+    /// value the account's collateral and debt is not available or not current
+    /// right now. The order was not placed and nothing changed. Retry shortly.
+    ERROR_CODE_INDEX_PRICE_STALE = 356i32,
+    /// The account has borrowed or lends in a lending pool whose current state
+    /// cannot be read right now, so the account's margin cannot be checked. The
+    /// order was not placed and nothing changed. Retry shortly.
+    ERROR_CODE_LENDING_POOL_UNAVAILABLE = 357i32,
+    /// The account is being liquidated, so it takes no new order and no change to
+    /// an order until the liquidation has ended, whichever side the order is on.
+    /// The order was not placed and nothing changed. Cancels still work. Retrying
+    /// does not help while the liquidation runs: send the request again once it
+    /// has ended.
+    ERROR_CODE_ACCOUNT_LIQUIDATING = 359i32,
+    /// The account has borrowed, and this order adds risk, but the account's
+    /// balance cannot be confirmed right now, so its margin cannot be checked. The
+    /// order was not placed and nothing changed. Retry shortly. Orders that reduce
+    /// risk, cancels, and any order of an account that owes nothing are not
+    /// refused this way.
+    ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE = 360i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2378,6 +2467,12 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_TIME_RANGE_TOO_LONG`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TimeRangeTooLong: Self = Self::ERROR_CODE_TIME_RANGE_TOO_LONG;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INDEX_PRICE_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IndexPriceUnavailable: Self = Self::ERROR_CODE_INDEX_PRICE_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_TRIGGER_STOPPING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerStopping: Self = Self::ERROR_CODE_TRIGGER_STOPPING;
     ///Idiomatic alias for [`Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const RequestDeadlineExceeded: Self = Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED;
@@ -2471,6 +2566,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_PAIR_NOT_IN_SERVICE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PairNotInService: Self = Self::ERROR_CODE_PAIR_NOT_IN_SERVICE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CancelAllAfterKeyLimitReached: Self = Self::ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED;
     ///Idiomatic alias for [`Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TwapSizeVarianceInvalid: Self = Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID;
@@ -2483,9 +2581,36 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PolicyMarginTradeDeny: Self = Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY;
-    ///Idiomatic alias for [`Self::ERROR_CODE_BORROW_NOT_AVAILABLE`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::ERROR_CODE_ASSET_NOT_BORROWABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const BorrowNotAvailable: Self = Self::ERROR_CODE_BORROW_NOT_AVAILABLE;
+    pub const AssetNotBorrowable: Self = Self::ERROR_CODE_ASSET_NOT_BORROWABLE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BorrowCapacityUnavailable: Self = Self::ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AccountMarginNotEnabled: Self = Self::ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AccountDebtLimitReached: Self = Self::ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ApiKeyCancelOnDisconnectDeny: Self = Self::ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INSUFFICIENT_MARGIN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InsufficientMargin: Self = Self::ERROR_CODE_INSUFFICIENT_MARGIN;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INDEX_PRICE_STALE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IndexPriceStale: Self = Self::ERROR_CODE_INDEX_PRICE_STALE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingPoolUnavailable: Self = Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_ACCOUNT_LIQUIDATING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AccountLiquidating: Self = Self::ERROR_CODE_ACCOUNT_LIQUIDATING;
+    ///Idiomatic alias for [`Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CapitalViewUnavailable: Self = Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -3115,6 +3240,10 @@ impl ::buffa::Enumeration for ErrorCode {
             96i32 => ::core::option::Option::Some(Self::ERROR_CODE_SYMBOL_REQUIRED),
             97i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID),
             98i32 => ::core::option::Option::Some(Self::ERROR_CODE_TIME_RANGE_TOO_LONG),
+            99i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INDEX_PRICE_UNAVAILABLE)
+            }
+            100i32 => ::core::option::Option::Some(Self::ERROR_CODE_TRIGGER_STOPPING),
             308i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED)
             }
@@ -3198,6 +3327,11 @@ impl ::buffa::Enumeration for ErrorCode {
                 )
             }
             335i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAIR_NOT_IN_SERVICE),
+            342i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED,
+                )
+            }
             343i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID)
             }
@@ -3210,7 +3344,32 @@ impl ::buffa::Enumeration for ErrorCode {
             349i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY)
             }
-            350i32 => ::core::option::Option::Some(Self::ERROR_CODE_BORROW_NOT_AVAILABLE),
+            350i32 => ::core::option::Option::Some(Self::ERROR_CODE_ASSET_NOT_BORROWABLE),
+            351i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE,
+                )
+            }
+            352i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED)
+            }
+            353i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED)
+            }
+            354i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY,
+                )
+            }
+            355i32 => ::core::option::Option::Some(Self::ERROR_CODE_INSUFFICIENT_MARGIN),
+            356i32 => ::core::option::Option::Some(Self::ERROR_CODE_INDEX_PRICE_STALE),
+            357i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE)
+            }
+            359i32 => ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING),
+            360i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -3635,6 +3794,10 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_SYMBOL_REQUIRED => "ERROR_CODE_SYMBOL_REQUIRED",
             Self::ERROR_CODE_PAGE_TOKEN_INVALID => "ERROR_CODE_PAGE_TOKEN_INVALID",
             Self::ERROR_CODE_TIME_RANGE_TOO_LONG => "ERROR_CODE_TIME_RANGE_TOO_LONG",
+            Self::ERROR_CODE_INDEX_PRICE_UNAVAILABLE => {
+                "ERROR_CODE_INDEX_PRICE_UNAVAILABLE"
+            }
+            Self::ERROR_CODE_TRIGGER_STOPPING => "ERROR_CODE_TRIGGER_STOPPING",
             Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED => {
                 "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
             }
@@ -3702,6 +3865,9 @@ impl ::buffa::Enumeration for ErrorCode {
                 "ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE"
             }
             Self::ERROR_CODE_PAIR_NOT_IN_SERVICE => "ERROR_CODE_PAIR_NOT_IN_SERVICE",
+            Self::ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED => {
+                "ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED"
+            }
             Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID => {
                 "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID"
             }
@@ -3714,7 +3880,28 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY => {
                 "ERROR_CODE_POLICY_MARGIN_TRADE_DENY"
             }
-            Self::ERROR_CODE_BORROW_NOT_AVAILABLE => "ERROR_CODE_BORROW_NOT_AVAILABLE",
+            Self::ERROR_CODE_ASSET_NOT_BORROWABLE => "ERROR_CODE_ASSET_NOT_BORROWABLE",
+            Self::ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE => {
+                "ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE"
+            }
+            Self::ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED => {
+                "ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED"
+            }
+            Self::ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED => {
+                "ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED"
+            }
+            Self::ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY => {
+                "ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY"
+            }
+            Self::ERROR_CODE_INSUFFICIENT_MARGIN => "ERROR_CODE_INSUFFICIENT_MARGIN",
+            Self::ERROR_CODE_INDEX_PRICE_STALE => "ERROR_CODE_INDEX_PRICE_STALE",
+            Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE => {
+                "ERROR_CODE_LENDING_POOL_UNAVAILABLE"
+            }
+            Self::ERROR_CODE_ACCOUNT_LIQUIDATING => "ERROR_CODE_ACCOUNT_LIQUIDATING",
+            Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE => {
+                "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -4425,6 +4612,12 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_TIME_RANGE_TOO_LONG" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_TIME_RANGE_TOO_LONG)
             }
+            "ERROR_CODE_INDEX_PRICE_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INDEX_PRICE_UNAVAILABLE)
+            }
+            "ERROR_CODE_TRIGGER_STOPPING" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_TRIGGER_STOPPING)
+            }
             "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED)
             }
@@ -4534,6 +4727,11 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_PAIR_NOT_IN_SERVICE" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_PAIR_NOT_IN_SERVICE)
             }
+            "ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED,
+                )
+            }
             "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID)
             }
@@ -4546,8 +4744,39 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_POLICY_MARGIN_TRADE_DENY" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY)
             }
-            "ERROR_CODE_BORROW_NOT_AVAILABLE" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_BORROW_NOT_AVAILABLE)
+            "ERROR_CODE_ASSET_NOT_BORROWABLE" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ASSET_NOT_BORROWABLE)
+            }
+            "ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE,
+                )
+            }
+            "ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED)
+            }
+            "ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED)
+            }
+            "ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY,
+                )
+            }
+            "ERROR_CODE_INSUFFICIENT_MARGIN" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INSUFFICIENT_MARGIN)
+            }
+            "ERROR_CODE_INDEX_PRICE_STALE" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INDEX_PRICE_STALE)
+            }
+            "ERROR_CODE_LENDING_POOL_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE)
+            }
+            "ERROR_CODE_ACCOUNT_LIQUIDATING" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING)
+            }
+            "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE)
             }
             _ => ::core::option::Option::None,
         }
@@ -4756,6 +4985,8 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_SYMBOL_REQUIRED,
             Self::ERROR_CODE_PAGE_TOKEN_INVALID,
             Self::ERROR_CODE_TIME_RANGE_TOO_LONG,
+            Self::ERROR_CODE_INDEX_PRICE_UNAVAILABLE,
+            Self::ERROR_CODE_TRIGGER_STOPPING,
             Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED,
             Self::ERROR_CODE_ICEBERG_NOT_ALLOWED,
             Self::ERROR_CODE_ICEBERG_DISPLAY_TOO_SMALL,
@@ -4787,11 +5018,21 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_ORDER_LIST_NOT_SUPPORTED,
             Self::ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE,
             Self::ERROR_CODE_PAIR_NOT_IN_SERVICE,
+            Self::ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED,
             Self::ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID,
             Self::ERROR_CODE_ROLE_MARGIN_TRADE_DENY,
             Self::ERROR_CODE_API_KEY_MARGIN_TRADE_DENY,
             Self::ERROR_CODE_POLICY_MARGIN_TRADE_DENY,
-            Self::ERROR_CODE_BORROW_NOT_AVAILABLE,
+            Self::ERROR_CODE_ASSET_NOT_BORROWABLE,
+            Self::ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE,
+            Self::ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED,
+            Self::ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED,
+            Self::ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY,
+            Self::ERROR_CODE_INSUFFICIENT_MARGIN,
+            Self::ERROR_CODE_INDEX_PRICE_STALE,
+            Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE,
+            Self::ERROR_CODE_ACCOUNT_LIQUIDATING,
+            Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE,
         ]
     }
 }
@@ -5835,7 +6076,9 @@ impl ::buffa::Enumeration for BatchReplaceItemAdmissionStatus {
 pub enum OrderListPhase {
     /// No phase selected.
     LIST_PHASE_UNSPECIFIED = 0i32,
-    /// Waiting for full execution of the working order.
+    /// Waiting for full execution of the working order. A working order that
+    /// DECREMENT self-trade prevention of another order of the same root
+    /// account reduced executes fully once the rest of it fills.
     WAITING_WORKING = 1i32,
     /// Waiting for all working fills to settle.
     WAITING_SETTLEMENT = 2i32,
@@ -5851,7 +6094,10 @@ pub enum OrderListPhase {
     LIST_CANCELED = 5i32,
     /// No further list action is due: the pending limit or OCO ended, or the
     /// working order ended without full execution, including a refusal of the
-    /// working order (failure_stage LIST_WORKING_REFUSED).
+    /// working order and an end by DECREMENT self-trade prevention before it
+    /// filled completely (failure_stage LIST_WORKING_REFUSED, failure
+    /// ERROR_CODE_SELF_TRADE_PREVENTED for DECREMENT). A working order that
+    /// self-trade prevention expires ends the list with no failure.
     LIST_ENDED = 6i32,
 }
 impl OrderListPhase {
@@ -7239,8 +7485,10 @@ pub struct OrderIntent {
     /// same payload. This identifier enables GetOrder reconciliation after a
     /// timeout; it does not provide exact replay. At most 36 ASCII characters
     /// using letters, digits, period, underscore, colon, slash, or hyphen. The
-    /// prefix trg: is reserved for trigger children and order list members.
-    /// Names starting with it are refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID.
+    /// prefix trg: is reserved for trigger children and order list members, and
+    /// the prefix liq: for the orders the exchange places to liquidate an
+    /// account. Names starting with either are refused with
+    /// ERROR_CODE_INVALID_CLIENT_ORDER_ID.
     ///
     /// Field 20: `client_order_id`
     #[serde(
@@ -7317,13 +7565,21 @@ pub struct OrderIntent {
     /// An order the balance covers is a cash order whatever this says. Borrowing
     /// also needs margin in force for the account and borrowing open for the
     /// asset.
-    /// Margin trading is not enabled yet: until it is, every order, order preview
-    /// and batch create item that sets this is refused, even when the balance
-    /// covers it. TRADE_MARGIN cannot be granted, so the refusal is
+    /// A caller without TRADE_MARGIN is refused with
     /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
-    /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY. A caller that holds TRADE_MARGIN is
-    /// refused with ERROR_CODE_BORROW_NOT_AVAILABLE while borrowing is not
-    /// available.
+    /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY, even when the balance covers the
+    /// order. No role holds TRADE_MARGIN yet (the main account's owner can grant
+    /// it on sub-account and standard API-key policies, but the caller's role
+    /// must hold it too), so today every order, order preview and batch create
+    /// item that sets this is refused with ERROR_CODE_ROLE_MARGIN_TRADE_DENY.
+    /// For a caller that holds TRADE_MARGIN, an order the balance does not cover
+    /// is refused, never placed as a cash order: with
+    /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
+    /// ERROR_CODE_ASSET_NOT_BORROWABLE when the asset it would pay with cannot be
+    /// borrowed, ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE when no borrow capacity
+    /// is free for it now, or ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it
+    /// would take the account's debt past its limit. No other order is ever
+    /// answered with one of these seven codes.
     /// Not allowed with attached_risk: such an order is refused with
     /// ERROR_CODE_VALIDATION_ERROR, naming this field.
     ///
@@ -9574,6 +9830,40 @@ pub struct CancelOrderRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub subaccount_id: ::core::option::Option<u64>,
+    /// True checks the cancel without making it: the response's
+    /// `dry_run_result` says what the same request would do now, and nothing
+    /// is canceled or released. Default false. A dry run is charged to the
+    /// account's trading read budget, never its cancel budget, and needs only
+    /// the spot read action; a refusal the cancel itself would get, the trade
+    /// action's included, is reported in `dry_run_result` with the same code.
+    /// The result lists the order as CANCELED, with the order a modification
+    /// still in flight replaces it with, or was replaced by, which the cancel
+    /// cancels too. It lists as ENDS the triggers the cancel ends: the order's
+    /// attached take-profit, stop-loss and trailing stop, if the order is still
+    /// unfilled when the cancel applies; for the exit order of a take-profit,
+    /// stop-loss or trailing-stop leg, that leg, and with OCO set every other
+    /// leg of its order or list; for a ladder's last working level, the
+    /// ladder. In
+    /// `ended_order_list_ids` it lists the order list the cancel ends: the
+    /// order is its working order and its pending order has not started, or
+    /// its started pending order, or the exit order of a standalone OCO. And
+    /// per asset what the free balance gets back once the cancel applies, if
+    /// nothing fills before. The checks the trading pair makes of a trigger are
+    /// not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger that
+    /// fired or ended at the trading pair since is not seen. An order whose
+    /// cancel is already in flight lists nothing more: the request sends no
+    /// second cancel. A fill or end of the order at the trading pair not yet
+    /// reported is not evaluated either: such a cancel is still accepted, and
+    /// cancels nothing.
+    ///
+    /// Field 5: `dry_run`
+    #[serde(
+        rename = "dryRun",
+        alias = "dry_run",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub dry_run: bool,
     #[serde(flatten)]
     pub key: ::core::option::Option<__buffa::oneof::cancel_order_request::Key>,
     #[serde(skip)]
@@ -9585,6 +9875,7 @@ impl ::core::fmt::Debug for CancelOrderRequest {
         f.debug_struct("CancelOrderRequest")
             .field("symbol_id", &self.symbol_id)
             .field("subaccount_id", &self.subaccount_id)
+            .field("dry_run", &self.dry_run)
             .field("key", &self.key)
             .finish()
     }
@@ -9639,6 +9930,9 @@ impl ::buffa::Message for CancelOrderRequest {
         if self.subaccount_id.is_some() {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.dry_run {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -9664,6 +9958,9 @@ impl ::buffa::Message for CancelOrderRequest {
         }
         if let Some(v) = self.subaccount_id {
             ::buffa::types::put_fixed64_field(4u32, v, buf);
+        }
+        if self.dry_run {
+            ::buffa::types::put_bool_field(5u32, self.dry_run, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -9716,6 +10013,13 @@ impl ::buffa::Message for CancelOrderRequest {
                     ::buffa::types::decode_fixed64(buf)?,
                 );
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.dry_run = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -9727,6 +10031,7 @@ impl ::buffa::Message for CancelOrderRequest {
         self.key = ::core::option::Option::None;
         self.symbol_id = 0u32;
         self.subaccount_id = ::core::option::Option::None;
+        self.dry_run = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -9758,6 +10063,7 @@ impl<'de> serde::Deserialize<'de> for CancelOrderRequest {
                 let mut __f_subaccount_id: ::core::option::Option<
                     ::core::option::Option<u64>,
                 > = None;
+                let mut __f_dry_run: ::core::option::Option<bool> = None;
                 let mut __oneof_key: ::core::option::Option<
                     __buffa::oneof::cancel_order_request::Key,
                 > = None;
@@ -9791,6 +10097,21 @@ impl<'de> serde::Deserialize<'de> for CancelOrderRequest {
                                         D::Error,
                                     > {
                                         ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "dryRun" | "dry_run" => {
+                            __f_dry_run = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -9860,6 +10181,9 @@ impl<'de> serde::Deserialize<'de> for CancelOrderRequest {
                 if let ::core::option::Option::Some(v) = __f_subaccount_id {
                     __r.subaccount_id = v;
                 }
+                if let ::core::option::Option::Some(v) = __f_dry_run {
+                    __r.dry_run = v;
+                }
                 __r.key = __oneof_key;
                 Ok(__r)
             }
@@ -9900,7 +10224,7 @@ pub mod cancel_order_request {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct CancelOrderResponse {
-    /// Cancellation submission outcome.
+    /// Cancellation submission outcome; unspecified for a dry run.
     ///
     /// Field 1: `status`
     #[serde(
@@ -9937,6 +10261,16 @@ pub struct CancelOrderResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
+    /// What the cancel would do. Set only when the request set `dry_run`;
+    /// `status` is then unspecified.
+    ///
+    /// Field 5: `dry_run_result`
+    #[serde(
+        rename = "dryRunResult",
+        alias = "dry_run_result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub dry_run_result: ::buffa::MessageField<DryRunResult>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -9948,6 +10282,7 @@ impl ::core::fmt::Debug for CancelOrderResponse {
             .field("order_id", &self.order_id)
             .field("ts", &self.ts)
             .field("ts_ns", &self.ts_ns)
+            .field("dry_run_result", &self.dry_run_result)
             .finish()
     }
 }
@@ -9996,6 +10331,14 @@ impl ::buffa::Message for CancelOrderResponse {
         if self.ts_ns != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
         }
+        if self.dry_run_result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.dry_run_result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -10021,6 +10364,10 @@ impl ::buffa::Message for CancelOrderResponse {
         }
         if self.ts_ns != 0u64 {
             ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+        }
+        if self.dry_run_result.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.dry_run_result.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -10069,6 +10416,17 @@ impl ::buffa::Message for CancelOrderResponse {
                 )?;
                 self.ts_ns = ::buffa::types::decode_uint64(buf)?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.dry_run_result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -10081,6 +10439,7 @@ impl ::buffa::Message for CancelOrderResponse {
         self.order_id = 0u64;
         self.ts = ::buffa::MessageField::none();
         self.ts_ns = 0u64;
+        self.dry_run_result = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -11569,10 +11928,11 @@ pub struct TakeProfitPolicy {
     /// Price the take-profit watches. Unspecified or LAST_PRICE watches the last
     /// traded price. INDEX_PRICE watches the market's index price; on a market
     /// without an index price the order is rejected before any fill with
-    /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-    /// that adds such a leg is refused with the same code, leaving the order and
-    /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-    /// another source replaces the leg.
+    /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+    /// such a leg is refused with the same code, leaving the order and its legs
+    /// unchanged. MARK_PRICE is not supported
+    /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+    /// source replaces the leg.
     ///
     /// Field 3: `trigger_price_source`
     #[serde(
@@ -11773,10 +12133,11 @@ pub struct StopLossPolicy {
     /// Price the stop-loss watches. Unspecified or LAST_PRICE watches the last
     /// traded price. INDEX_PRICE watches the market's index price; on a market
     /// without an index price the order is rejected before any fill with
-    /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-    /// that adds such a leg is refused with the same code, leaving the order and
-    /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-    /// another source replaces the leg.
+    /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+    /// such a leg is refused with the same code, leaving the order and its legs
+    /// unchanged. MARK_PRICE is not supported
+    /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+    /// source replaces the leg.
     ///
     /// Field 3: `trigger_price_source`
     #[serde(
@@ -11972,10 +12333,11 @@ pub struct TrailingStopPolicy {
     /// and fire all follow this price. Unspecified or LAST_PRICE watches the last
     /// traded price. INDEX_PRICE watches the market's index price; on a market
     /// without an index price the order is rejected before any fill with
-    /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-    /// that adds such a leg is refused with the same code, leaving the order and
-    /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-    /// another source replaces the leg.
+    /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+    /// such a leg is refused with the same code, leaving the order and its legs
+    /// unchanged. MARK_PRICE is not supported
+    /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+    /// source replaces the leg.
     ///
     /// Field 8: `trigger_price_source`
     #[serde(
@@ -12572,7 +12934,7 @@ pub mod trailing_stop_policy {
 /// remainder of an immediate-or-cancel or market order. A leg whose exit
 /// would be below the minimum order value could never be placed, so it ends
 /// at once, without firing, with status STATUS_FAILED and failure reason
-/// TRIGGER_FAILURE_REASON_MIN_NOTIONAL (TRIGGER_FAILURE_REASON_MIN_QUANTITY
+/// TRIGGER_FAILURE_REASON_MIN_NOTIONAL (TRIGGER_FAILURE_REASON_MIN_QTY
 /// below the minimum quantity); its quantity shows the filled quantity,
 /// rounded down to the pair's quantity step, that it was checked at. The
 /// parent's other legs whose exits meet the minimums stay active and protect
@@ -12980,10 +13342,11 @@ pub mod risk_policy {
 /// CancelAllOrdersRequest cancels matching open orders for an account.
 /// Canceling those orders can end ladders, standalone OCOs and attached legs.
 /// It also ends the account's matching order lists that have not placed their
-/// pending member: a list whose working order it cancels, and a list whose
+/// pending member: a list whose working order it selects, and a list whose
 /// working order already filled, matched by its pending member's side. Each
-/// ends LIST_CANCELED with `canceled_by_cancel_all`, and none places its
-/// pending member after the request.
+/// ends LIST_CANCELED with `canceled_by_cancel_all`, even if its selected
+/// working order fills before the cancellation reaches it, and none places
+/// its pending member after the request.
 /// Set `include_triggers` to also stop matching triggers directly.
 /// To target triggers and the orders they still manage, use
 /// triggers.v1.TriggersService.CancelAllTriggers.
@@ -13055,9 +13418,11 @@ pub struct CancelAllOrdersRequest {
     /// pending member yet, matched by that member's side. Each ends canceled with reason
     /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
     /// open orders are canceled with the others, and none places an order after
-    /// the response. Defaults to false. Canceling orders can still end ladders,
-    /// standalone OCOs and attached legs as described in CancelAllOrders.
-    /// Part of the criteria a retry must keep.
+    /// the response. Defaults to false: the request still ends the order lists
+    /// described in CancelAllOrdersRequest, those whose working order it
+    /// selects or whose working order already filled, and canceling orders can
+    /// still end ladders, standalone OCOs and attached legs as described in
+    /// CancelAllOrders. Part of the criteria a retry must keep.
     ///
     /// Field 7: `include_triggers`
     #[serde(
@@ -14305,8 +14670,11 @@ pub struct CancelAllAfterRequest {
     /// before the expiry time, even when the expiry is processed later, and
     /// none of them places an order once it is processed. A trigger created at
     /// or after the expiry time is outside the direct trigger cancellation scope.
-    /// Defaults to false. Canceling orders on expiry can still end ladders,
-    /// standalone OCOs and attached legs. Each arm or refresh sets it again.
+    /// Defaults to false: expiry still cancels the orders in scope and ends the
+    /// order lists that CancelAllOrders without `include_triggers` ends, those
+    /// whose working order it selects or whose working order already filled,
+    /// and canceling orders on expiry can still end ladders, standalone OCOs and
+    /// attached legs. Each arm or refresh sets it again.
     /// A disable ignores it.
     ///
     /// Field 6: `include_triggers`
@@ -14524,8 +14892,9 @@ pub const __CANCEL_ALL_AFTER_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEn
 };
 /// DeadManSwitchScope describes the recorded scope of an armed dead-man switch.
 /// Expiry cancels working orders in this scope, including orders that
-/// triggers placed. Closing those orders can end ladders, standalone OCOs and
-/// attached legs. Without `include_triggers`, armed standalone stops and
+/// triggers placed, and ends the order lists in this scope that
+/// CancelAllOrders ends. Closing those orders can end ladders, standalone OCOs
+/// and attached legs. Without `include_triggers`, armed standalone stops and
 /// running TWAPs and POVs remain active and can place orders after expiry.
 /// To stop them and cancel any orders they still manage, use
 /// triggers.v1.TriggersService.CancelAllTriggers.
@@ -16533,9 +16902,12 @@ pub struct ModifyOrderRequest {
     /// new total quantity at or below the order's filled quantity ends the order
     /// with no successor (see ModifyBehavior), so no order takes this client
     /// order ID. At most 36 ASCII characters using letters, digits, period,
-    /// underscore, colon, slash, or hyphen. A new identifier starting with the
-    /// reserved prefix trg: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID;
-    /// an order a trigger placed may keep its own.
+    /// underscore, colon, slash, or hyphen. A new identifier starting with a
+    /// reserved prefix, trg: or liq:, is refused with
+    /// ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger placed may keep
+    /// its own. An order whose own client order ID starts with liq: takes no
+    /// modify: every amend and replacement of it is refused with
+    /// ERROR_CODE_INVALID_CLIENT_ORDER_ID. It can still be cancelled.
     ///
     /// Field 9: `new_client_order_id`
     #[serde(
@@ -16556,6 +16928,22 @@ pub struct ModifyOrderRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub symbol_id: u32,
+    /// True checks the modification without making it: the response's
+    /// `dry_run_result` says what the same request would do now, and nothing is
+    /// changed, reserved or claimed, including `request_id`. Default false. A
+    /// dry run is charged to the account's trading read budget, never its order
+    /// placement budget, and needs only the spot read action; a refusal the
+    /// modification itself would get, the trade action's included, is reported
+    /// in `dry_run_result` with the same code.
+    ///
+    /// Field 11: `dry_run`
+    #[serde(
+        rename = "dryRun",
+        alias = "dry_run",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub dry_run: bool,
     #[serde(flatten)]
     pub key: ::core::option::Option<__buffa::oneof::modify_order_request::Key>,
     #[serde(skip)]
@@ -16573,6 +16961,7 @@ impl ::core::fmt::Debug for ModifyOrderRequest {
             .field("behavior", &self.behavior)
             .field("new_client_order_id", &self.new_client_order_id)
             .field("symbol_id", &self.symbol_id)
+            .field("dry_run", &self.dry_run)
             .field("key", &self.key)
             .finish()
     }
@@ -16670,6 +17059,9 @@ impl ::buffa::Message for ModifyOrderRequest {
         if self.symbol_id != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
         }
+        if self.dry_run {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -16717,6 +17109,9 @@ impl ::buffa::Message for ModifyOrderRequest {
         }
         if self.symbol_id != 0u32 {
             ::buffa::types::put_uint32_field(10u32, self.symbol_id, buf);
+        }
+        if self.dry_run {
+            ::buffa::types::put_bool_field(11u32, self.dry_run, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -16821,6 +17216,13 @@ impl ::buffa::Message for ModifyOrderRequest {
                 )?;
                 self.symbol_id = ::buffa::types::decode_uint32(buf)?;
             }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.dry_run = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -16838,6 +17240,7 @@ impl ::buffa::Message for ModifyOrderRequest {
         self.behavior = ::buffa::EnumValue::from(0);
         self.new_client_order_id.clear();
         self.symbol_id = 0u32;
+        self.dry_run = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -16887,6 +17290,7 @@ impl<'de> serde::Deserialize<'de> for ModifyOrderRequest {
                     ::buffa::alloc::string::String,
                 > = None;
                 let mut __f_symbol_id: ::core::option::Option<u32> = None;
+                let mut __f_dry_run: ::core::option::Option<bool> = None;
                 let mut __oneof_key: ::core::option::Option<
                     __buffa::oneof::modify_order_request::Key,
                 > = None;
@@ -17020,6 +17424,21 @@ impl<'de> serde::Deserialize<'de> for ModifyOrderRequest {
                                 map.next_value_seed(_S)?
                             });
                         }
+                        "dryRun" | "dry_run" => {
+                            __f_dry_run = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
                         "orderId" | "order_id" => {
                             struct _DeserSeed;
                             impl<'de> serde::de::DeserializeSeed<'de> for _DeserSeed {
@@ -17101,6 +17520,9 @@ impl<'de> serde::Deserialize<'de> for ModifyOrderRequest {
                 }
                 if let ::core::option::Option::Some(v) = __f_symbol_id {
                     __r.symbol_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_dry_run {
+                    __r.dry_run = v;
                 }
                 __r.key = __oneof_key;
                 Ok(__r)
@@ -17229,6 +17651,16 @@ pub struct ModifyOrderResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
+    /// What the modification would do. Set only when the request set
+    /// `dry_run`; the other outcome fields are then empty.
+    ///
+    /// Field 10: `dry_run_result`
+    #[serde(
+        rename = "dryRunResult",
+        alias = "dry_run_result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub dry_run_result: ::buffa::MessageField<DryRunResult>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -17245,6 +17677,7 @@ impl ::core::fmt::Debug for ModifyOrderResponse {
             .field("trailing_stop_trigger_id", &self.trailing_stop_trigger_id)
             .field("ts", &self.ts)
             .field("ts_ns", &self.ts_ns)
+            .field("dry_run_result", &self.dry_run_result)
             .finish()
     }
 }
@@ -17331,6 +17764,14 @@ impl ::buffa::Message for ModifyOrderResponse {
         if self.ts_ns != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
         }
+        if self.dry_run_result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.dry_run_result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -17371,6 +17812,10 @@ impl ::buffa::Message for ModifyOrderResponse {
         }
         if self.ts_ns != 0u64 {
             ::buffa::types::put_uint64_field(9u32, self.ts_ns, buf);
+        }
+        if self.dry_run_result.is_set() {
+            ::buffa::types::put_len_delimited_header(10u32, __cache.consume_next(), buf);
+            self.dry_run_result.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -17460,6 +17905,17 @@ impl ::buffa::Message for ModifyOrderResponse {
                 )?;
                 self.ts_ns = ::buffa::types::decode_uint64(buf)?;
             }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.dry_run_result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -17477,6 +17933,7 @@ impl ::buffa::Message for ModifyOrderResponse {
         self.trailing_stop_trigger_id = ::core::option::Option::None;
         self.ts = ::buffa::MessageField::none();
         self.ts_ns = 0u64;
+        self.dry_run_result = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -17509,6 +17966,2481 @@ pub const __MODIFY_ORDER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry
     from_json: ::buffa::type_registry::any_from_json::<ModifyOrderResponse>,
     is_wkt: false,
 };
+/// DryRunResult is the answer to a request sent with `dry_run` set: what a
+/// submit of the same request would do if received at `evaluated_at`. A dry
+/// run changes nothing: it creates, amends, replaces, cancels and reserves
+/// nothing, and claims no identifier. It is advisory: balances, orders,
+/// triggers and the market can change before a submit arrives, and every
+/// submit is evaluated again.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct DryRunResult {
+    /// True when a submit at `evaluated_at` would pass every check this answer
+    /// reports. A market check whose result is `NOT_CHECKED` or `AT_RISK` does
+    /// not make it false.
+    ///
+    /// Field 1: `admissible`
+    #[serde(
+        rename = "admissible",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub admissible: bool,
+    /// The refusal a submit would receive, with the same code. Omitted when
+    /// `admissible` is true.
+    ///
+    /// Field 2: `rejection`
+    #[serde(
+        rename = "rejection",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub rejection: ::buffa::MessageField<ErrorDetail>,
+    /// When the evaluation ran.
+    ///
+    /// Field 3: `evaluated_at`
+    #[serde(
+        rename = "evaluatedAt",
+        alias = "evaluated_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub evaluated_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Per asset, what a submit would take from and give back to the free
+    /// balance: the order's or trigger's own reserve and, for an order with
+    /// attached take-profit, stop-loss or trailing-stop legs, the funds those
+    /// legs keep for their exit orders, which can be in the pair's other asset
+    /// (a SELL order's buy-back legs keep the quote asset). Every asset the
+    /// order or trigger and its legs hold is listed, with zero amounts when the
+    /// submit leaves it unchanged. Empty when `admissible` is false.
+    ///
+    /// Field 4: `holds`
+    #[serde(
+        rename = "holds",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub holds: ::buffa::alloc::vec::Vec<DryRunHold>,
+    /// Orders a submit would amend, replace or end.
+    ///
+    /// Field 5: `orders`
+    #[serde(
+        rename = "orders",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub orders: ::buffa::alloc::vec::Vec<DryRunOrderEffect>,
+    /// Triggers, take-profit, stop-loss and trailing-stop legs included, a
+    /// submit would end, move, replace, keep, change, pause, resume or install.
+    ///
+    /// Field 6: `triggers`
+    #[serde(
+        rename = "triggers",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub triggers: ::buffa::alloc::vec::Vec<DryRunTriggerEffect>,
+    /// Order lists a submit would end. Always empty for ModifyOrder: an order
+    /// list's orders take no modify, which is refused with
+    /// ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE.
+    ///
+    /// Field 7: `ended_order_list_ids`
+    #[serde(
+        rename = "endedOrderListIds",
+        alias = "ended_order_list_ids",
+        with = "::buffa::json_helpers::proto_seq",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
+    )]
+    pub ended_order_list_ids: ::buffa::alloc::vec::Vec<u64>,
+    /// Attached legs the request declares that a submit would never place.
+    ///
+    /// Field 8: `unplaced_legs`
+    #[serde(
+        rename = "unplacedLegs",
+        alias = "unplaced_legs",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub unplaced_legs: ::buffa::alloc::vec::Vec<DryRunUnplacedLeg>,
+    /// Checks against recently published market prices, and of a trigger's
+    /// state, in the order a submit meets them. Each says which price it used
+    /// and when that price was published; the exchange decides again when a
+    /// submit arrives.
+    ///
+    /// Field 9: `market_checks`
+    #[serde(
+        rename = "marketChecks",
+        alias = "market_checks",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub market_checks: ::buffa::alloc::vec::Vec<MarketCheck>,
+    /// True when `request_id` names an earlier request: a submit would return
+    /// that request's result and change nothing.
+    ///
+    /// Field 10: `replays_earlier_request`
+    #[serde(
+        rename = "replaysEarlierRequest",
+        alias = "replays_earlier_request",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub replays_earlier_request: bool,
+    /// The action a modification would take. Set only when `admissible` is
+    /// true.
+    ///
+    /// Field 11: `modify_action`
+    #[serde(
+        rename = "modifyAction",
+        alias = "modify_action",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub modify_action: ::buffa::EnumValue<ModifyActionTaken>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for DryRunResult {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("DryRunResult")
+            .field("admissible", &self.admissible)
+            .field("rejection", &self.rejection)
+            .field("evaluated_at", &self.evaluated_at)
+            .field("holds", &self.holds)
+            .field("orders", &self.orders)
+            .field("triggers", &self.triggers)
+            .field("ended_order_list_ids", &self.ended_order_list_ids)
+            .field("unplaced_legs", &self.unplaced_legs)
+            .field("market_checks", &self.market_checks)
+            .field("replays_earlier_request", &self.replays_earlier_request)
+            .field("modify_action", &self.modify_action)
+            .finish()
+    }
+}
+impl DryRunResult {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunResult";
+}
+::buffa::impl_default_instance!(DryRunResult);
+impl ::buffa::MessageName for DryRunResult {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "DryRunResult";
+    const FULL_NAME: &'static str = "orders.v1.DryRunResult";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunResult";
+}
+impl ::buffa::Message for DryRunResult {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.admissible {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.rejection.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.rejection.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.evaluated_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.evaluated_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.holds {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.orders {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.triggers {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.ended_order_list_ids.is_empty() {
+            let payload: u32 = self.ended_order_list_ids.len() as u32
+                * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
+        }
+        for v in &self.unplaced_legs {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.market_checks {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.replays_earlier_request {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        {
+            let val = self.modify_action.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.admissible {
+            ::buffa::types::put_bool_field(1u32, self.admissible, buf);
+        }
+        if self.rejection.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.rejection.write_to(__cache, buf);
+        }
+        if self.evaluated_at.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.evaluated_at.write_to(__cache, buf);
+        }
+        for v in &self.holds {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.orders {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.triggers {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if !self.ended_order_list_ids.is_empty() {
+            let payload: u32 = self.ended_order_list_ids.len() as u32
+                * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+            ::buffa::types::put_len_delimited_header(7u32, payload, buf);
+            for &v in &self.ended_order_list_ids {
+                ::buffa::types::encode_fixed64(v, buf);
+            }
+        }
+        for v in &self.unplaced_legs {
+            ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.market_checks {
+            ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.replays_earlier_request {
+            ::buffa::types::put_bool_field(10u32, self.replays_earlier_request, buf);
+        }
+        {
+            let val = self.modify_action.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(11u32, val, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.admissible = ::buffa::types::decode_bool(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.rejection.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.evaluated_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.holds.push(elem);
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.orders.push(elem);
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.triggers.push(elem);
+            }
+            7u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.ended_order_list_ids.reserve(len / 8usize);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.ended_order_list_ids
+                            .push(::buffa::types::decode_fixed64(&mut limited)?);
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Fixed64 {
+                    self.ended_order_list_ids.push(::buffa::types::decode_fixed64(buf)?);
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.unplaced_legs.push(elem);
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.market_checks.push(elem);
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.replays_earlier_request = ::buffa::types::decode_bool(buf)?;
+            }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.modify_action = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.admissible = false;
+        self.rejection = ::buffa::MessageField::none();
+        self.evaluated_at = ::buffa::MessageField::none();
+        self.holds.clear();
+        self.orders.clear();
+        self.triggers.clear();
+        self.ended_order_list_ids.clear();
+        self.unplaced_legs.clear();
+        self.market_checks.clear();
+        self.replays_earlier_request = false;
+        self.modify_action = ::buffa::EnumValue::from(0);
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for DryRunResult {
+    const PROTO_FQN: &'static str = "orders.v1.DryRunResult";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for DryRunResult {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __DRY_RUN_RESULT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.DryRunResult",
+    to_json: ::buffa::type_registry::any_to_json::<DryRunResult>,
+    from_json: ::buffa::type_registry::any_from_json::<DryRunResult>,
+    is_wkt: false,
+};
+/// DryRunHold is what a submit would take from and give back to the free
+/// balance of one asset, if nothing fills before the change applies.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct DryRunHold {
+    /// Asset identifier from GetSpotConfig.
+    ///
+    /// Field 1: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Taken from the free balance: when the submit is accepted, and when the
+    /// change applies if it then takes more than it gives back. Encoded as a
+    /// decimal string in asset units.
+    ///
+    /// Field 2: `reserve`
+    #[serde(
+        rename = "reserve",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub reserve: ::buffa::alloc::string::String,
+    /// The part of `reserve` held for the most fee the order can pay. Zero for
+    /// the funds attached legs keep and for an attached leg's exit order, whose
+    /// amounts are not split. Encoded as a decimal string in asset units.
+    ///
+    /// Field 3: `fee_reserve`
+    #[serde(
+        rename = "feeReserve",
+        alias = "fee_reserve",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub fee_reserve: ::buffa::alloc::string::String,
+    /// Given back to the free balance when the change applies, net of what it
+    /// then takes. An attached leg's exit order settles its reserve with the
+    /// funds its legs keep: what the change frees beyond what those funds must
+    /// still cover is given back here, and what they then lack is taken in
+    /// `reserve`. Encoded as a decimal string in asset units.
+    ///
+    /// Field 4: `release`
+    #[serde(
+        rename = "release",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub release: ::buffa::alloc::string::String,
+    /// The part of `release` that was held for fees. Zero where `fee_reserve`
+    /// is not split. Encoded as a decimal string in asset units.
+    ///
+    /// Field 5: `fee_release`
+    #[serde(
+        rename = "feeRelease",
+        alias = "fee_release",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub fee_release: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for DryRunHold {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("DryRunHold")
+            .field("asset_id", &self.asset_id)
+            .field("reserve", &self.reserve)
+            .field("fee_reserve", &self.fee_reserve)
+            .field("release", &self.release)
+            .field("fee_release", &self.fee_release)
+            .finish()
+    }
+}
+impl DryRunHold {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunHold";
+}
+::buffa::impl_default_instance!(DryRunHold);
+impl ::buffa::MessageName for DryRunHold {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "DryRunHold";
+    const FULL_NAME: &'static str = "orders.v1.DryRunHold";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunHold";
+}
+impl ::buffa::Message for DryRunHold {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        if !self.reserve.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.reserve) as u32;
+        }
+        if !self.fee_reserve.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.fee_reserve) as u32;
+        }
+        if !self.release.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.release) as u32;
+        }
+        if !self.fee_release.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.fee_release) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+        }
+        if !self.reserve.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.reserve, buf);
+        }
+        if !self.fee_reserve.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.fee_reserve, buf);
+        }
+        if !self.release.is_empty() {
+            ::buffa::types::put_string_field(4u32, &self.release, buf);
+        }
+        if !self.fee_release.is_empty() {
+            ::buffa::types::put_string_field(5u32, &self.fee_release, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.reserve, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.fee_reserve, buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.release, buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.fee_release, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.asset_id = 0u32;
+        self.reserve.clear();
+        self.fee_reserve.clear();
+        self.release.clear();
+        self.fee_release.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for DryRunHold {
+    const PROTO_FQN: &'static str = "orders.v1.DryRunHold";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for DryRunHold {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __DRY_RUN_HOLD_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.DryRunHold",
+    to_json: ::buffa::type_registry::any_to_json::<DryRunHold>,
+    from_json: ::buffa::type_registry::any_from_json::<DryRunHold>,
+    is_wkt: false,
+};
+/// DryRunOrderEffect is what a submit would do to one order.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct DryRunOrderEffect {
+    /// Public order ID.
+    ///
+    /// Field 1: `order_id`
+    #[serde(
+        rename = "orderId",
+        alias = "order_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub order_id: u64,
+    /// What a submit would do to it.
+    ///
+    /// Field 2: `effect`
+    #[serde(
+        rename = "effect",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub effect: ::buffa::EnumValue<dry_run_order_effect::Effect>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for DryRunOrderEffect {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("DryRunOrderEffect")
+            .field("order_id", &self.order_id)
+            .field("effect", &self.effect)
+            .finish()
+    }
+}
+impl DryRunOrderEffect {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunOrderEffect";
+}
+::buffa::impl_default_instance!(DryRunOrderEffect);
+impl ::buffa::MessageName for DryRunOrderEffect {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "DryRunOrderEffect";
+    const FULL_NAME: &'static str = "orders.v1.DryRunOrderEffect";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunOrderEffect";
+}
+impl ::buffa::Message for DryRunOrderEffect {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.order_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        {
+            let val = self.effect.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.order_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.order_id, buf);
+        }
+        {
+            let val = self.effect.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.order_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.effect = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.order_id = 0u64;
+        self.effect = ::buffa::EnumValue::from(0);
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for DryRunOrderEffect {
+    const PROTO_FQN: &'static str = "orders.v1.DryRunOrderEffect";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for DryRunOrderEffect {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __DRY_RUN_ORDER_EFFECT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.DryRunOrderEffect",
+    to_json: ::buffa::type_registry::any_to_json::<DryRunOrderEffect>,
+    from_json: ::buffa::type_registry::any_from_json::<DryRunOrderEffect>,
+    is_wkt: false,
+};
+pub mod dry_run_order_effect {
+    #[allow(unused_imports)]
+    use super::*;
+    /// The effect on an order.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum Effect {
+        /// Effect was not provided.
+        EFFECT_UNSPECIFIED = 0i32,
+        /// Amended in place, under the same order ID, keeping its queue priority.
+        AMENDED = 1i32,
+        /// Replaced by a new order under a new ID, assigned at submit.
+        REPLACED = 2i32,
+        /// Canceled.
+        CANCELED = 3i32,
+        /// A new total quantity at or below the filled quantity ends the order at
+        /// its filled quantity, with no replacement.
+        ENDS_AT_FILLED_QUANTITY = 4i32,
+    }
+    impl Effect {
+        ///Idiomatic alias for [`Self::EFFECT_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const EffectUnspecified: Self = Self::EFFECT_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::AMENDED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Amended: Self = Self::AMENDED;
+        ///Idiomatic alias for [`Self::REPLACED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Replaced: Self = Self::REPLACED;
+        ///Idiomatic alias for [`Self::CANCELED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Canceled: Self = Self::CANCELED;
+        ///Idiomatic alias for [`Self::ENDS_AT_FILLED_QUANTITY`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const EndsAtFilledQuantity: Self = Self::ENDS_AT_FILLED_QUANTITY;
+    }
+    impl ::core::default::Default for Effect {
+        fn default() -> Self {
+            Self::EFFECT_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for Effect {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for Effect {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = Effect;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(Effect)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<Effect, E> {
+                    <Effect as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<Effect, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Effect as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<Effect, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Effect as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<Effect, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for Effect {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for Effect {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::EFFECT_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::AMENDED),
+                2i32 => ::core::option::Option::Some(Self::REPLACED),
+                3i32 => ::core::option::Option::Some(Self::CANCELED),
+                4i32 => ::core::option::Option::Some(Self::ENDS_AT_FILLED_QUANTITY),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::EFFECT_UNSPECIFIED => "EFFECT_UNSPECIFIED",
+                Self::AMENDED => "AMENDED",
+                Self::REPLACED => "REPLACED",
+                Self::CANCELED => "CANCELED",
+                Self::ENDS_AT_FILLED_QUANTITY => "ENDS_AT_FILLED_QUANTITY",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "EFFECT_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::EFFECT_UNSPECIFIED)
+                }
+                "AMENDED" => ::core::option::Option::Some(Self::AMENDED),
+                "REPLACED" => ::core::option::Option::Some(Self::REPLACED),
+                "CANCELED" => ::core::option::Option::Some(Self::CANCELED),
+                "ENDS_AT_FILLED_QUANTITY" => {
+                    ::core::option::Option::Some(Self::ENDS_AT_FILLED_QUANTITY)
+                }
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[
+                Self::EFFECT_UNSPECIFIED,
+                Self::AMENDED,
+                Self::REPLACED,
+                Self::CANCELED,
+                Self::ENDS_AT_FILLED_QUANTITY,
+            ]
+        }
+    }
+}
+/// DryRunTriggerEffect is what a submit would do to one trigger: a
+/// take-profit, stop-loss or trailing-stop leg, or a standalone trigger.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct DryRunTriggerEffect {
+    /// Public trigger ID. Zero when `effect` is `INSTALLED`.
+    ///
+    /// Field 1: `trigger_id`
+    #[serde(
+        rename = "triggerId",
+        alias = "trigger_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub trigger_id: u64,
+    /// What a submit would do to it.
+    ///
+    /// Field 2: `effect`
+    #[serde(
+        rename = "effect",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub effect: ::buffa::EnumValue<dry_run_trigger_effect::Effect>,
+    /// The attached leg's kind. Unset for a standalone trigger.
+    ///
+    /// Field 3: `leg`
+    #[serde(
+        rename = "leg",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub leg: ::buffa::EnumValue<dry_run_trigger_effect::Leg>,
+    /// True when the effect happens only if the order is still unfilled when
+    /// the submit applies.
+    ///
+    /// Field 4: `if_unfilled`
+    #[serde(
+        rename = "ifUnfilled",
+        alias = "if_unfilled",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub if_unfilled: bool,
+    /// True when the leg keeps its pause state, paused or not. False when
+    /// `effect` is `REPLACED`: the new leg that takes its place is never
+    /// paused, so a paused leg becomes active again. Read the leg's status to
+    /// know whether it is paused now.
+    ///
+    /// Field 5: `pause_kept`
+    #[serde(
+        rename = "pauseKept",
+        alias = "pause_kept",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub pause_kept: bool,
+    /// For an installed leg, the leg it replaces. Zero when `effect` is not
+    /// `INSTALLED`.
+    ///
+    /// Field 6: `replaces_trigger_id`
+    #[serde(
+        rename = "replacesTriggerId",
+        alias = "replaces_trigger_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub replaces_trigger_id: u64,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for DryRunTriggerEffect {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("DryRunTriggerEffect")
+            .field("trigger_id", &self.trigger_id)
+            .field("effect", &self.effect)
+            .field("leg", &self.leg)
+            .field("if_unfilled", &self.if_unfilled)
+            .field("pause_kept", &self.pause_kept)
+            .field("replaces_trigger_id", &self.replaces_trigger_id)
+            .finish()
+    }
+}
+impl DryRunTriggerEffect {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunTriggerEffect";
+}
+::buffa::impl_default_instance!(DryRunTriggerEffect);
+impl ::buffa::MessageName for DryRunTriggerEffect {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "DryRunTriggerEffect";
+    const FULL_NAME: &'static str = "orders.v1.DryRunTriggerEffect";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunTriggerEffect";
+}
+impl ::buffa::Message for DryRunTriggerEffect {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.trigger_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        {
+            let val = self.effect.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        {
+            let val = self.leg.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.if_unfilled {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.pause_kept {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.replaces_trigger_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.trigger_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.trigger_id, buf);
+        }
+        {
+            let val = self.effect.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        {
+            let val = self.leg.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        if self.if_unfilled {
+            ::buffa::types::put_bool_field(4u32, self.if_unfilled, buf);
+        }
+        if self.pause_kept {
+            ::buffa::types::put_bool_field(5u32, self.pause_kept, buf);
+        }
+        if self.replaces_trigger_id != 0u64 {
+            ::buffa::types::put_fixed64_field(6u32, self.replaces_trigger_id, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.trigger_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.effect = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.leg = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.if_unfilled = ::buffa::types::decode_bool(buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pause_kept = ::buffa::types::decode_bool(buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.replaces_trigger_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.trigger_id = 0u64;
+        self.effect = ::buffa::EnumValue::from(0);
+        self.leg = ::buffa::EnumValue::from(0);
+        self.if_unfilled = false;
+        self.pause_kept = false;
+        self.replaces_trigger_id = 0u64;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for DryRunTriggerEffect {
+    const PROTO_FQN: &'static str = "orders.v1.DryRunTriggerEffect";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for DryRunTriggerEffect {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __DRY_RUN_TRIGGER_EFFECT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.DryRunTriggerEffect",
+    to_json: ::buffa::type_registry::any_to_json::<DryRunTriggerEffect>,
+    from_json: ::buffa::type_registry::any_from_json::<DryRunTriggerEffect>,
+    is_wkt: false,
+};
+pub mod dry_run_trigger_effect {
+    #[allow(unused_imports)]
+    use super::*;
+    /// The effect on a leg.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum Effect {
+        /// Effect was not provided.
+        TRIGGER_EFFECT_UNSPECIFIED = 0i32,
+        /// Canceled with nothing in its place.
+        ENDS = 1i32,
+        /// Keeps its ID and moves to the replacement order, its pause state
+        /// included.
+        MOVES_TO_REPLACEMENT = 2i32,
+        /// Canceled; a new leg under a new ID takes its place, never paused.
+        REPLACED = 3i32,
+        /// Unchanged: sent with the same terms.
+        KEPT = 4i32,
+        /// Changed in place.
+        CHANGED = 5i32,
+        /// Paused.
+        PAUSED = 6i32,
+        /// Resumed.
+        RESUMED = 7i32,
+        /// New; its ID is assigned at submit.
+        INSTALLED = 8i32,
+    }
+    impl Effect {
+        ///Idiomatic alias for [`Self::TRIGGER_EFFECT_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const TriggerEffectUnspecified: Self = Self::TRIGGER_EFFECT_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::ENDS`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Ends: Self = Self::ENDS;
+        ///Idiomatic alias for [`Self::MOVES_TO_REPLACEMENT`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const MovesToReplacement: Self = Self::MOVES_TO_REPLACEMENT;
+        ///Idiomatic alias for [`Self::REPLACED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Replaced: Self = Self::REPLACED;
+        ///Idiomatic alias for [`Self::KEPT`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Kept: Self = Self::KEPT;
+        ///Idiomatic alias for [`Self::CHANGED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Changed: Self = Self::CHANGED;
+        ///Idiomatic alias for [`Self::PAUSED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Paused: Self = Self::PAUSED;
+        ///Idiomatic alias for [`Self::RESUMED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Resumed: Self = Self::RESUMED;
+        ///Idiomatic alias for [`Self::INSTALLED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Installed: Self = Self::INSTALLED;
+    }
+    impl ::core::default::Default for Effect {
+        fn default() -> Self {
+            Self::TRIGGER_EFFECT_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for Effect {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for Effect {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = Effect;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(Effect)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<Effect, E> {
+                    <Effect as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<Effect, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Effect as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<Effect, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Effect as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<Effect, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for Effect {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for Effect {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::TRIGGER_EFFECT_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::ENDS),
+                2i32 => ::core::option::Option::Some(Self::MOVES_TO_REPLACEMENT),
+                3i32 => ::core::option::Option::Some(Self::REPLACED),
+                4i32 => ::core::option::Option::Some(Self::KEPT),
+                5i32 => ::core::option::Option::Some(Self::CHANGED),
+                6i32 => ::core::option::Option::Some(Self::PAUSED),
+                7i32 => ::core::option::Option::Some(Self::RESUMED),
+                8i32 => ::core::option::Option::Some(Self::INSTALLED),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::TRIGGER_EFFECT_UNSPECIFIED => "TRIGGER_EFFECT_UNSPECIFIED",
+                Self::ENDS => "ENDS",
+                Self::MOVES_TO_REPLACEMENT => "MOVES_TO_REPLACEMENT",
+                Self::REPLACED => "REPLACED",
+                Self::KEPT => "KEPT",
+                Self::CHANGED => "CHANGED",
+                Self::PAUSED => "PAUSED",
+                Self::RESUMED => "RESUMED",
+                Self::INSTALLED => "INSTALLED",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "TRIGGER_EFFECT_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::TRIGGER_EFFECT_UNSPECIFIED)
+                }
+                "ENDS" => ::core::option::Option::Some(Self::ENDS),
+                "MOVES_TO_REPLACEMENT" => {
+                    ::core::option::Option::Some(Self::MOVES_TO_REPLACEMENT)
+                }
+                "REPLACED" => ::core::option::Option::Some(Self::REPLACED),
+                "KEPT" => ::core::option::Option::Some(Self::KEPT),
+                "CHANGED" => ::core::option::Option::Some(Self::CHANGED),
+                "PAUSED" => ::core::option::Option::Some(Self::PAUSED),
+                "RESUMED" => ::core::option::Option::Some(Self::RESUMED),
+                "INSTALLED" => ::core::option::Option::Some(Self::INSTALLED),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[
+                Self::TRIGGER_EFFECT_UNSPECIFIED,
+                Self::ENDS,
+                Self::MOVES_TO_REPLACEMENT,
+                Self::REPLACED,
+                Self::KEPT,
+                Self::CHANGED,
+                Self::PAUSED,
+                Self::RESUMED,
+                Self::INSTALLED,
+            ]
+        }
+    }
+    /// An attached leg's kind.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum Leg {
+        /// Leg kind was not provided.
+        LEG_UNSPECIFIED = 0i32,
+        /// A stop-loss.
+        STOP_LOSS = 1i32,
+        /// A take-profit.
+        TAKE_PROFIT = 2i32,
+        /// A trailing stop.
+        TRAILING_STOP = 3i32,
+    }
+    impl Leg {
+        ///Idiomatic alias for [`Self::LEG_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const LegUnspecified: Self = Self::LEG_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::STOP_LOSS`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const StopLoss: Self = Self::STOP_LOSS;
+        ///Idiomatic alias for [`Self::TAKE_PROFIT`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const TakeProfit: Self = Self::TAKE_PROFIT;
+        ///Idiomatic alias for [`Self::TRAILING_STOP`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const TrailingStop: Self = Self::TRAILING_STOP;
+    }
+    impl ::core::default::Default for Leg {
+        fn default() -> Self {
+            Self::LEG_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for Leg {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for Leg {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = Leg;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(Leg)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<Leg, E> {
+                    <Leg as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<Leg, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Leg as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<Leg, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Leg as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<Leg, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for Leg {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for Leg {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::LEG_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::STOP_LOSS),
+                2i32 => ::core::option::Option::Some(Self::TAKE_PROFIT),
+                3i32 => ::core::option::Option::Some(Self::TRAILING_STOP),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::LEG_UNSPECIFIED => "LEG_UNSPECIFIED",
+                Self::STOP_LOSS => "STOP_LOSS",
+                Self::TAKE_PROFIT => "TAKE_PROFIT",
+                Self::TRAILING_STOP => "TRAILING_STOP",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "LEG_UNSPECIFIED" => ::core::option::Option::Some(Self::LEG_UNSPECIFIED),
+                "STOP_LOSS" => ::core::option::Option::Some(Self::STOP_LOSS),
+                "TAKE_PROFIT" => ::core::option::Option::Some(Self::TAKE_PROFIT),
+                "TRAILING_STOP" => ::core::option::Option::Some(Self::TRAILING_STOP),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[
+                Self::LEG_UNSPECIFIED,
+                Self::STOP_LOSS,
+                Self::TAKE_PROFIT,
+                Self::TRAILING_STOP,
+            ]
+        }
+    }
+}
+/// DryRunUnplacedLeg is an attached leg a submit would never place.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct DryRunUnplacedLeg {
+    /// The leg's kind.
+    ///
+    /// Field 1: `leg`
+    #[serde(
+        rename = "leg",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub leg: ::buffa::EnumValue<dry_run_trigger_effect::Leg>,
+    /// Why a submit would never place it: the code a submit refusing it
+    /// returns.
+    ///
+    /// Field 2: `code`
+    #[serde(
+        rename = "code",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub code: ::buffa::EnumValue<ErrorCode>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for DryRunUnplacedLeg {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("DryRunUnplacedLeg")
+            .field("leg", &self.leg)
+            .field("code", &self.code)
+            .finish()
+    }
+}
+impl DryRunUnplacedLeg {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunUnplacedLeg";
+}
+::buffa::impl_default_instance!(DryRunUnplacedLeg);
+impl ::buffa::MessageName for DryRunUnplacedLeg {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "DryRunUnplacedLeg";
+    const FULL_NAME: &'static str = "orders.v1.DryRunUnplacedLeg";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunUnplacedLeg";
+}
+impl ::buffa::Message for DryRunUnplacedLeg {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.leg.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        {
+            let val = self.code.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.leg.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        {
+            let val = self.code.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.leg = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.code = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.leg = ::buffa::EnumValue::from(0);
+        self.code = ::buffa::EnumValue::from(0);
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for DryRunUnplacedLeg {
+    const PROTO_FQN: &'static str = "orders.v1.DryRunUnplacedLeg";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for DryRunUnplacedLeg {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __DRY_RUN_UNPLACED_LEG_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.DryRunUnplacedLeg",
+    to_json: ::buffa::type_registry::any_to_json::<DryRunUnplacedLeg>,
+    from_json: ::buffa::type_registry::any_from_json::<DryRunUnplacedLeg>,
+    is_wkt: false,
+};
+/// MarketCheck is a check against a recently published market price that a
+/// submit meets when it reaches the order book.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct MarketCheck {
+    /// What is checked.
+    ///
+    /// Field 1: `kind`
+    #[serde(
+        rename = "kind",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub kind: ::buffa::EnumValue<market_check::Kind>,
+    /// The check's result.
+    ///
+    /// Field 2: `result`
+    #[serde(
+        rename = "result",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub result: ::buffa::EnumValue<market_check::Result>,
+    /// The price the check used, in quote units scaled by 1e9: the band limit
+    /// or the best opposite price. Omitted when `result` is `NOT_CHECKED`.
+    ///
+    /// Field 3: `price_ticks`
+    #[serde(
+        rename = "priceTicks",
+        alias = "price_ticks",
+        with = "::buffa::json_helpers::opt_int64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub price_ticks: ::core::option::Option<i64>,
+    /// When that price was published. Omitted when `result` is `NOT_CHECKED`.
+    ///
+    /// Field 4: `observed_at`
+    #[serde(
+        rename = "observedAt",
+        alias = "observed_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub observed_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for MarketCheck {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("MarketCheck")
+            .field("kind", &self.kind)
+            .field("result", &self.result)
+            .field("price_ticks", &self.price_ticks)
+            .field("observed_at", &self.observed_at)
+            .finish()
+    }
+}
+impl MarketCheck {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.MarketCheck";
+}
+impl MarketCheck {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::price_ticks`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_price_ticks(mut self, value: i64) -> Self {
+        self.price_ticks = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(MarketCheck);
+impl ::buffa::MessageName for MarketCheck {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "MarketCheck";
+    const FULL_NAME: &'static str = "orders.v1.MarketCheck";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.MarketCheck";
+}
+impl ::buffa::Message for MarketCheck {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.kind.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        {
+            let val = self.result.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if let Some(v) = self.price_ticks {
+            size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
+        }
+        if self.observed_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.observed_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.kind.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        {
+            let val = self.result.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        if let Some(v) = self.price_ticks {
+            ::buffa::types::put_int64_field(3u32, v, buf);
+        }
+        if self.observed_at.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.observed_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.kind = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.result = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.price_ticks = ::core::option::Option::Some(
+                    ::buffa::types::decode_int64(buf)?,
+                );
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.observed_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.kind = ::buffa::EnumValue::from(0);
+        self.result = ::buffa::EnumValue::from(0);
+        self.price_ticks = ::core::option::Option::None;
+        self.observed_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for MarketCheck {
+    const PROTO_FQN: &'static str = "orders.v1.MarketCheck";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for MarketCheck {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __MARKET_CHECK_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.MarketCheck",
+    to_json: ::buffa::type_registry::any_to_json::<MarketCheck>,
+    from_json: ::buffa::type_registry::any_from_json::<MarketCheck>,
+    is_wkt: false,
+};
+pub mod market_check {
+    #[allow(unused_imports)]
+    use super::*;
+    /// What is checked.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum Kind {
+        /// Kind was not provided.
+        KIND_UNSPECIFIED = 0i32,
+        /// The trading pair's price band.
+        PRICE_BAND = 1i32,
+        /// Whether a post-only order would cross the best opposite price.
+        POST_ONLY_CROSS = 2i32,
+        /// The price a pegged order's peg sets.
+        PEG_PRICE = 3i32,
+        /// Whether the visible opposite liquidity could fill a fill-or-kill
+        /// order.
+        FOK_VISIBLE_LIQUIDITY = 4i32,
+        /// Whether a trigger is paused, firing or changing, and the other checks
+        /// the trading pair makes of a trigger. Never checked: a fire already in
+        /// flight, or a pause or change made just before, can still refuse the
+        /// submit, as can a trigger price the last trade has already crossed,
+        /// which the submit refuses with ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
+        /// and for a cancel a trigger that already fired or ended at the trading
+        /// pair, which the submit refuses with ERROR_CODE_TRIGGER_STATUS_INVALID.
+        TRIGGER_STATE = 5i32,
+        /// The best bid a new trailing sell leg's lowest exit price is valued
+        /// from.
+        TRAILING_EXIT_BID = 6i32,
+    }
+    impl Kind {
+        ///Idiomatic alias for [`Self::KIND_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const KindUnspecified: Self = Self::KIND_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::PRICE_BAND`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const PriceBand: Self = Self::PRICE_BAND;
+        ///Idiomatic alias for [`Self::POST_ONLY_CROSS`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const PostOnlyCross: Self = Self::POST_ONLY_CROSS;
+        ///Idiomatic alias for [`Self::PEG_PRICE`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const PegPrice: Self = Self::PEG_PRICE;
+        ///Idiomatic alias for [`Self::FOK_VISIBLE_LIQUIDITY`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const FokVisibleLiquidity: Self = Self::FOK_VISIBLE_LIQUIDITY;
+        ///Idiomatic alias for [`Self::TRIGGER_STATE`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const TriggerState: Self = Self::TRIGGER_STATE;
+        ///Idiomatic alias for [`Self::TRAILING_EXIT_BID`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const TrailingExitBid: Self = Self::TRAILING_EXIT_BID;
+    }
+    impl ::core::default::Default for Kind {
+        fn default() -> Self {
+            Self::KIND_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for Kind {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for Kind {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = Kind;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(Kind)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<Kind, E> {
+                    <Kind as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<Kind, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Kind as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<Kind, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Kind as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<Kind, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for Kind {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for Kind {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::KIND_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::PRICE_BAND),
+                2i32 => ::core::option::Option::Some(Self::POST_ONLY_CROSS),
+                3i32 => ::core::option::Option::Some(Self::PEG_PRICE),
+                4i32 => ::core::option::Option::Some(Self::FOK_VISIBLE_LIQUIDITY),
+                5i32 => ::core::option::Option::Some(Self::TRIGGER_STATE),
+                6i32 => ::core::option::Option::Some(Self::TRAILING_EXIT_BID),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::KIND_UNSPECIFIED => "KIND_UNSPECIFIED",
+                Self::PRICE_BAND => "PRICE_BAND",
+                Self::POST_ONLY_CROSS => "POST_ONLY_CROSS",
+                Self::PEG_PRICE => "PEG_PRICE",
+                Self::FOK_VISIBLE_LIQUIDITY => "FOK_VISIBLE_LIQUIDITY",
+                Self::TRIGGER_STATE => "TRIGGER_STATE",
+                Self::TRAILING_EXIT_BID => "TRAILING_EXIT_BID",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "KIND_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::KIND_UNSPECIFIED)
+                }
+                "PRICE_BAND" => ::core::option::Option::Some(Self::PRICE_BAND),
+                "POST_ONLY_CROSS" => ::core::option::Option::Some(Self::POST_ONLY_CROSS),
+                "PEG_PRICE" => ::core::option::Option::Some(Self::PEG_PRICE),
+                "FOK_VISIBLE_LIQUIDITY" => {
+                    ::core::option::Option::Some(Self::FOK_VISIBLE_LIQUIDITY)
+                }
+                "TRIGGER_STATE" => ::core::option::Option::Some(Self::TRIGGER_STATE),
+                "TRAILING_EXIT_BID" => {
+                    ::core::option::Option::Some(Self::TRAILING_EXIT_BID)
+                }
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[
+                Self::KIND_UNSPECIFIED,
+                Self::PRICE_BAND,
+                Self::POST_ONLY_CROSS,
+                Self::PEG_PRICE,
+                Self::FOK_VISIBLE_LIQUIDITY,
+                Self::TRIGGER_STATE,
+                Self::TRAILING_EXIT_BID,
+            ]
+        }
+    }
+    /// The check's result.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum Result {
+        /// Result was not provided.
+        RESULT_UNSPECIFIED = 0i32,
+        /// Checked and passed.
+        PASSED = 1i32,
+        /// Checked and refused: a submit would be refused unless the market
+        /// moves.
+        REFUSED = 2i32,
+        /// No recent price was available, so nothing was checked.
+        NOT_CHECKED = 3i32,
+        /// Advisory only: a submit may still be refused.
+        AT_RISK = 4i32,
+    }
+    impl Result {
+        ///Idiomatic alias for [`Self::RESULT_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const ResultUnspecified: Self = Self::RESULT_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::PASSED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Passed: Self = Self::PASSED;
+        ///Idiomatic alias for [`Self::REFUSED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Refused: Self = Self::REFUSED;
+        ///Idiomatic alias for [`Self::NOT_CHECKED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const NotChecked: Self = Self::NOT_CHECKED;
+        ///Idiomatic alias for [`Self::AT_RISK`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const AtRisk: Self = Self::AT_RISK;
+    }
+    impl ::core::default::Default for Result {
+        fn default() -> Self {
+            Self::RESULT_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for Result {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for Result {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = Result;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(Result)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<Result, E> {
+                    <Result as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<Result, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Result as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<Result, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Result as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<Result, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for Result {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for Result {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::RESULT_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::PASSED),
+                2i32 => ::core::option::Option::Some(Self::REFUSED),
+                3i32 => ::core::option::Option::Some(Self::NOT_CHECKED),
+                4i32 => ::core::option::Option::Some(Self::AT_RISK),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::RESULT_UNSPECIFIED => "RESULT_UNSPECIFIED",
+                Self::PASSED => "PASSED",
+                Self::REFUSED => "REFUSED",
+                Self::NOT_CHECKED => "NOT_CHECKED",
+                Self::AT_RISK => "AT_RISK",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "RESULT_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::RESULT_UNSPECIFIED)
+                }
+                "PASSED" => ::core::option::Option::Some(Self::PASSED),
+                "REFUSED" => ::core::option::Option::Some(Self::REFUSED),
+                "NOT_CHECKED" => ::core::option::Option::Some(Self::NOT_CHECKED),
+                "AT_RISK" => ::core::option::Option::Some(Self::AT_RISK),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[
+                Self::RESULT_UNSPECIFIED,
+                Self::PASSED,
+                Self::REFUSED,
+                Self::NOT_CHECKED,
+                Self::AT_RISK,
+            ]
+        }
+    }
+}
 /// BatchReplaceOrderItem identifies one order to modify inside a quote-refresh
 /// batch. Each item follows ModifyOrder's default AMEND_OR_REPLACE rule: an item
 /// that keeps the order's price (new_price_ticks unset or equal to it), does not
@@ -17566,9 +20498,11 @@ pub struct BatchReplaceOrderItem {
     /// or below the order's filled quantity when the item applies ends the order
     /// with no successor, so no order takes this client order ID. At most 36
     /// ASCII characters using letters, digits, period, underscore, colon, slash,
-    /// or hyphen. A new identifier starting with the reserved prefix trg: is
-    /// refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger
-    /// placed may keep its own.
+    /// or hyphen. A new identifier starting with a reserved prefix, trg: or
+    /// liq:, is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a
+    /// trigger placed may keep its own. An item whose order's own client order
+    /// ID starts with liq: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID,
+    /// whatever it changes. That order can still be cancelled.
     ///
     /// Field 6: `new_client_order_id`
     #[serde(
@@ -20182,7 +23116,10 @@ pub const __ORDER_LIST_LIMIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
     is_wkt: false,
 };
 /// OrderListOco is a take-profit and a stop-loss over one quantity, placed
-/// together once the working order fully executes and settles. They then
+/// together once the working order fully executes and settles. If DECREMENT
+/// self-trade prevention of another order of the same root account reduced
+/// the working order below that quantity, they cover what the working order
+/// filled instead. They then
 /// behave as an OCO created with CreateOco: the first leg to reach its trigger
 /// price places its order for the remaining quantity; if that order fills only
 /// partly, the other leg, while it is still running, keeps protecting the rest.
@@ -20465,6 +23402,8 @@ pub struct CreateOrderListRequest {
     )]
     pub working: ::buffa::MessageField<OrderListLimit>,
     /// Shared by both members. Defaults to EXPIRE_MAKER. DECREMENT is unavailable.
+    /// Another order of the same root account with DECREMENT can still reduce
+    /// the resting working order: see WAITING_WORKING and LIST_ENDED.
     ///
     /// Field 6: `stp_mode`
     #[serde(
@@ -21216,6 +24155,31 @@ pub struct CancelOrderListRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub order_list_id: u64,
+    /// True checks the cancel without making it: the response's
+    /// `dry_run_result` says what the same request would do now, and nothing
+    /// is canceled, fenced or released. Default false. A dry run is charged to
+    /// the account's trading read budget, never its cancel budget, and needs
+    /// only the spot read action; a refusal the cancel itself would get, the
+    /// trade action's included, is reported in `dry_run_result` with the same
+    /// code. The result lists the list in `ended_order_list_ids`, but a list
+    /// that already ended, which the cancel leaves as it is. Before the
+    /// pending order starts, it lists the working order as CANCELED; after,
+    /// the pending order, or for an OTOCO both legs of its OCO as ENDS. And
+    /// per asset what the free balance gets back once the cancel applies, if
+    /// nothing fills before. A member whose own cancel is already in flight
+    /// lists nothing more: the request sends no second cancel. The checks the
+    /// trading pair makes of a trigger are not evaluated (its TRIGGER_STATE
+    /// check is NOT_CHECKED): a leg that fired or ended at the trading pair
+    /// since is not seen.
+    ///
+    /// Field 3: `dry_run`
+    #[serde(
+        rename = "dryRun",
+        alias = "dry_run",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub dry_run: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -21225,6 +24189,7 @@ impl ::core::fmt::Debug for CancelOrderListRequest {
         f.debug_struct("CancelOrderListRequest")
             .field("subaccount_id", &self.subaccount_id)
             .field("order_list_id", &self.order_list_id)
+            .field("dry_run", &self.dry_run)
             .finish()
     }
 }
@@ -21268,6 +24233,9 @@ impl ::buffa::Message for CancelOrderListRequest {
         if self.order_list_id != 0u64 {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.dry_run {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -21283,6 +24251,9 @@ impl ::buffa::Message for CancelOrderListRequest {
         }
         if self.order_list_id != 0u64 {
             ::buffa::types::put_fixed64_field(2u32, self.order_list_id, buf);
+        }
+        if self.dry_run {
+            ::buffa::types::put_bool_field(3u32, self.dry_run, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -21313,6 +24284,13 @@ impl ::buffa::Message for CancelOrderListRequest {
                 )?;
                 self.order_list_id = ::buffa::types::decode_fixed64(buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.dry_run = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -21323,6 +24301,7 @@ impl ::buffa::Message for CancelOrderListRequest {
     fn clear(&mut self) {
         self.subaccount_id = ::core::option::Option::None;
         self.order_list_id = 0u64;
+        self.dry_run = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -21437,6 +24416,16 @@ pub struct CancelOrderListResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub client_list_id: ::buffa::alloc::string::String,
+    /// What the cancel would do. Set only when the request set `dry_run`;
+    /// the other fields but `order_list_id` are then empty.
+    ///
+    /// Field 9: `dry_run_result`
+    #[serde(
+        rename = "dryRunResult",
+        alias = "dry_run_result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub dry_run_result: ::buffa::MessageField<DryRunResult>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -21452,6 +24441,7 @@ impl ::core::fmt::Debug for CancelOrderListResponse {
             .field("symbol_id", &self.symbol_id)
             .field("updated_at_ts_ns", &self.updated_at_ts_ns)
             .field("client_list_id", &self.client_list_id)
+            .field("dry_run_result", &self.dry_run_result)
             .finish()
     }
 }
@@ -21476,7 +24466,7 @@ impl ::buffa::Message for CancelOrderListResponse {
     /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
     /// compliant message will never overflow this type.
     #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
@@ -21511,12 +24501,20 @@ impl ::buffa::Message for CancelOrderListResponse {
                 += 1u32
                     + ::buffa::types::string_encoded_len(&self.client_list_id) as u32;
         }
+        if self.dry_run_result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.dry_run_result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
     fn write_to(
         &self,
-        _cache: &mut ::buffa::SizeCache,
+        __cache: &mut ::buffa::SizeCache,
         buf: &mut impl ::buffa::bytes::BufMut,
     ) {
         #[allow(unused_imports)]
@@ -21547,6 +24545,10 @@ impl ::buffa::Message for CancelOrderListResponse {
         }
         if !self.client_list_id.is_empty() {
             ::buffa::types::put_string_field(8u32, &self.client_list_id, buf);
+        }
+        if self.dry_run_result.is_set() {
+            ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
+            self.dry_run_result.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -21619,6 +24621,17 @@ impl ::buffa::Message for CancelOrderListResponse {
                 )?;
                 ::buffa::types::merge_string(&mut self.client_list_id, buf)?;
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.dry_run_result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -21635,6 +24648,7 @@ impl ::buffa::Message for CancelOrderListResponse {
         self.symbol_id = 0u32;
         self.updated_at_ts_ns = 0u64;
         self.client_list_id.clear();
+        self.dry_run_result = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -23297,7 +26311,10 @@ impl ::buffa::Enumeration for OrderListFundingPolicy {
 pub enum OrderListFailureStage {
     /// No failure.
     LIST_FAILURE_UNSPECIFIED = 0i32,
-    /// The working limit was refused after admission.
+    /// The working limit was refused after admission, or DECREMENT self-trade
+    /// prevention ended it before it filled completely (failure
+    /// ERROR_CODE_SELF_TRADE_PREVENTED): unfilled, or cut down to a partial
+    /// fill.
     LIST_WORKING_REFUSED = 1i32,
     /// Admission of the pending limit or OCO failed before submission.
     LIST_ACTIVATION_REFUSED = 2i32,
@@ -23458,6 +26475,398 @@ impl ::buffa::Enumeration for OrderListFailureStage {
             Self::LIST_ACTIVATION_REFUSED,
             Self::LIST_PENDING_REFUSED,
         ]
+    }
+}
+/// Fill is one fill of an order.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct Fill {
+    /// The match's identifier, equal to the trade's match_id in the Orders
+    /// API's user trades.
+    ///
+    /// Field 1: `match_id`
+    #[serde(
+        rename = "matchId",
+        alias = "match_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub match_id: u64,
+    /// The fill's ordinal among this order's fills, from 1.
+    ///
+    /// Field 2: `ordinal`
+    #[serde(
+        rename = "ordinal",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub ordinal: u32,
+    /// Maker, taker or auction participant.
+    ///
+    /// Field 3: `role`
+    #[serde(
+        rename = "role",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub role: ::buffa::EnumValue<fill::Role>,
+    /// Filled quantity, scaled by the pair's base_quantity_scale from
+    /// GetSpotConfig for the order's symbol_id.
+    ///
+    /// Field 4: `qty_scaled`
+    #[serde(
+        rename = "qtyScaled",
+        alias = "qty_scaled",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub qty_scaled: i64,
+    /// Fill price, in quote units scaled by 1e9.
+    ///
+    /// Field 5: `price_ticks`
+    #[serde(
+        rename = "priceTicks",
+        alias = "price_ticks",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub price_ticks: i64,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for Fill {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("Fill")
+            .field("match_id", &self.match_id)
+            .field("ordinal", &self.ordinal)
+            .field("role", &self.role)
+            .field("qty_scaled", &self.qty_scaled)
+            .field("price_ticks", &self.price_ticks)
+            .finish()
+    }
+}
+impl Fill {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.Fill";
+}
+::buffa::impl_default_instance!(Fill);
+impl ::buffa::MessageName for Fill {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "Fill";
+    const FULL_NAME: &'static str = "orders.v1.Fill";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.Fill";
+}
+impl ::buffa::Message for Fill {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.match_id != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.match_id) as u32;
+        }
+        if self.ordinal != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.ordinal) as u32;
+        }
+        {
+            let val = self.role.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.qty_scaled != 0i64 {
+            size += 1u32 + ::buffa::types::int64_encoded_len(self.qty_scaled) as u32;
+        }
+        if self.price_ticks != 0i64 {
+            size += 1u32 + ::buffa::types::int64_encoded_len(self.price_ticks) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.match_id != 0u64 {
+            ::buffa::types::put_uint64_field(1u32, self.match_id, buf);
+        }
+        if self.ordinal != 0u32 {
+            ::buffa::types::put_uint32_field(2u32, self.ordinal, buf);
+        }
+        {
+            let val = self.role.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        if self.qty_scaled != 0i64 {
+            ::buffa::types::put_int64_field(4u32, self.qty_scaled, buf);
+        }
+        if self.price_ticks != 0i64 {
+            ::buffa::types::put_int64_field(5u32, self.price_ticks, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.match_id = ::buffa::types::decode_uint64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.ordinal = ::buffa::types::decode_uint32(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.role = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.qty_scaled = ::buffa::types::decode_int64(buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.price_ticks = ::buffa::types::decode_int64(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.match_id = 0u64;
+        self.ordinal = 0u32;
+        self.role = ::buffa::EnumValue::from(0);
+        self.qty_scaled = 0i64;
+        self.price_ticks = 0i64;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for Fill {
+    const PROTO_FQN: &'static str = "orders.v1.Fill";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for Fill {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __FILL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.Fill",
+    to_json: ::buffa::type_registry::any_to_json::<Fill>,
+    from_json: ::buffa::type_registry::any_from_json::<Fill>,
+    is_wkt: false,
+};
+pub mod fill {
+    #[allow(unused_imports)]
+    use super::*;
+    /// The order's role in this execution.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum Role {
+        /// Not set.
+        ROLE_UNSPECIFIED = 0i32,
+        /// The order was resting.
+        MAKER = 1i32,
+        /// The order took resting liquidity.
+        TAKER = 2i32,
+        /// Both orders rested in a call auction. Neither took liquidity.
+        AUCTION = 3i32,
+    }
+    impl Role {
+        ///Idiomatic alias for [`Self::ROLE_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const RoleUnspecified: Self = Self::ROLE_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::MAKER`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Maker: Self = Self::MAKER;
+        ///Idiomatic alias for [`Self::TAKER`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Taker: Self = Self::TAKER;
+        ///Idiomatic alias for [`Self::AUCTION`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Auction: Self = Self::AUCTION;
+    }
+    impl ::core::default::Default for Role {
+        fn default() -> Self {
+            Self::ROLE_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for Role {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for Role {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = Role;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(Role)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<Role, E> {
+                    <Role as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<Role, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Role as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<Role, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Role as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<Role, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for Role {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for Role {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::ROLE_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::MAKER),
+                2i32 => ::core::option::Option::Some(Self::TAKER),
+                3i32 => ::core::option::Option::Some(Self::AUCTION),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::ROLE_UNSPECIFIED => "ROLE_UNSPECIFIED",
+                Self::MAKER => "MAKER",
+                Self::TAKER => "TAKER",
+                Self::AUCTION => "AUCTION",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "ROLE_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::ROLE_UNSPECIFIED)
+                }
+                "MAKER" => ::core::option::Option::Some(Self::MAKER),
+                "TAKER" => ::core::option::Option::Some(Self::TAKER),
+                "AUCTION" => ::core::option::Option::Some(Self::AUCTION),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[Self::ROLE_UNSPECIFIED, Self::MAKER, Self::TAKER, Self::AUCTION]
+        }
     }
 }
 /// OrderOrigin explains why an order exists and where it came from.
@@ -23821,10 +27230,12 @@ pub struct AttachedRiskLegState {
     )]
     pub trigger_id: ::core::option::Option<u64>,
     /// The leg's latest order: the one its latest fire created, or, after that
-    /// order was amended or replaced with ModifyOrder, the order working right
-    /// after the change (triggers.v1 EVENT_EXIT_MODIFIED). It keeps naming that
-    /// order once it ends; GetOpenOrders with the leg's trigger_id returns the
-    /// order working now, if any.
+    /// order was amended to a new quantity or replaced with ModifyOrder, or cut
+    /// by self-trade prevention in DECREMENT mode, the leg's order right after
+    /// the change, which may already have filled (triggers.v1
+    /// EVENT_EXIT_MODIFIED). It keeps naming that order once it ends;
+    /// GetOpenOrders with the leg's trigger_id returns the order working now, if
+    /// any.
     ///
     /// Field 5: `child_order_id`
     #[serde(
@@ -26956,16 +30367,16 @@ pub struct UserTrade {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub side: ::buffa::EnumValue<Side>,
-    /// True if this fill was maker-side.
+    /// Execution role. An auction fill keeps its own side and match_id.
+    /// Its public print covers that ID in \[first_trade_id, last_trade_id\].
     ///
-    /// Field 6: `is_maker`
+    /// Field 6: `liquidity`
     #[serde(
-        rename = "isMaker",
-        alias = "is_maker",
-        with = "::buffa::json_helpers::proto_bool",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+        rename = "liquidity",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
-    pub is_maker: bool,
+    pub liquidity: ::buffa::EnumValue<fill::Role>,
     /// Execution price in quote units scaled by 1e9.
     ///
     /// Field 7: `price_ticks`
@@ -27081,7 +30492,7 @@ impl ::core::fmt::Debug for UserTrade {
             .field("match_id", &self.match_id)
             .field("order_id", &self.order_id)
             .field("side", &self.side)
-            .field("is_maker", &self.is_maker)
+            .field("liquidity", &self.liquidity)
             .field("price_ticks", &self.price_ticks)
             .field("qty_scaled", &self.qty_scaled)
             .field("fee_amount_e18", &self.fee_amount_e18)
@@ -27144,8 +30555,11 @@ impl ::buffa::Message for UserTrade {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
-        if self.is_maker {
-            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        {
+            let val = self.liquidity.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
         }
         if self.price_ticks != 0i64 {
             size += 1u32 + ::buffa::types::int64_encoded_len(self.price_ticks) as u32;
@@ -27225,8 +30639,11 @@ impl ::buffa::Message for UserTrade {
                 ::buffa::types::put_int32_field(5u32, val, buf);
             }
         }
-        if self.is_maker {
-            ::buffa::types::put_bool_field(6u32, self.is_maker, buf);
+        {
+            let val = self.liquidity.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(6u32, val, buf);
+            }
         }
         if self.price_ticks != 0i64 {
             ::buffa::types::put_int64_field(7u32, self.price_ticks, buf);
@@ -27311,7 +30728,9 @@ impl ::buffa::Message for UserTrade {
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                self.is_maker = ::buffa::types::decode_bool(buf)?;
+                self.liquidity = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
             }
             7u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -27415,7 +30834,7 @@ impl ::buffa::Message for UserTrade {
         self.match_id = 0u64;
         self.order_id = 0u64;
         self.side = ::buffa::EnumValue::from(0);
-        self.is_maker = false;
+        self.liquidity = ::buffa::EnumValue::from(0);
         self.price_ticks = 0i64;
         self.qty_scaled = 0i64;
         self.fee_amount_e18 = ::buffa::MessageField::none();
@@ -32429,7 +35848,9 @@ pub struct OrderList {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub stp_mode: ::buffa::EnumValue<SelfTradePreventionMode>,
-    /// Refusal of the working member, activation, or submitted child.
+    /// Refusal of the working member, activation, or submitted child, or
+    /// DECREMENT self-trade prevention's end of the working member before it
+    /// filled completely.
     ///
     /// Field 14: `failure`
     #[serde(
@@ -32462,7 +35883,7 @@ pub struct OrderList {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub funding_policy: ::buffa::EnumValue<OrderListFundingPolicy>,
-    /// Which step failed. Absent without a refusal.
+    /// Which step failed. Absent without a failure.
     ///
     /// Field 17: `failure_stage`
     #[serde(
@@ -36501,8 +39922,10 @@ pub mod __buffa {
             /// same payload. This identifier enables GetOrder reconciliation after a
             /// timeout; it does not provide exact replay. At most 36 ASCII characters
             /// using letters, digits, period, underscore, colon, slash, or hyphen. The
-            /// prefix trg: is reserved for trigger children and order list members.
-            /// Names starting with it are refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID.
+            /// prefix trg: is reserved for trigger children and order list members, and
+            /// the prefix liq: for the orders the exchange places to liquidate an
+            /// account. Names starting with either are refused with
+            /// ERROR_CODE_INVALID_CLIENT_ORDER_ID.
             ///
             /// Field 20: `client_order_id`
             pub client_order_id: &'a str,
@@ -36555,13 +39978,21 @@ pub mod __buffa {
             /// An order the balance covers is a cash order whatever this says. Borrowing
             /// also needs margin in force for the account and borrowing open for the
             /// asset.
-            /// Margin trading is not enabled yet: until it is, every order, order preview
-            /// and batch create item that sets this is refused, even when the balance
-            /// covers it. TRADE_MARGIN cannot be granted, so the refusal is
+            /// A caller without TRADE_MARGIN is refused with
             /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
-            /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY. A caller that holds TRADE_MARGIN is
-            /// refused with ERROR_CODE_BORROW_NOT_AVAILABLE while borrowing is not
-            /// available.
+            /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY, even when the balance covers the
+            /// order. No role holds TRADE_MARGIN yet (the main account's owner can grant
+            /// it on sub-account and standard API-key policies, but the caller's role
+            /// must hold it too), so today every order, order preview and batch create
+            /// item that sets this is refused with ERROR_CODE_ROLE_MARGIN_TRADE_DENY.
+            /// For a caller that holds TRADE_MARGIN, an order the balance does not cover
+            /// is refused, never placed as a cash order: with
+            /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
+            /// ERROR_CODE_ASSET_NOT_BORROWABLE when the asset it would pay with cannot be
+            /// borrowed, ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE when no borrow capacity
+            /// is free for it now, or ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it
+            /// would take the account's debt past its limit. No other order is ever
+            /// answered with one of these seven codes.
             /// Not allowed with attached_risk: such an order is refused with
             /// ERROR_CODE_VALIDATION_ERROR, naming this field.
             ///
@@ -37584,8 +41015,10 @@ pub mod __buffa {
             /// same payload. This identifier enables GetOrder reconciliation after a
             /// timeout; it does not provide exact replay. At most 36 ASCII characters
             /// using letters, digits, period, underscore, colon, slash, or hyphen. The
-            /// prefix trg: is reserved for trigger children and order list members.
-            /// Names starting with it are refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID.
+            /// prefix trg: is reserved for trigger children and order list members, and
+            /// the prefix liq: for the orders the exchange places to liquidate an
+            /// account. Names starting with either are refused with
+            /// ERROR_CODE_INVALID_CLIENT_ORDER_ID.
             ///
             /// Field 20: `client_order_id`
             #[must_use]
@@ -37662,13 +41095,21 @@ pub mod __buffa {
             /// An order the balance covers is a cash order whatever this says. Borrowing
             /// also needs margin in force for the account and borrowing open for the
             /// asset.
-            /// Margin trading is not enabled yet: until it is, every order, order preview
-            /// and batch create item that sets this is refused, even when the balance
-            /// covers it. TRADE_MARGIN cannot be granted, so the refusal is
+            /// A caller without TRADE_MARGIN is refused with
             /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
-            /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY. A caller that holds TRADE_MARGIN is
-            /// refused with ERROR_CODE_BORROW_NOT_AVAILABLE while borrowing is not
-            /// available.
+            /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY, even when the balance covers the
+            /// order. No role holds TRADE_MARGIN yet (the main account's owner can grant
+            /// it on sub-account and standard API-key policies, but the caller's role
+            /// must hold it too), so today every order, order preview and batch create
+            /// item that sets this is refused with ERROR_CODE_ROLE_MARGIN_TRADE_DENY.
+            /// For a caller that holds TRADE_MARGIN, an order the balance does not cover
+            /// is refused, never placed as a cash order: with
+            /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
+            /// ERROR_CODE_ASSET_NOT_BORROWABLE when the asset it would pay with cannot be
+            /// borrowed, ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE when no borrow capacity
+            /// is free for it now, or ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it
+            /// would take the account's debt past its limit. No other order is ever
+            /// answered with one of these seven codes.
             /// Not allowed with attached_risk: such an order is refused with
             /// ERROR_CODE_VALIDATION_ERROR, naming this field.
             ///
@@ -39961,6 +43402,34 @@ pub mod __buffa {
             ///
             /// Field 4: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
+            /// True checks the cancel without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is canceled or released. Default false. A dry run is charged to the
+            /// account's trading read budget, never its cancel budget, and needs only
+            /// the spot read action; a refusal the cancel itself would get, the trade
+            /// action's included, is reported in `dry_run_result` with the same code.
+            /// The result lists the order as CANCELED, with the order a modification
+            /// still in flight replaces it with, or was replaced by, which the cancel
+            /// cancels too. It lists as ENDS the triggers the cancel ends: the order's
+            /// attached take-profit, stop-loss and trailing stop, if the order is still
+            /// unfilled when the cancel applies; for the exit order of a take-profit,
+            /// stop-loss or trailing-stop leg, that leg, and with OCO set every other
+            /// leg of its order or list; for a ladder's last working level, the
+            /// ladder. In
+            /// `ended_order_list_ids` it lists the order list the cancel ends: the
+            /// order is its working order and its pending order has not started, or
+            /// its started pending order, or the exit order of a standalone OCO. And
+            /// per asset what the free balance gets back once the cancel applies, if
+            /// nothing fills before. The checks the trading pair makes of a trigger are
+            /// not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger that
+            /// fired or ended at the trading pair since is not seen. An order whose
+            /// cancel is already in flight lists nothing more: the request sends no
+            /// second cancel. A fill or end of the order at the trading pair not yet
+            /// reported is not evaluated either: such a cancel is still accepted, and
+            /// cancels nothing.
+            ///
+            /// Field 5: `dry_run`
+            pub dry_run: bool,
             pub key: ::core::option::Option<
                 super::super::__buffa::view::oneof::cancel_order_request::Key<'a>,
             >,
@@ -40012,6 +43481,13 @@ pub mod __buffa {
                         view.subaccount_id = Some(
                             ::buffa::types::decode_fixed64(&mut cur)?,
                         );
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.dry_run = ::buffa::types::decode_bool(&mut cur)?;
                     }
                     1u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -40066,6 +43542,7 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::CancelOrderRequest {
                     symbol_id: self.symbol_id,
                     subaccount_id: self.subaccount_id,
+                    dry_run: self.dry_run,
                     key: self
                         .key
                         .as_ref()
@@ -40121,6 +43598,9 @@ pub mod __buffa {
                 if self.subaccount_id.is_some() {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if self.dry_run {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -40151,6 +43631,9 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.subaccount_id {
                     ::buffa::types::put_fixed64_field(4u32, v, buf);
+                }
+                if self.dry_run {
+                    ::buffa::types::put_bool_field(5u32, self.dry_run, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -40186,6 +43669,9 @@ pub mod __buffa {
                             "subaccountId",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
+                }
+                if self.dry_run {
+                    __map.serialize_entry("dryRun", &self.dry_run)?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.key {
                     match __ov {
@@ -40321,6 +43807,37 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().subaccount_id
             }
+            /// True checks the cancel without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is canceled or released. Default false. A dry run is charged to the
+            /// account's trading read budget, never its cancel budget, and needs only
+            /// the spot read action; a refusal the cancel itself would get, the trade
+            /// action's included, is reported in `dry_run_result` with the same code.
+            /// The result lists the order as CANCELED, with the order a modification
+            /// still in flight replaces it with, or was replaced by, which the cancel
+            /// cancels too. It lists as ENDS the triggers the cancel ends: the order's
+            /// attached take-profit, stop-loss and trailing stop, if the order is still
+            /// unfilled when the cancel applies; for the exit order of a take-profit,
+            /// stop-loss or trailing-stop leg, that leg, and with OCO set every other
+            /// leg of its order or list; for a ladder's last working level, the
+            /// ladder. In
+            /// `ended_order_list_ids` it lists the order list the cancel ends: the
+            /// order is its working order and its pending order has not started, or
+            /// its started pending order, or the exit order of a standalone OCO. And
+            /// per asset what the free balance gets back once the cancel applies, if
+            /// nothing fills before. The checks the trading pair makes of a trigger are
+            /// not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger that
+            /// fired or ended at the trading pair since is not seen. An order whose
+            /// cancel is already in flight lists nothing more: the request sends no
+            /// second cancel. A fill or end of the order at the trading pair not yet
+            /// reported is not evaluated either: such a cancel is still accepted, and
+            /// cancels nothing.
+            ///
+            /// Field 5: `dry_run`
+            #[must_use]
+            pub fn dry_run(&self) -> bool {
+                self.0.reborrow().dry_run
+            }
             /// Oneof `key`.
             #[must_use]
             pub fn key(
@@ -40364,7 +43881,7 @@ pub mod __buffa {
         /// CancelOrderResponse is the binary (protobuf) response after canceling an order.
         #[derive(Clone, Debug, Default)]
         pub struct CancelOrderResponseView<'a> {
-            /// Cancellation submission outcome.
+            /// Cancellation submission outcome; unspecified for a dry run.
             ///
             /// Field 1: `status`
             pub status: ::buffa::EnumValue<super::super::cancel_order_response::Status>,
@@ -40382,6 +43899,13 @@ pub mod __buffa {
             ///
             /// Field 4: `ts_ns`
             pub ts_ns: u64,
+            /// What the cancel would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            pub dry_run_result: ::buffa::MessageFieldView<
+                super::super::__buffa::view::DryRunResultView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CancelOrderResponseView<'a> {
@@ -40463,6 +43987,31 @@ pub mod __buffa {
                         )?;
                         view.ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.dry_run_result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.dry_run_result = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::DryRunResultView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -40503,6 +44052,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     ts_ns: self.ts_ns,
+                    dry_run_result: match self.dry_run_result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::DryRunResult,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -40537,6 +44094,14 @@ pub mod __buffa {
                 if self.ts_ns != 0u64 {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
                 }
+                if self.dry_run_result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.dry_run_result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -40567,6 +44132,14 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     ::buffa::types::put_uint64_field(4u32, self.ts_ns, buf);
+                }
+                if self.dry_run_result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.dry_run_result.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -40610,6 +44183,14 @@ pub mod __buffa {
                             "tsNs",
                             &::buffa::json_helpers::ProtoJson(&self.ts_ns),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .dry_run_result
+                        .as_option()
+                    {
+                        __map.serialize_entry("dryRunResult", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -40707,7 +44288,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Cancellation submission outcome.
+            /// Cancellation submission outcome; unspecified for a dry run.
             ///
             /// Field 1: `status`
             #[must_use]
@@ -40740,6 +44321,18 @@ pub mod __buffa {
             #[must_use]
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
+            }
+            /// What the cancel would do. Set only when the request set `dry_run`;
+            /// `status` is then unspecified.
+            ///
+            /// Field 5: `dry_run_result`
+            #[must_use]
+            pub fn dry_run_result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::DryRunResultView<'_>,
+            > {
+                &self.0.reborrow().dry_run_result
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<CancelOrderResponseView<'static>>>
@@ -43093,10 +46686,11 @@ pub mod __buffa {
             /// Price the take-profit watches. Unspecified or LAST_PRICE watches the last
             /// traded price. INDEX_PRICE watches the market's index price; on a market
             /// without an index price the order is rejected before any fill with
-            /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-            /// that adds such a leg is refused with the same code, leaving the order and
-            /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-            /// another source replaces the leg.
+            /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+            /// such a leg is refused with the same code, leaving the order and its legs
+            /// unchanged. MARK_PRICE is not supported
+            /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+            /// source replaces the leg.
             ///
             /// Field 3: `trigger_price_source`
             pub trigger_price_source: ::buffa::EnumValue<
@@ -43440,10 +47034,11 @@ pub mod __buffa {
             /// Price the take-profit watches. Unspecified or LAST_PRICE watches the last
             /// traded price. INDEX_PRICE watches the market's index price; on a market
             /// without an index price the order is rejected before any fill with
-            /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-            /// that adds such a leg is refused with the same code, leaving the order and
-            /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-            /// another source replaces the leg.
+            /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+            /// such a leg is refused with the same code, leaving the order and its legs
+            /// unchanged. MARK_PRICE is not supported
+            /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+            /// source replaces the leg.
             ///
             /// Field 3: `trigger_price_source`
             #[must_use]
@@ -43501,10 +47096,11 @@ pub mod __buffa {
             /// Price the stop-loss watches. Unspecified or LAST_PRICE watches the last
             /// traded price. INDEX_PRICE watches the market's index price; on a market
             /// without an index price the order is rejected before any fill with
-            /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-            /// that adds such a leg is refused with the same code, leaving the order and
-            /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-            /// another source replaces the leg.
+            /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+            /// such a leg is refused with the same code, leaving the order and its legs
+            /// unchanged. MARK_PRICE is not supported
+            /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+            /// source replaces the leg.
             ///
             /// Field 3: `trigger_price_source`
             pub trigger_price_source: ::buffa::EnumValue<
@@ -43848,10 +47444,11 @@ pub mod __buffa {
             /// Price the stop-loss watches. Unspecified or LAST_PRICE watches the last
             /// traded price. INDEX_PRICE watches the market's index price; on a market
             /// without an index price the order is rejected before any fill with
-            /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-            /// that adds such a leg is refused with the same code, leaving the order and
-            /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-            /// another source replaces the leg.
+            /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+            /// such a leg is refused with the same code, leaving the order and its legs
+            /// unchanged. MARK_PRICE is not supported
+            /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+            /// source replaces the leg.
             ///
             /// Field 3: `trigger_price_source`
             #[must_use]
@@ -43906,10 +47503,11 @@ pub mod __buffa {
             /// and fire all follow this price. Unspecified or LAST_PRICE watches the last
             /// traded price. INDEX_PRICE watches the market's index price; on a market
             /// without an index price the order is rejected before any fill with
-            /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-            /// that adds such a leg is refused with the same code, leaving the order and
-            /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-            /// another source replaces the leg.
+            /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+            /// such a leg is refused with the same code, leaving the order and its legs
+            /// unchanged. MARK_PRICE is not supported
+            /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+            /// source replaces the leg.
             ///
             /// Field 8: `trigger_price_source`
             pub trigger_price_source: ::buffa::EnumValue<
@@ -44424,10 +48022,11 @@ pub mod __buffa {
             /// and fire all follow this price. Unspecified or LAST_PRICE watches the last
             /// traded price. INDEX_PRICE watches the market's index price; on a market
             /// without an index price the order is rejected before any fill with
-            /// reject_reason ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED, and a modify
-            /// that adds such a leg is refused with the same code, leaving the order and
-            /// its legs unchanged. MARK_PRICE is not supported. A modify naming
-            /// another source replaces the leg.
+            /// reject_reason ERROR_CODE_INDEX_PRICE_UNAVAILABLE, and a modify that adds
+            /// such a leg is refused with the same code, leaving the order and its legs
+            /// unchanged. MARK_PRICE is not supported
+            /// (ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED). A modify naming another
+            /// source replaces the leg.
             ///
             /// Field 8: `trigger_price_source`
             #[must_use]
@@ -44574,7 +48173,7 @@ pub mod __buffa {
         /// remainder of an immediate-or-cancel or market order. A leg whose exit
         /// would be below the minimum order value could never be placed, so it ends
         /// at once, without firing, with status STATUS_FAILED and failure reason
-        /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL (TRIGGER_FAILURE_REASON_MIN_QUANTITY
+        /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL (TRIGGER_FAILURE_REASON_MIN_QTY
         /// below the minimum quantity); its quantity shows the filled quantity,
         /// rounded down to the pair's quantity step, that it was checked at. The
         /// parent's other legs whose exits meet the minimums stay active and protect
@@ -45122,10 +48721,11 @@ pub mod __buffa {
         /// CancelAllOrdersRequest cancels matching open orders for an account.
         /// Canceling those orders can end ladders, standalone OCOs and attached legs.
         /// It also ends the account's matching order lists that have not placed their
-        /// pending member: a list whose working order it cancels, and a list whose
+        /// pending member: a list whose working order it selects, and a list whose
         /// working order already filled, matched by its pending member's side. Each
-        /// ends LIST_CANCELED with `canceled_by_cancel_all`, and none places its
-        /// pending member after the request.
+        /// ends LIST_CANCELED with `canceled_by_cancel_all`, even if its selected
+        /// working order fills before the cancellation reaches it, and none places
+        /// its pending member after the request.
         /// Set `include_triggers` to also stop matching triggers directly.
         /// To target triggers and the orders they still manage, use
         /// triggers.v1.TriggersService.CancelAllTriggers.
@@ -45166,9 +48766,11 @@ pub mod __buffa {
             /// pending member yet, matched by that member's side. Each ends canceled with reason
             /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
             /// open orders are canceled with the others, and none places an order after
-            /// the response. Defaults to false. Canceling orders can still end ladders,
-            /// standalone OCOs and attached legs as described in CancelAllOrders.
-            /// Part of the criteria a retry must keep.
+            /// the response. Defaults to false: the request still ends the order lists
+            /// described in CancelAllOrdersRequest, those whose working order it
+            /// selects or whose working order already filled, and canceling orders can
+            /// still end ladders, standalone OCOs and attached legs as described in
+            /// CancelAllOrders. Part of the criteria a retry must keep.
             ///
             /// Field 7: `include_triggers`
             pub include_triggers: bool,
@@ -45582,9 +49184,11 @@ pub mod __buffa {
             /// pending member yet, matched by that member's side. Each ends canceled with reason
             /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
             /// open orders are canceled with the others, and none places an order after
-            /// the response. Defaults to false. Canceling orders can still end ladders,
-            /// standalone OCOs and attached legs as described in CancelAllOrders.
-            /// Part of the criteria a retry must keep.
+            /// the response. Defaults to false: the request still ends the order lists
+            /// described in CancelAllOrdersRequest, those whose working order it
+            /// selects or whose working order already filled, and canceling orders can
+            /// still end ladders, standalone OCOs and attached legs as described in
+            /// CancelAllOrders. Part of the criteria a retry must keep.
             ///
             /// Field 7: `include_triggers`
             #[must_use]
@@ -46740,8 +50344,11 @@ pub mod __buffa {
             /// before the expiry time, even when the expiry is processed later, and
             /// none of them places an order once it is processed. A trigger created at
             /// or after the expiry time is outside the direct trigger cancellation scope.
-            /// Defaults to false. Canceling orders on expiry can still end ladders,
-            /// standalone OCOs and attached legs. Each arm or refresh sets it again.
+            /// Defaults to false: expiry still cancels the orders in scope and ends the
+            /// order lists that CancelAllOrders without `include_triggers` ends, those
+            /// whose working order it selects or whose working order already filled,
+            /// and canceling orders on expiry can still end ladders, standalone OCOs and
+            /// attached legs. Each arm or refresh sets it again.
             /// A disable ignores it.
             ///
             /// Field 6: `include_triggers`
@@ -47133,8 +50740,11 @@ pub mod __buffa {
             /// before the expiry time, even when the expiry is processed later, and
             /// none of them places an order once it is processed. A trigger created at
             /// or after the expiry time is outside the direct trigger cancellation scope.
-            /// Defaults to false. Canceling orders on expiry can still end ladders,
-            /// standalone OCOs and attached legs. Each arm or refresh sets it again.
+            /// Defaults to false: expiry still cancels the orders in scope and ends the
+            /// order lists that CancelAllOrders without `include_triggers` ends, those
+            /// whose working order it selects or whose working order already filled,
+            /// and canceling orders on expiry can still end ladders, standalone OCOs and
+            /// attached legs. Each arm or refresh sets it again.
             /// A disable ignores it.
             ///
             /// Field 6: `include_triggers`
@@ -47179,8 +50789,9 @@ pub mod __buffa {
         }
         /// DeadManSwitchScope describes the recorded scope of an armed dead-man switch.
         /// Expiry cancels working orders in this scope, including orders that
-        /// triggers placed. Closing those orders can end ladders, standalone OCOs and
-        /// attached legs. Without `include_triggers`, armed standalone stops and
+        /// triggers placed, and ends the order lists in this scope that
+        /// CancelAllOrders ends. Closing those orders can end ladders, standalone OCOs
+        /// and attached legs. Without `include_triggers`, armed standalone stops and
         /// running TWAPs and POVs remain active and can place orders after expiry.
         /// To stop them and cancel any orders they still manage, use
         /// triggers.v1.TriggersService.CancelAllTriggers.
@@ -50313,9 +53924,12 @@ pub mod __buffa {
             /// new total quantity at or below the order's filled quantity ends the order
             /// with no successor (see ModifyBehavior), so no order takes this client
             /// order ID. At most 36 ASCII characters using letters, digits, period,
-            /// underscore, colon, slash, or hyphen. A new identifier starting with the
-            /// reserved prefix trg: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID;
-            /// an order a trigger placed may keep its own.
+            /// underscore, colon, slash, or hyphen. A new identifier starting with a
+            /// reserved prefix, trg: or liq:, is refused with
+            /// ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger placed may keep
+            /// its own. An order whose own client order ID starts with liq: takes no
+            /// modify: every amend and replacement of it is refused with
+            /// ERROR_CODE_INVALID_CLIENT_ORDER_ID. It can still be cancelled.
             ///
             /// Field 9: `new_client_order_id`
             pub new_client_order_id: &'a str,
@@ -50324,6 +53938,16 @@ pub mod __buffa {
             ///
             /// Field 10: `symbol_id`
             pub symbol_id: u32,
+            /// True checks the modification without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing is
+            /// changed, reserved or claimed, including `request_id`. Default false. A
+            /// dry run is charged to the account's trading read budget, never its order
+            /// placement budget, and needs only the spot read action; a refusal the
+            /// modification itself would get, the trade action's included, is reported
+            /// in `dry_run_result` with the same code.
+            ///
+            /// Field 11: `dry_run`
+            pub dry_run: bool,
             pub key: ::core::option::Option<
                 super::super::__buffa::view::oneof::modify_order_request::Key<'a>,
             >,
@@ -50442,6 +54066,13 @@ pub mod __buffa {
                         )?;
                         view.symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
                     }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.dry_run = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -50508,6 +54139,7 @@ pub mod __buffa {
                     behavior: self.behavior,
                     new_client_order_id: self.new_client_order_id.to_string(),
                     symbol_id: self.symbol_id,
+                    dry_run: self.dry_run,
                     key: self
                         .key
                         .as_ref()
@@ -50596,6 +54228,9 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
                 }
+                if self.dry_run {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -50656,6 +54291,9 @@ pub mod __buffa {
                 }
                 if self.symbol_id != 0u32 {
                     ::buffa::types::put_uint32_field(10u32, self.symbol_id, buf);
+                }
+                if self.dry_run {
+                    ::buffa::types::put_bool_field(11u32, self.dry_run, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -50726,6 +54364,9 @@ pub mod __buffa {
                             "symbolId",
                             &::buffa::json_helpers::ProtoJson(&self.symbol_id),
                         )?;
+                }
+                if self.dry_run {
+                    __map.serialize_entry("dryRun", &self.dry_run)?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.key {
                     match __ov {
@@ -50916,9 +54557,12 @@ pub mod __buffa {
             /// new total quantity at or below the order's filled quantity ends the order
             /// with no successor (see ModifyBehavior), so no order takes this client
             /// order ID. At most 36 ASCII characters using letters, digits, period,
-            /// underscore, colon, slash, or hyphen. A new identifier starting with the
-            /// reserved prefix trg: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID;
-            /// an order a trigger placed may keep its own.
+            /// underscore, colon, slash, or hyphen. A new identifier starting with a
+            /// reserved prefix, trg: or liq:, is refused with
+            /// ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger placed may keep
+            /// its own. An order whose own client order ID starts with liq: takes no
+            /// modify: every amend and replacement of it is refused with
+            /// ERROR_CODE_INVALID_CLIENT_ORDER_ID. It can still be cancelled.
             ///
             /// Field 9: `new_client_order_id`
             #[must_use]
@@ -50932,6 +54576,19 @@ pub mod __buffa {
             #[must_use]
             pub fn symbol_id(&self) -> u32 {
                 self.0.reborrow().symbol_id
+            }
+            /// True checks the modification without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing is
+            /// changed, reserved or claimed, including `request_id`. Default false. A
+            /// dry run is charged to the account's trading read budget, never its order
+            /// placement budget, and needs only the spot read action; a refusal the
+            /// modification itself would get, the trade action's included, is reported
+            /// in `dry_run_result` with the same code.
+            ///
+            /// Field 11: `dry_run`
+            #[must_use]
+            pub fn dry_run(&self) -> bool {
+                self.0.reborrow().dry_run
             }
             /// Oneof `key`.
             #[must_use]
@@ -51014,6 +54671,13 @@ pub mod __buffa {
             ///
             /// Field 9: `ts_ns`
             pub ts_ns: u64,
+            /// What the modification would do. Set only when the request set
+            /// `dry_run`; the other outcome fields are then empty.
+            ///
+            /// Field 10: `dry_run_result`
+            pub dry_run_result: ::buffa::MessageFieldView<
+                super::super::__buffa::view::DryRunResultView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ModifyOrderResponseView<'a> {
@@ -51136,6 +54800,31 @@ pub mod __buffa {
                         )?;
                         view.ts_ns = ::buffa::types::decode_uint64(&mut cur)?;
                     }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.dry_run_result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.dry_run_result = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::DryRunResultView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -51181,6 +54870,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     ts_ns: self.ts_ns,
+                    dry_run_result: match self.dry_run_result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::DryRunResult,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -51230,6 +54927,14 @@ pub mod __buffa {
                 if self.ts_ns != 0u64 {
                     size += 1u32 + ::buffa::types::uint64_encoded_len(self.ts_ns) as u32;
                 }
+                if self.dry_run_result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.dry_run_result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -51275,6 +54980,14 @@ pub mod __buffa {
                 }
                 if self.ts_ns != 0u64 {
                     ::buffa::types::put_uint64_field(9u32, self.ts_ns, buf);
+                }
+                if self.dry_run_result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        10u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.dry_run_result.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -51352,6 +55065,14 @@ pub mod __buffa {
                             "tsNs",
                             &::buffa::json_helpers::ProtoJson(&self.ts_ns),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .dry_run_result
+                        .as_option()
+                    {
+                        __map.serialize_entry("dryRunResult", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -51518,6 +55239,18 @@ pub mod __buffa {
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
             }
+            /// What the modification would do. Set only when the request set
+            /// `dry_run`; the other outcome fields are then empty.
+            ///
+            /// Field 10: `dry_run_result`
+            #[must_use]
+            pub fn dry_run_result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::DryRunResultView<'_>,
+            > {
+                &self.0.reborrow().dry_run_result
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<ModifyOrderResponseView<'static>>>
         for ModifyOrderResponseOwnedView {
@@ -51544,6 +55277,2781 @@ pub mod __buffa {
             type ViewHandle = ModifyOrderResponseOwnedView;
         }
         impl ::serde::Serialize for ModifyOrderResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// DryRunResult is the answer to a request sent with `dry_run` set: what a
+        /// submit of the same request would do if received at `evaluated_at`. A dry
+        /// run changes nothing: it creates, amends, replaces, cancels and reserves
+        /// nothing, and claims no identifier. It is advisory: balances, orders,
+        /// triggers and the market can change before a submit arrives, and every
+        /// submit is evaluated again.
+        #[derive(Clone, Debug, Default)]
+        pub struct DryRunResultView<'a> {
+            /// True when a submit at `evaluated_at` would pass every check this answer
+            /// reports. A market check whose result is `NOT_CHECKED` or `AT_RISK` does
+            /// not make it false.
+            ///
+            /// Field 1: `admissible`
+            pub admissible: bool,
+            /// The refusal a submit would receive, with the same code. Omitted when
+            /// `admissible` is true.
+            ///
+            /// Field 2: `rejection`
+            pub rejection: ::buffa::MessageFieldView<
+                super::super::__buffa::view::ErrorDetailView<'a>,
+            >,
+            /// When the evaluation ran.
+            ///
+            /// Field 3: `evaluated_at`
+            pub evaluated_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Per asset, what a submit would take from and give back to the free
+            /// balance: the order's or trigger's own reserve and, for an order with
+            /// attached take-profit, stop-loss or trailing-stop legs, the funds those
+            /// legs keep for their exit orders, which can be in the pair's other asset
+            /// (a SELL order's buy-back legs keep the quote asset). Every asset the
+            /// order or trigger and its legs hold is listed, with zero amounts when the
+            /// submit leaves it unchanged. Empty when `admissible` is false.
+            ///
+            /// Field 4: `holds`
+            pub holds: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::DryRunHoldView<'a>,
+            >,
+            /// Orders a submit would amend, replace or end.
+            ///
+            /// Field 5: `orders`
+            pub orders: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::DryRunOrderEffectView<'a>,
+            >,
+            /// Triggers, take-profit, stop-loss and trailing-stop legs included, a
+            /// submit would end, move, replace, keep, change, pause, resume or install.
+            ///
+            /// Field 6: `triggers`
+            pub triggers: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::DryRunTriggerEffectView<'a>,
+            >,
+            /// Order lists a submit would end. Always empty for ModifyOrder: an order
+            /// list's orders take no modify, which is refused with
+            /// ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE.
+            ///
+            /// Field 7: `ended_order_list_ids`
+            pub ended_order_list_ids: ::buffa::RepeatedView<'a, u64>,
+            /// Attached legs the request declares that a submit would never place.
+            ///
+            /// Field 8: `unplaced_legs`
+            pub unplaced_legs: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::DryRunUnplacedLegView<'a>,
+            >,
+            /// Checks against recently published market prices, and of a trigger's
+            /// state, in the order a submit meets them. Each says which price it used
+            /// and when that price was published; the exchange decides again when a
+            /// submit arrives.
+            ///
+            /// Field 9: `market_checks`
+            pub market_checks: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::MarketCheckView<'a>,
+            >,
+            /// True when `request_id` names an earlier request: a submit would return
+            /// that request's result and change nothing.
+            ///
+            /// Field 10: `replays_earlier_request`
+            pub replays_earlier_request: bool,
+            /// The action a modification would take. Set only when `admissible` is
+            /// true.
+            ///
+            /// Field 11: `modify_action`
+            pub modify_action: ::buffa::EnumValue<super::super::ModifyActionTaken>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for DryRunResultView<'a> {
+            type Owned = super::super::DryRunResult;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.admissible = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.rejection.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.rejection = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::ErrorDetailView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.evaluated_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.evaluated_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.replays_earlier_request = ::buffa::types::decode_bool(
+                            &mut cur,
+                        )?;
+                    }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.modify_action = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.holds
+                            .push(
+                                <super::super::__buffa::view::DryRunHoldView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.orders
+                            .push(
+                                <super::super::__buffa::view::DryRunOrderEffectView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.triggers
+                            .push(
+                                <super::super::__buffa::view::DryRunTriggerEffectView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    7u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.ended_order_list_ids.reserve(payload.len() / 8usize);
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.ended_order_list_ids
+                                    .push(::buffa::types::decode_fixed64(&mut pcur)?);
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Fixed64
+                        {
+                            view.ended_order_list_ids
+                                .push(::buffa::types::decode_fixed64(&mut cur)?);
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.unplaced_legs
+                            .push(
+                                <super::super::__buffa::view::DryRunUnplacedLegView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.market_checks
+                            .push(
+                                <super::super::__buffa::view::MarketCheckView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DryRunResult,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::DryRunResult,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::DryRunResult {
+                    admissible: self.admissible,
+                    rejection: match self.rejection.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::ErrorDetail,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    evaluated_at: match self.evaluated_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    holds: self
+                        .holds
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    orders: self
+                        .orders
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    triggers: self
+                        .triggers
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    ended_order_list_ids: self.ended_order_list_ids.to_vec(),
+                    unplaced_legs: self
+                        .unplaced_legs
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    market_checks: self
+                        .market_checks
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    replays_earlier_request: self.replays_earlier_request,
+                    modify_action: self.modify_action,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for DryRunResultView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.admissible {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.rejection.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.rejection.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.evaluated_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.evaluated_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.holds {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.orders {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.triggers {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.ended_order_list_ids.is_empty() {
+                    let payload: u32 = self.ended_order_list_ids.len() as u32
+                        * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
+                }
+                for v in &self.unplaced_legs {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.market_checks {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.replays_earlier_request {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                {
+                    let val = self.modify_action.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.admissible {
+                    ::buffa::types::put_bool_field(1u32, self.admissible, buf);
+                }
+                if self.rejection.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.rejection.write_to(__cache, buf);
+                }
+                if self.evaluated_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.evaluated_at.write_to(__cache, buf);
+                }
+                for v in &self.holds {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.orders {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.triggers {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if !self.ended_order_list_ids.is_empty() {
+                    let payload: u32 = self.ended_order_list_ids.len() as u32
+                        * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                    ::buffa::types::put_len_delimited_header(7u32, payload, buf);
+                    for &v in &self.ended_order_list_ids {
+                        ::buffa::types::encode_fixed64(v, buf);
+                    }
+                }
+                for v in &self.unplaced_legs {
+                    ::buffa::types::put_len_delimited_header(
+                        8u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.market_checks {
+                    ::buffa::types::put_len_delimited_header(
+                        9u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.replays_earlier_request {
+                    ::buffa::types::put_bool_field(
+                        10u32,
+                        self.replays_earlier_request,
+                        buf,
+                    );
+                }
+                {
+                    let val = self.modify_action.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(11u32, val, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for DryRunResultView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if self.admissible {
+                    __map.serialize_entry("admissible", &self.admissible)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.rejection.as_option()
+                    {
+                        __map.serialize_entry("rejection", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .evaluated_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("evaluatedAt", __v)?;
+                    }
+                }
+                if !self.holds.is_empty() {
+                    __map.serialize_entry("holds", &*self.holds)?;
+                }
+                if !self.orders.is_empty() {
+                    __map.serialize_entry("orders", &*self.orders)?;
+                }
+                if !self.triggers.is_empty() {
+                    __map.serialize_entry("triggers", &*self.triggers)?;
+                }
+                if !self.ended_order_list_ids.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "endedOrderListIds",
+                            &::buffa::json_helpers::RepeatedJson(
+                                &self.ended_order_list_ids,
+                            ),
+                        )?;
+                }
+                if !self.unplaced_legs.is_empty() {
+                    __map.serialize_entry("unplacedLegs", &*self.unplaced_legs)?;
+                }
+                if !self.market_checks.is_empty() {
+                    __map.serialize_entry("marketChecks", &*self.market_checks)?;
+                }
+                if self.replays_earlier_request {
+                    __map
+                        .serialize_entry(
+                            "replaysEarlierRequest",
+                            &self.replays_earlier_request,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.modify_action,
+                ) {
+                    __map.serialize_entry("modifyAction", &self.modify_action)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for DryRunResultView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "DryRunResult";
+            const FULL_NAME: &'static str = "orders.v1.DryRunResult";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunResult";
+        }
+        ::buffa::impl_default_view_instance!(DryRunResultView);
+        ::buffa::impl_view_reborrow!(DryRunResultView);
+        /** Self-contained, `'static` owned view of a `DryRunResult` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`DryRunResultView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`DryRunResultView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct DryRunResultOwnedView(::buffa::OwnedView<DryRunResultView<'static>>);
+        impl DryRunResultOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunResultOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunResultOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::DryRunResult,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunResultOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`DryRunResultView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &DryRunResultView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DryRunResult,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// True when a submit at `evaluated_at` would pass every check this answer
+            /// reports. A market check whose result is `NOT_CHECKED` or `AT_RISK` does
+            /// not make it false.
+            ///
+            /// Field 1: `admissible`
+            #[must_use]
+            pub fn admissible(&self) -> bool {
+                self.0.reborrow().admissible
+            }
+            /// The refusal a submit would receive, with the same code. Omitted when
+            /// `admissible` is true.
+            ///
+            /// Field 2: `rejection`
+            #[must_use]
+            pub fn rejection(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::ErrorDetailView<'_>,
+            > {
+                &self.0.reborrow().rejection
+            }
+            /// When the evaluation ran.
+            ///
+            /// Field 3: `evaluated_at`
+            #[must_use]
+            pub fn evaluated_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().evaluated_at
+            }
+            /// Per asset, what a submit would take from and give back to the free
+            /// balance: the order's or trigger's own reserve and, for an order with
+            /// attached take-profit, stop-loss or trailing-stop legs, the funds those
+            /// legs keep for their exit orders, which can be in the pair's other asset
+            /// (a SELL order's buy-back legs keep the quote asset). Every asset the
+            /// order or trigger and its legs hold is listed, with zero amounts when the
+            /// submit leaves it unchanged. Empty when `admissible` is false.
+            ///
+            /// Field 4: `holds`
+            #[must_use]
+            pub fn holds(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::DryRunHoldView<'_>,
+            > {
+                &self.0.reborrow().holds
+            }
+            /// Orders a submit would amend, replace or end.
+            ///
+            /// Field 5: `orders`
+            #[must_use]
+            pub fn orders(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::DryRunOrderEffectView<'_>,
+            > {
+                &self.0.reborrow().orders
+            }
+            /// Triggers, take-profit, stop-loss and trailing-stop legs included, a
+            /// submit would end, move, replace, keep, change, pause, resume or install.
+            ///
+            /// Field 6: `triggers`
+            #[must_use]
+            pub fn triggers(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::DryRunTriggerEffectView<'_>,
+            > {
+                &self.0.reborrow().triggers
+            }
+            /// Order lists a submit would end. Always empty for ModifyOrder: an order
+            /// list's orders take no modify, which is refused with
+            /// ERROR_CODE_ORDER_LIST_MEMBER_NOT_MODIFIABLE.
+            ///
+            /// Field 7: `ended_order_list_ids`
+            #[must_use]
+            pub fn ended_order_list_ids(&self) -> &::buffa::RepeatedView<'_, u64> {
+                &self.0.reborrow().ended_order_list_ids
+            }
+            /// Attached legs the request declares that a submit would never place.
+            ///
+            /// Field 8: `unplaced_legs`
+            #[must_use]
+            pub fn unplaced_legs(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::DryRunUnplacedLegView<'_>,
+            > {
+                &self.0.reborrow().unplaced_legs
+            }
+            /// Checks against recently published market prices, and of a trigger's
+            /// state, in the order a submit meets them. Each says which price it used
+            /// and when that price was published; the exchange decides again when a
+            /// submit arrives.
+            ///
+            /// Field 9: `market_checks`
+            #[must_use]
+            pub fn market_checks(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::MarketCheckView<'_>,
+            > {
+                &self.0.reborrow().market_checks
+            }
+            /// True when `request_id` names an earlier request: a submit would return
+            /// that request's result and change nothing.
+            ///
+            /// Field 10: `replays_earlier_request`
+            #[must_use]
+            pub fn replays_earlier_request(&self) -> bool {
+                self.0.reborrow().replays_earlier_request
+            }
+            /// The action a modification would take. Set only when `admissible` is
+            /// true.
+            ///
+            /// Field 11: `modify_action`
+            #[must_use]
+            pub fn modify_action(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::ModifyActionTaken> {
+                self.0.reborrow().modify_action
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<DryRunResultView<'static>>>
+        for DryRunResultOwnedView {
+            fn from(inner: ::buffa::OwnedView<DryRunResultView<'static>>) -> Self {
+                DryRunResultOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<DryRunResultOwnedView>
+        for ::buffa::OwnedView<DryRunResultView<'static>> {
+            fn from(wrapper: DryRunResultOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<DryRunResultView<'static>>>
+        for DryRunResultOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<DryRunResultView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::DryRunResult {
+            type View<'a> = DryRunResultView<'a>;
+            type ViewHandle = DryRunResultOwnedView;
+        }
+        impl ::serde::Serialize for DryRunResultOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// DryRunHold is what a submit would take from and give back to the free
+        /// balance of one asset, if nothing fills before the change applies.
+        #[derive(Clone, Debug, Default)]
+        pub struct DryRunHoldView<'a> {
+            /// Asset identifier from GetSpotConfig.
+            ///
+            /// Field 1: `asset_id`
+            pub asset_id: u32,
+            /// Taken from the free balance: when the submit is accepted, and when the
+            /// change applies if it then takes more than it gives back. Encoded as a
+            /// decimal string in asset units.
+            ///
+            /// Field 2: `reserve`
+            pub reserve: &'a str,
+            /// The part of `reserve` held for the most fee the order can pay. Zero for
+            /// the funds attached legs keep and for an attached leg's exit order, whose
+            /// amounts are not split. Encoded as a decimal string in asset units.
+            ///
+            /// Field 3: `fee_reserve`
+            pub fee_reserve: &'a str,
+            /// Given back to the free balance when the change applies, net of what it
+            /// then takes. An attached leg's exit order settles its reserve with the
+            /// funds its legs keep: what the change frees beyond what those funds must
+            /// still cover is given back here, and what they then lack is taken in
+            /// `reserve`. Encoded as a decimal string in asset units.
+            ///
+            /// Field 4: `release`
+            pub release: &'a str,
+            /// The part of `release` that was held for fees. Zero where `fee_reserve`
+            /// is not split. Encoded as a decimal string in asset units.
+            ///
+            /// Field 5: `fee_release`
+            pub fee_release: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for DryRunHoldView<'a> {
+            type Owned = super::super::DryRunHold;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.reserve = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.fee_reserve = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.release = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.fee_release = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::DryRunHold, ::buffa::DecodeError> {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<super::super::DryRunHold, ::buffa::DecodeError> {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::DryRunHold {
+                    asset_id: self.asset_id,
+                    reserve: self.reserve.to_string(),
+                    fee_reserve: self.fee_reserve.to_string(),
+                    release: self.release.to_string(),
+                    fee_release: self.fee_release.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for DryRunHoldView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                if !self.reserve.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.reserve) as u32;
+                }
+                if !self.fee_reserve.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.fee_reserve)
+                                as u32;
+                }
+                if !self.release.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.release) as u32;
+                }
+                if !self.fee_release.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.fee_release)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+                }
+                if !self.reserve.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.reserve, buf);
+                }
+                if !self.fee_reserve.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.fee_reserve, buf);
+                }
+                if !self.release.is_empty() {
+                    ::buffa::types::put_string_field(4u32, &self.release, buf);
+                }
+                if !self.fee_release.is_empty() {
+                    ::buffa::types::put_string_field(5u32, &self.fee_release, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for DryRunHoldView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.reserve) {
+                    __map.serialize_entry("reserve", self.reserve)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.fee_reserve) {
+                    __map.serialize_entry("feeReserve", self.fee_reserve)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.release) {
+                    __map.serialize_entry("release", self.release)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.fee_release) {
+                    __map.serialize_entry("feeRelease", self.fee_release)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for DryRunHoldView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "DryRunHold";
+            const FULL_NAME: &'static str = "orders.v1.DryRunHold";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunHold";
+        }
+        ::buffa::impl_default_view_instance!(DryRunHoldView);
+        ::buffa::impl_view_reborrow!(DryRunHoldView);
+        /** Self-contained, `'static` owned view of a `DryRunHold` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`DryRunHoldView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`DryRunHoldView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct DryRunHoldOwnedView(::buffa::OwnedView<DryRunHoldView<'static>>);
+        impl DryRunHoldOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunHoldOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunHoldOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::DryRunHold,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunHoldOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`DryRunHoldView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &DryRunHoldView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::DryRunHold, ::buffa::DecodeError> {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Asset identifier from GetSpotConfig.
+            ///
+            /// Field 1: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Taken from the free balance: when the submit is accepted, and when the
+            /// change applies if it then takes more than it gives back. Encoded as a
+            /// decimal string in asset units.
+            ///
+            /// Field 2: `reserve`
+            #[must_use]
+            pub fn reserve(&self) -> &'_ str {
+                self.0.reborrow().reserve
+            }
+            /// The part of `reserve` held for the most fee the order can pay. Zero for
+            /// the funds attached legs keep and for an attached leg's exit order, whose
+            /// amounts are not split. Encoded as a decimal string in asset units.
+            ///
+            /// Field 3: `fee_reserve`
+            #[must_use]
+            pub fn fee_reserve(&self) -> &'_ str {
+                self.0.reborrow().fee_reserve
+            }
+            /// Given back to the free balance when the change applies, net of what it
+            /// then takes. An attached leg's exit order settles its reserve with the
+            /// funds its legs keep: what the change frees beyond what those funds must
+            /// still cover is given back here, and what they then lack is taken in
+            /// `reserve`. Encoded as a decimal string in asset units.
+            ///
+            /// Field 4: `release`
+            #[must_use]
+            pub fn release(&self) -> &'_ str {
+                self.0.reborrow().release
+            }
+            /// The part of `release` that was held for fees. Zero where `fee_reserve`
+            /// is not split. Encoded as a decimal string in asset units.
+            ///
+            /// Field 5: `fee_release`
+            #[must_use]
+            pub fn fee_release(&self) -> &'_ str {
+                self.0.reborrow().fee_release
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<DryRunHoldView<'static>>>
+        for DryRunHoldOwnedView {
+            fn from(inner: ::buffa::OwnedView<DryRunHoldView<'static>>) -> Self {
+                DryRunHoldOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<DryRunHoldOwnedView>
+        for ::buffa::OwnedView<DryRunHoldView<'static>> {
+            fn from(wrapper: DryRunHoldOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<DryRunHoldView<'static>>>
+        for DryRunHoldOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<DryRunHoldView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::DryRunHold {
+            type View<'a> = DryRunHoldView<'a>;
+            type ViewHandle = DryRunHoldOwnedView;
+        }
+        impl ::serde::Serialize for DryRunHoldOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// DryRunOrderEffect is what a submit would do to one order.
+        #[derive(Clone, Debug, Default)]
+        pub struct DryRunOrderEffectView<'a> {
+            /// Public order ID.
+            ///
+            /// Field 1: `order_id`
+            pub order_id: u64,
+            /// What a submit would do to it.
+            ///
+            /// Field 2: `effect`
+            pub effect: ::buffa::EnumValue<super::super::dry_run_order_effect::Effect>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for DryRunOrderEffectView<'a> {
+            type Owned = super::super::DryRunOrderEffect;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.order_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.effect = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DryRunOrderEffect,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::DryRunOrderEffect,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::DryRunOrderEffect {
+                    order_id: self.order_id,
+                    effect: self.effect,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for DryRunOrderEffectView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.order_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                {
+                    let val = self.effect.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.order_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.order_id, buf);
+                }
+                {
+                    let val = self.effect.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for DryRunOrderEffectView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.order_id) {
+                    __map
+                        .serialize_entry(
+                            "orderId",
+                            &::buffa::json_helpers::ProtoJson(&self.order_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.effect) {
+                    __map.serialize_entry("effect", &self.effect)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for DryRunOrderEffectView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "DryRunOrderEffect";
+            const FULL_NAME: &'static str = "orders.v1.DryRunOrderEffect";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunOrderEffect";
+        }
+        ::buffa::impl_default_view_instance!(DryRunOrderEffectView);
+        ::buffa::impl_view_reborrow!(DryRunOrderEffectView);
+        /** Self-contained, `'static` owned view of a `DryRunOrderEffect` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`DryRunOrderEffectView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`DryRunOrderEffectView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct DryRunOrderEffectOwnedView(
+            ::buffa::OwnedView<DryRunOrderEffectView<'static>>,
+        );
+        impl DryRunOrderEffectOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunOrderEffectOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunOrderEffectOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::DryRunOrderEffect,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunOrderEffectOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`DryRunOrderEffectView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &DryRunOrderEffectView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DryRunOrderEffect,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public order ID.
+            ///
+            /// Field 1: `order_id`
+            #[must_use]
+            pub fn order_id(&self) -> u64 {
+                self.0.reborrow().order_id
+            }
+            /// What a submit would do to it.
+            ///
+            /// Field 2: `effect`
+            #[must_use]
+            pub fn effect(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::dry_run_order_effect::Effect> {
+                self.0.reborrow().effect
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<DryRunOrderEffectView<'static>>>
+        for DryRunOrderEffectOwnedView {
+            fn from(inner: ::buffa::OwnedView<DryRunOrderEffectView<'static>>) -> Self {
+                DryRunOrderEffectOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<DryRunOrderEffectOwnedView>
+        for ::buffa::OwnedView<DryRunOrderEffectView<'static>> {
+            fn from(wrapper: DryRunOrderEffectOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<DryRunOrderEffectView<'static>>>
+        for DryRunOrderEffectOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<DryRunOrderEffectView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::DryRunOrderEffect {
+            type View<'a> = DryRunOrderEffectView<'a>;
+            type ViewHandle = DryRunOrderEffectOwnedView;
+        }
+        impl ::serde::Serialize for DryRunOrderEffectOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// DryRunTriggerEffect is what a submit would do to one trigger: a
+        /// take-profit, stop-loss or trailing-stop leg, or a standalone trigger.
+        #[derive(Clone, Debug, Default)]
+        pub struct DryRunTriggerEffectView<'a> {
+            /// Public trigger ID. Zero when `effect` is `INSTALLED`.
+            ///
+            /// Field 1: `trigger_id`
+            pub trigger_id: u64,
+            /// What a submit would do to it.
+            ///
+            /// Field 2: `effect`
+            pub effect: ::buffa::EnumValue<super::super::dry_run_trigger_effect::Effect>,
+            /// The attached leg's kind. Unset for a standalone trigger.
+            ///
+            /// Field 3: `leg`
+            pub leg: ::buffa::EnumValue<super::super::dry_run_trigger_effect::Leg>,
+            /// True when the effect happens only if the order is still unfilled when
+            /// the submit applies.
+            ///
+            /// Field 4: `if_unfilled`
+            pub if_unfilled: bool,
+            /// True when the leg keeps its pause state, paused or not. False when
+            /// `effect` is `REPLACED`: the new leg that takes its place is never
+            /// paused, so a paused leg becomes active again. Read the leg's status to
+            /// know whether it is paused now.
+            ///
+            /// Field 5: `pause_kept`
+            pub pause_kept: bool,
+            /// For an installed leg, the leg it replaces. Zero when `effect` is not
+            /// `INSTALLED`.
+            ///
+            /// Field 6: `replaces_trigger_id`
+            pub replaces_trigger_id: u64,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for DryRunTriggerEffectView<'a> {
+            type Owned = super::super::DryRunTriggerEffect;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.trigger_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.effect = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.leg = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.if_unfilled = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pause_kept = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.replaces_trigger_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DryRunTriggerEffect,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::DryRunTriggerEffect,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::DryRunTriggerEffect {
+                    trigger_id: self.trigger_id,
+                    effect: self.effect,
+                    leg: self.leg,
+                    if_unfilled: self.if_unfilled,
+                    pause_kept: self.pause_kept,
+                    replaces_trigger_id: self.replaces_trigger_id,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for DryRunTriggerEffectView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.trigger_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                {
+                    let val = self.effect.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                {
+                    let val = self.leg.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.if_unfilled {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.pause_kept {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.replaces_trigger_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.trigger_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.trigger_id, buf);
+                }
+                {
+                    let val = self.effect.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                {
+                    let val = self.leg.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                if self.if_unfilled {
+                    ::buffa::types::put_bool_field(4u32, self.if_unfilled, buf);
+                }
+                if self.pause_kept {
+                    ::buffa::types::put_bool_field(5u32, self.pause_kept, buf);
+                }
+                if self.replaces_trigger_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        6u32,
+                        self.replaces_trigger_id,
+                        buf,
+                    );
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for DryRunTriggerEffectView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.trigger_id) {
+                    __map
+                        .serialize_entry(
+                            "triggerId",
+                            &::buffa::json_helpers::ProtoJson(&self.trigger_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.effect) {
+                    __map.serialize_entry("effect", &self.effect)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.leg) {
+                    __map.serialize_entry("leg", &self.leg)?;
+                }
+                if self.if_unfilled {
+                    __map.serialize_entry("ifUnfilled", &self.if_unfilled)?;
+                }
+                if self.pause_kept {
+                    __map.serialize_entry("pauseKept", &self.pause_kept)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.replaces_trigger_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "replacesTriggerId",
+                            &::buffa::json_helpers::ProtoJson(&self.replaces_trigger_id),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for DryRunTriggerEffectView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "DryRunTriggerEffect";
+            const FULL_NAME: &'static str = "orders.v1.DryRunTriggerEffect";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunTriggerEffect";
+        }
+        ::buffa::impl_default_view_instance!(DryRunTriggerEffectView);
+        ::buffa::impl_view_reborrow!(DryRunTriggerEffectView);
+        /** Self-contained, `'static` owned view of a `DryRunTriggerEffect` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`DryRunTriggerEffectView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`DryRunTriggerEffectView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct DryRunTriggerEffectOwnedView(
+            ::buffa::OwnedView<DryRunTriggerEffectView<'static>>,
+        );
+        impl DryRunTriggerEffectOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunTriggerEffectOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunTriggerEffectOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::DryRunTriggerEffect,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunTriggerEffectOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`DryRunTriggerEffectView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &DryRunTriggerEffectView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DryRunTriggerEffect,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public trigger ID. Zero when `effect` is `INSTALLED`.
+            ///
+            /// Field 1: `trigger_id`
+            #[must_use]
+            pub fn trigger_id(&self) -> u64 {
+                self.0.reborrow().trigger_id
+            }
+            /// What a submit would do to it.
+            ///
+            /// Field 2: `effect`
+            #[must_use]
+            pub fn effect(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::dry_run_trigger_effect::Effect> {
+                self.0.reborrow().effect
+            }
+            /// The attached leg's kind. Unset for a standalone trigger.
+            ///
+            /// Field 3: `leg`
+            #[must_use]
+            pub fn leg(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::dry_run_trigger_effect::Leg> {
+                self.0.reborrow().leg
+            }
+            /// True when the effect happens only if the order is still unfilled when
+            /// the submit applies.
+            ///
+            /// Field 4: `if_unfilled`
+            #[must_use]
+            pub fn if_unfilled(&self) -> bool {
+                self.0.reborrow().if_unfilled
+            }
+            /// True when the leg keeps its pause state, paused or not. False when
+            /// `effect` is `REPLACED`: the new leg that takes its place is never
+            /// paused, so a paused leg becomes active again. Read the leg's status to
+            /// know whether it is paused now.
+            ///
+            /// Field 5: `pause_kept`
+            #[must_use]
+            pub fn pause_kept(&self) -> bool {
+                self.0.reborrow().pause_kept
+            }
+            /// For an installed leg, the leg it replaces. Zero when `effect` is not
+            /// `INSTALLED`.
+            ///
+            /// Field 6: `replaces_trigger_id`
+            #[must_use]
+            pub fn replaces_trigger_id(&self) -> u64 {
+                self.0.reborrow().replaces_trigger_id
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<DryRunTriggerEffectView<'static>>>
+        for DryRunTriggerEffectOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<DryRunTriggerEffectView<'static>>,
+            ) -> Self {
+                DryRunTriggerEffectOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<DryRunTriggerEffectOwnedView>
+        for ::buffa::OwnedView<DryRunTriggerEffectView<'static>> {
+            fn from(wrapper: DryRunTriggerEffectOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<DryRunTriggerEffectView<'static>>>
+        for DryRunTriggerEffectOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<DryRunTriggerEffectView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::DryRunTriggerEffect {
+            type View<'a> = DryRunTriggerEffectView<'a>;
+            type ViewHandle = DryRunTriggerEffectOwnedView;
+        }
+        impl ::serde::Serialize for DryRunTriggerEffectOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// DryRunUnplacedLeg is an attached leg a submit would never place.
+        #[derive(Clone, Debug, Default)]
+        pub struct DryRunUnplacedLegView<'a> {
+            /// The leg's kind.
+            ///
+            /// Field 1: `leg`
+            pub leg: ::buffa::EnumValue<super::super::dry_run_trigger_effect::Leg>,
+            /// Why a submit would never place it: the code a submit refusing it
+            /// returns.
+            ///
+            /// Field 2: `code`
+            pub code: ::buffa::EnumValue<super::super::ErrorCode>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for DryRunUnplacedLegView<'a> {
+            type Owned = super::super::DryRunUnplacedLeg;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.leg = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.code = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DryRunUnplacedLeg,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::DryRunUnplacedLeg,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::DryRunUnplacedLeg {
+                    leg: self.leg,
+                    code: self.code,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for DryRunUnplacedLegView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.leg.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                {
+                    let val = self.code.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.leg.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                {
+                    let val = self.code.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for DryRunUnplacedLegView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.leg) {
+                    __map.serialize_entry("leg", &self.leg)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.code) {
+                    __map.serialize_entry("code", &self.code)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for DryRunUnplacedLegView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "DryRunUnplacedLeg";
+            const FULL_NAME: &'static str = "orders.v1.DryRunUnplacedLeg";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunUnplacedLeg";
+        }
+        ::buffa::impl_default_view_instance!(DryRunUnplacedLegView);
+        ::buffa::impl_view_reborrow!(DryRunUnplacedLegView);
+        /** Self-contained, `'static` owned view of a `DryRunUnplacedLeg` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`DryRunUnplacedLegView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`DryRunUnplacedLegView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct DryRunUnplacedLegOwnedView(
+            ::buffa::OwnedView<DryRunUnplacedLegView<'static>>,
+        );
+        impl DryRunUnplacedLegOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunUnplacedLegOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunUnplacedLegOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::DryRunUnplacedLeg,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DryRunUnplacedLegOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`DryRunUnplacedLegView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &DryRunUnplacedLegView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DryRunUnplacedLeg,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The leg's kind.
+            ///
+            /// Field 1: `leg`
+            #[must_use]
+            pub fn leg(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::dry_run_trigger_effect::Leg> {
+                self.0.reborrow().leg
+            }
+            /// Why a submit would never place it: the code a submit refusing it
+            /// returns.
+            ///
+            /// Field 2: `code`
+            #[must_use]
+            pub fn code(&self) -> ::buffa::EnumValue<super::super::ErrorCode> {
+                self.0.reborrow().code
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<DryRunUnplacedLegView<'static>>>
+        for DryRunUnplacedLegOwnedView {
+            fn from(inner: ::buffa::OwnedView<DryRunUnplacedLegView<'static>>) -> Self {
+                DryRunUnplacedLegOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<DryRunUnplacedLegOwnedView>
+        for ::buffa::OwnedView<DryRunUnplacedLegView<'static>> {
+            fn from(wrapper: DryRunUnplacedLegOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<DryRunUnplacedLegView<'static>>>
+        for DryRunUnplacedLegOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<DryRunUnplacedLegView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::DryRunUnplacedLeg {
+            type View<'a> = DryRunUnplacedLegView<'a>;
+            type ViewHandle = DryRunUnplacedLegOwnedView;
+        }
+        impl ::serde::Serialize for DryRunUnplacedLegOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// MarketCheck is a check against a recently published market price that a
+        /// submit meets when it reaches the order book.
+        #[derive(Clone, Debug, Default)]
+        pub struct MarketCheckView<'a> {
+            /// What is checked.
+            ///
+            /// Field 1: `kind`
+            pub kind: ::buffa::EnumValue<super::super::market_check::Kind>,
+            /// The check's result.
+            ///
+            /// Field 2: `result`
+            pub result: ::buffa::EnumValue<super::super::market_check::Result>,
+            /// The price the check used, in quote units scaled by 1e9: the band limit
+            /// or the best opposite price. Omitted when `result` is `NOT_CHECKED`.
+            ///
+            /// Field 3: `price_ticks`
+            pub price_ticks: ::core::option::Option<i64>,
+            /// When that price was published. Omitted when `result` is `NOT_CHECKED`.
+            ///
+            /// Field 4: `observed_at`
+            pub observed_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for MarketCheckView<'a> {
+            type Owned = super::super::MarketCheck;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.kind = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.result = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.price_ticks = Some(::buffa::types::decode_int64(&mut cur)?);
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.observed_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.observed_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::MarketCheck,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::MarketCheck,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::MarketCheck {
+                    kind: self.kind,
+                    result: self.result,
+                    price_ticks: self.price_ticks,
+                    observed_at: match self.observed_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for MarketCheckView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.kind.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                {
+                    let val = self.result.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if let Some(v) = self.price_ticks {
+                    size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
+                }
+                if self.observed_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.observed_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.kind.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                {
+                    let val = self.result.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                if let Some(v) = self.price_ticks {
+                    ::buffa::types::put_int64_field(3u32, v, buf);
+                }
+                if self.observed_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.observed_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for MarketCheckView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.kind) {
+                    __map.serialize_entry("kind", &self.kind)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.result) {
+                    __map.serialize_entry("result", &self.result)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.price_ticks {
+                    __map
+                        .serialize_entry(
+                            "priceTicks",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .observed_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("observedAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for MarketCheckView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "MarketCheck";
+            const FULL_NAME: &'static str = "orders.v1.MarketCheck";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.MarketCheck";
+        }
+        ::buffa::impl_default_view_instance!(MarketCheckView);
+        ::buffa::impl_view_reborrow!(MarketCheckView);
+        /** Self-contained, `'static` owned view of a `MarketCheck` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`MarketCheckView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`MarketCheckView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct MarketCheckOwnedView(::buffa::OwnedView<MarketCheckView<'static>>);
+        impl MarketCheckOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    MarketCheckOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    MarketCheckOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::MarketCheck,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    MarketCheckOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`MarketCheckView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &MarketCheckView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::MarketCheck,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// What is checked.
+            ///
+            /// Field 1: `kind`
+            #[must_use]
+            pub fn kind(&self) -> ::buffa::EnumValue<super::super::market_check::Kind> {
+                self.0.reborrow().kind
+            }
+            /// The check's result.
+            ///
+            /// Field 2: `result`
+            #[must_use]
+            pub fn result(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::market_check::Result> {
+                self.0.reborrow().result
+            }
+            /// The price the check used, in quote units scaled by 1e9: the band limit
+            /// or the best opposite price. Omitted when `result` is `NOT_CHECKED`.
+            ///
+            /// Field 3: `price_ticks`
+            #[must_use]
+            pub fn price_ticks(&self) -> ::core::option::Option<i64> {
+                self.0.reborrow().price_ticks
+            }
+            /// When that price was published. Omitted when `result` is `NOT_CHECKED`.
+            ///
+            /// Field 4: `observed_at`
+            #[must_use]
+            pub fn observed_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().observed_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<MarketCheckView<'static>>>
+        for MarketCheckOwnedView {
+            fn from(inner: ::buffa::OwnedView<MarketCheckView<'static>>) -> Self {
+                MarketCheckOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<MarketCheckOwnedView>
+        for ::buffa::OwnedView<MarketCheckView<'static>> {
+            fn from(wrapper: MarketCheckOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<MarketCheckView<'static>>>
+        for MarketCheckOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<MarketCheckView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::MarketCheck {
+            type View<'a> = MarketCheckView<'a>;
+            type ViewHandle = MarketCheckOwnedView;
+        }
+        impl ::serde::Serialize for MarketCheckOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -51591,9 +58099,11 @@ pub mod __buffa {
             /// or below the order's filled quantity when the item applies ends the order
             /// with no successor, so no order takes this client order ID. At most 36
             /// ASCII characters using letters, digits, period, underscore, colon, slash,
-            /// or hyphen. A new identifier starting with the reserved prefix trg: is
-            /// refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger
-            /// placed may keep its own.
+            /// or hyphen. A new identifier starting with a reserved prefix, trg: or
+            /// liq:, is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a
+            /// trigger placed may keep its own. An item whose order's own client order
+            /// ID starts with liq: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID,
+            /// whatever it changes. That order can still be cancelled.
             ///
             /// Field 6: `new_client_order_id`
             pub new_client_order_id: &'a str,
@@ -52060,9 +58570,11 @@ pub mod __buffa {
             /// or below the order's filled quantity when the item applies ends the order
             /// with no successor, so no order takes this client order ID. At most 36
             /// ASCII characters using letters, digits, period, underscore, colon, slash,
-            /// or hyphen. A new identifier starting with the reserved prefix trg: is
-            /// refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger
-            /// placed may keep its own.
+            /// or hyphen. A new identifier starting with a reserved prefix, trg: or
+            /// liq:, is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a
+            /// trigger placed may keep its own. An item whose order's own client order
+            /// ID starts with liq: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID,
+            /// whatever it changes. That order can still be cancelled.
             ///
             /// Field 6: `new_client_order_id`
             #[must_use]
@@ -55788,7 +62300,10 @@ pub mod __buffa {
             }
         }
         /// OrderListOco is a take-profit and a stop-loss over one quantity, placed
-        /// together once the working order fully executes and settles. They then
+        /// together once the working order fully executes and settles. If DECREMENT
+        /// self-trade prevention of another order of the same root account reduced
+        /// the working order below that quantity, they cover what the working order
+        /// filled instead. They then
         /// behave as an OCO created with CreateOco: the first leg to reach its trigger
         /// price places its order for the remaining quantity; if that order fills only
         /// partly, the other leg, while it is still running, keeps protecting the rest.
@@ -56277,6 +62792,8 @@ pub mod __buffa {
                 super::super::__buffa::view::OrderListLimitView<'a>,
             >,
             /// Shared by both members. Defaults to EXPIRE_MAKER. DECREMENT is unavailable.
+            /// Another order of the same root account with DECREMENT can still reduce
+            /// the resting working order: see WAITING_WORKING and LIST_ENDED.
             ///
             /// Field 6: `stp_mode`
             pub stp_mode: ::buffa::EnumValue<super::super::SelfTradePreventionMode>,
@@ -56822,6 +63339,8 @@ pub mod __buffa {
                 &self.0.reborrow().working
             }
             /// Shared by both members. Defaults to EXPIRE_MAKER. DECREMENT is unavailable.
+            /// Another order of the same root account with DECREMENT can still reduce
+            /// the resting working order: see WAITING_WORKING and LIST_ENDED.
             ///
             /// Field 6: `stp_mode`
             #[must_use]
@@ -57305,6 +63824,25 @@ pub mod __buffa {
             ///
             /// Field 2: `order_list_id`
             pub order_list_id: u64,
+            /// True checks the cancel without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is canceled, fenced or released. Default false. A dry run is charged to
+            /// the account's trading read budget, never its cancel budget, and needs
+            /// only the spot read action; a refusal the cancel itself would get, the
+            /// trade action's included, is reported in `dry_run_result` with the same
+            /// code. The result lists the list in `ended_order_list_ids`, but a list
+            /// that already ended, which the cancel leaves as it is. Before the
+            /// pending order starts, it lists the working order as CANCELED; after,
+            /// the pending order, or for an OTOCO both legs of its OCO as ENDS. And
+            /// per asset what the free balance gets back once the cancel applies, if
+            /// nothing fills before. A member whose own cancel is already in flight
+            /// lists nothing more: the request sends no second cancel. The checks the
+            /// trading pair makes of a trigger are not evaluated (its TRIGGER_STATE
+            /// check is NOT_CHECKED): a leg that fired or ended at the trading pair
+            /// since is not seen.
+            ///
+            /// Field 3: `dry_run`
+            pub dry_run: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CancelOrderListRequestView<'a> {
@@ -57354,6 +63892,13 @@ pub mod __buffa {
                         )?;
                         view.order_list_id = ::buffa::types::decode_fixed64(&mut cur)?;
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.dry_run = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -57385,6 +63930,7 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::CancelOrderListRequest {
                     subaccount_id: self.subaccount_id,
                     order_list_id: self.order_list_id,
+                    dry_run: self.dry_run,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -57405,6 +63951,9 @@ pub mod __buffa {
                 if self.order_list_id != 0u64 {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if self.dry_run {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -57421,6 +63970,9 @@ pub mod __buffa {
                 }
                 if self.order_list_id != 0u64 {
                     ::buffa::types::put_fixed64_field(2u32, self.order_list_id, buf);
+                }
+                if self.dry_run {
+                    ::buffa::types::put_bool_field(3u32, self.dry_run, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -57456,6 +64008,9 @@ pub mod __buffa {
                             "orderListId",
                             &::buffa::json_helpers::ProtoJson(&self.order_list_id),
                         )?;
+                }
+                if self.dry_run {
+                    __map.serialize_entry("dryRun", &self.dry_run)?;
                 }
                 __map.end()
             }
@@ -57567,6 +64122,28 @@ pub mod __buffa {
             pub fn order_list_id(&self) -> u64 {
                 self.0.reborrow().order_list_id
             }
+            /// True checks the cancel without making it: the response's
+            /// `dry_run_result` says what the same request would do now, and nothing
+            /// is canceled, fenced or released. Default false. A dry run is charged to
+            /// the account's trading read budget, never its cancel budget, and needs
+            /// only the spot read action; a refusal the cancel itself would get, the
+            /// trade action's included, is reported in `dry_run_result` with the same
+            /// code. The result lists the list in `ended_order_list_ids`, but a list
+            /// that already ended, which the cancel leaves as it is. Before the
+            /// pending order starts, it lists the working order as CANCELED; after,
+            /// the pending order, or for an OTOCO both legs of its OCO as ENDS. And
+            /// per asset what the free balance gets back once the cancel applies, if
+            /// nothing fills before. A member whose own cancel is already in flight
+            /// lists nothing more: the request sends no second cancel. The checks the
+            /// trading pair makes of a trigger are not evaluated (its TRIGGER_STATE
+            /// check is NOT_CHECKED): a leg that fired or ended at the trading pair
+            /// since is not seen.
+            ///
+            /// Field 3: `dry_run`
+            #[must_use]
+            pub fn dry_run(&self) -> bool {
+                self.0.reborrow().dry_run
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<CancelOrderListRequestView<'static>>,
@@ -57639,6 +64216,13 @@ pub mod __buffa {
             ///
             /// Field 8: `client_list_id`
             pub client_list_id: &'a str,
+            /// What the cancel would do. Set only when the request set `dry_run`;
+            /// the other fields but `order_list_id` are then empty.
+            ///
+            /// Field 9: `dry_run_result`
+            pub dry_run_result: ::buffa::MessageFieldView<
+                super::super::__buffa::view::DryRunResultView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CancelOrderListResponseView<'a> {
@@ -57732,6 +64316,31 @@ pub mod __buffa {
                         )?;
                         view.client_list_id = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.dry_run_result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.dry_run_result = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::DryRunResultView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -57769,6 +64378,14 @@ pub mod __buffa {
                     symbol_id: self.symbol_id,
                     updated_at_ts_ns: self.updated_at_ts_ns,
                     client_list_id: self.client_list_id.to_string(),
+                    dry_run_result: match self.dry_run_result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::DryRunResult,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -57779,7 +64396,7 @@ pub mod __buffa {
         }
         impl<'a> ::buffa::ViewEncode<'a> for CancelOrderListResponseView<'a> {
             #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
@@ -57820,13 +64437,21 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.client_list_id)
                                 as u32;
                 }
+                if self.dry_run_result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.dry_run_result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
             #[allow(clippy::needless_borrow)]
             fn write_to(
                 &self,
-                _cache: &mut ::buffa::SizeCache,
+                __cache: &mut ::buffa::SizeCache,
                 buf: &mut impl ::buffa::bytes::BufMut,
             ) {
                 #[allow(unused_imports)]
@@ -57857,6 +64482,14 @@ pub mod __buffa {
                 }
                 if !self.client_list_id.is_empty() {
                     ::buffa::types::put_string_field(8u32, &self.client_list_id, buf);
+                }
+                if self.dry_run_result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        9u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.dry_run_result.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -57922,6 +64555,14 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.client_list_id) {
                     __map.serialize_entry("clientListId", self.client_list_id)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .dry_run_result
+                        .as_option()
+                    {
+                        __map.serialize_entry("dryRunResult", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -58077,6 +64718,18 @@ pub mod __buffa {
             pub fn client_list_id(&self) -> &'_ str {
                 self.0.reborrow().client_list_id
             }
+            /// What the cancel would do. Set only when the request set `dry_run`;
+            /// the other fields but `order_list_id` are then empty.
+            ///
+            /// Field 9: `dry_run_result`
+            #[must_use]
+            pub fn dry_run_result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::DryRunResultView<'_>,
+            > {
+                &self.0.reborrow().dry_run_result
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<CancelOrderListResponseView<'static>>,
@@ -58107,6 +64760,407 @@ pub mod __buffa {
             type ViewHandle = CancelOrderListResponseOwnedView;
         }
         impl ::serde::Serialize for CancelOrderListResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// Fill is one fill of an order.
+        #[derive(Clone, Debug, Default)]
+        pub struct FillView<'a> {
+            /// The match's identifier, equal to the trade's match_id in the Orders
+            /// API's user trades.
+            ///
+            /// Field 1: `match_id`
+            pub match_id: u64,
+            /// The fill's ordinal among this order's fills, from 1.
+            ///
+            /// Field 2: `ordinal`
+            pub ordinal: u32,
+            /// Maker, taker or auction participant.
+            ///
+            /// Field 3: `role`
+            pub role: ::buffa::EnumValue<super::super::fill::Role>,
+            /// Filled quantity, scaled by the pair's base_quantity_scale from
+            /// GetSpotConfig for the order's symbol_id.
+            ///
+            /// Field 4: `qty_scaled`
+            pub qty_scaled: i64,
+            /// Fill price, in quote units scaled by 1e9.
+            ///
+            /// Field 5: `price_ticks`
+            pub price_ticks: i64,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for FillView<'a> {
+            type Owned = super::super::Fill;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.match_id = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.ordinal = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.role = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.qty_scaled = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.price_ticks = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::Fill, ::buffa::DecodeError> {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<super::super::Fill, ::buffa::DecodeError> {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::Fill {
+                    match_id: self.match_id,
+                    ordinal: self.ordinal,
+                    role: self.role,
+                    qty_scaled: self.qty_scaled,
+                    price_ticks: self.price_ticks,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for FillView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.match_id != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.match_id) as u32;
+                }
+                if self.ordinal != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.ordinal) as u32;
+                }
+                {
+                    let val = self.role.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.qty_scaled != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.qty_scaled) as u32;
+                }
+                if self.price_ticks != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.price_ticks) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.match_id != 0u64 {
+                    ::buffa::types::put_uint64_field(1u32, self.match_id, buf);
+                }
+                if self.ordinal != 0u32 {
+                    ::buffa::types::put_uint32_field(2u32, self.ordinal, buf);
+                }
+                {
+                    let val = self.role.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                if self.qty_scaled != 0i64 {
+                    ::buffa::types::put_int64_field(4u32, self.qty_scaled, buf);
+                }
+                if self.price_ticks != 0i64 {
+                    ::buffa::types::put_int64_field(5u32, self.price_ticks, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for FillView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.match_id) {
+                    __map
+                        .serialize_entry(
+                            "matchId",
+                            &::buffa::json_helpers::ProtoJson(&self.match_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.ordinal) {
+                    __map
+                        .serialize_entry(
+                            "ordinal",
+                            &::buffa::json_helpers::ProtoJson(&self.ordinal),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.role) {
+                    __map.serialize_entry("role", &self.role)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.qty_scaled) {
+                    __map
+                        .serialize_entry(
+                            "qtyScaled",
+                            &::buffa::json_helpers::ProtoJson(&self.qty_scaled),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.price_ticks) {
+                    __map
+                        .serialize_entry(
+                            "priceTicks",
+                            &::buffa::json_helpers::ProtoJson(&self.price_ticks),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for FillView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "Fill";
+            const FULL_NAME: &'static str = "orders.v1.Fill";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.Fill";
+        }
+        ::buffa::impl_default_view_instance!(FillView);
+        ::buffa::impl_view_reborrow!(FillView);
+        /** Self-contained, `'static` owned view of a `Fill` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`FillView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`FillView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct FillOwnedView(::buffa::OwnedView<FillView<'static>>);
+        impl FillOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    FillOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    FillOwnedView(::buffa::OwnedView::decode_with_options(bytes, opts)?),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::Fill,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    FillOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`FillView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &FillView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::Fill, ::buffa::DecodeError> {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The match's identifier, equal to the trade's match_id in the Orders
+            /// API's user trades.
+            ///
+            /// Field 1: `match_id`
+            #[must_use]
+            pub fn match_id(&self) -> u64 {
+                self.0.reborrow().match_id
+            }
+            /// The fill's ordinal among this order's fills, from 1.
+            ///
+            /// Field 2: `ordinal`
+            #[must_use]
+            pub fn ordinal(&self) -> u32 {
+                self.0.reborrow().ordinal
+            }
+            /// Maker, taker or auction participant.
+            ///
+            /// Field 3: `role`
+            #[must_use]
+            pub fn role(&self) -> ::buffa::EnumValue<super::super::fill::Role> {
+                self.0.reborrow().role
+            }
+            /// Filled quantity, scaled by the pair's base_quantity_scale from
+            /// GetSpotConfig for the order's symbol_id.
+            ///
+            /// Field 4: `qty_scaled`
+            #[must_use]
+            pub fn qty_scaled(&self) -> i64 {
+                self.0.reborrow().qty_scaled
+            }
+            /// Fill price, in quote units scaled by 1e9.
+            ///
+            /// Field 5: `price_ticks`
+            #[must_use]
+            pub fn price_ticks(&self) -> i64 {
+                self.0.reborrow().price_ticks
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<FillView<'static>>>
+        for FillOwnedView {
+            fn from(inner: ::buffa::OwnedView<FillView<'static>>) -> Self {
+                FillOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<FillOwnedView>
+        for ::buffa::OwnedView<FillView<'static>> {
+            fn from(wrapper: FillOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<FillView<'static>>>
+        for FillOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<FillView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::Fill {
+            type View<'a> = FillView<'a>;
+            type ViewHandle = FillOwnedView;
+        }
+        impl ::serde::Serialize for FillOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -58610,10 +65664,12 @@ pub mod __buffa {
             /// Field 4: `trigger_id`
             pub trigger_id: ::core::option::Option<u64>,
             /// The leg's latest order: the one its latest fire created, or, after that
-            /// order was amended or replaced with ModifyOrder, the order working right
-            /// after the change (triggers.v1 EVENT_EXIT_MODIFIED). It keeps naming that
-            /// order once it ends; GetOpenOrders with the leg's trigger_id returns the
-            /// order working now, if any.
+            /// order was amended to a new quantity or replaced with ModifyOrder, or cut
+            /// by self-trade prevention in DECREMENT mode, the leg's order right after
+            /// the change, which may already have filled (triggers.v1
+            /// EVENT_EXIT_MODIFIED). It keeps naming that order once it ends;
+            /// GetOpenOrders with the leg's trigger_id returns the order working now, if
+            /// any.
             ///
             /// Field 5: `child_order_id`
             pub child_order_id: ::core::option::Option<u64>,
@@ -58972,10 +66028,12 @@ pub mod __buffa {
                 self.0.reborrow().trigger_id
             }
             /// The leg's latest order: the one its latest fire created, or, after that
-            /// order was amended or replaced with ModifyOrder, the order working right
-            /// after the change (triggers.v1 EVENT_EXIT_MODIFIED). It keeps naming that
-            /// order once it ends; GetOpenOrders with the leg's trigger_id returns the
-            /// order working now, if any.
+            /// order was amended to a new quantity or replaced with ModifyOrder, or cut
+            /// by self-trade prevention in DECREMENT mode, the leg's order right after
+            /// the change, which may already have filled (triggers.v1
+            /// EVENT_EXIT_MODIFIED). It keeps naming that order once it ends;
+            /// GetOpenOrders with the leg's trigger_id returns the order working now, if
+            /// any.
             ///
             /// Field 5: `child_order_id`
             #[must_use]
@@ -63968,10 +71026,11 @@ pub mod __buffa {
             ///
             /// Field 5: `side`
             pub side: ::buffa::EnumValue<super::super::Side>,
-            /// True if this fill was maker-side.
+            /// Execution role. An auction fill keeps its own side and match_id.
+            /// Its public print covers that ID in \[first_trade_id, last_trade_id\].
             ///
-            /// Field 6: `is_maker`
-            pub is_maker: bool,
+            /// Field 6: `liquidity`
+            pub liquidity: ::buffa::EnumValue<super::super::fill::Role>,
             /// Execution price in quote units scaled by 1e9.
             ///
             /// Field 7: `price_ticks`
@@ -64099,7 +71158,9 @@ pub mod __buffa {
                             tag,
                             ::buffa::encoding::WireType::Varint,
                         )?;
-                        view.is_maker = ::buffa::types::decode_bool(&mut cur)?;
+                        view.liquidity = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
                     }
                     7u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -64274,7 +71335,7 @@ pub mod __buffa {
                     match_id: self.match_id,
                     order_id: self.order_id,
                     side: self.side,
-                    is_maker: self.is_maker,
+                    liquidity: self.liquidity,
                     price_ticks: self.price_ticks,
                     qty_scaled: self.qty_scaled,
                     fee_amount_e18: match self.fee_amount_e18.as_option() {
@@ -64352,8 +71413,11 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
-                if self.is_maker {
-                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                {
+                    let val = self.liquidity.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
                 }
                 if self.price_ticks != 0i64 {
                     size
@@ -64442,8 +71506,11 @@ pub mod __buffa {
                         ::buffa::types::put_int32_field(5u32, val, buf);
                     }
                 }
-                if self.is_maker {
-                    ::buffa::types::put_bool_field(6u32, self.is_maker, buf);
+                {
+                    let val = self.liquidity.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(6u32, val, buf);
+                    }
                 }
                 if self.price_ticks != 0i64 {
                     ::buffa::types::put_int64_field(7u32, self.price_ticks, buf);
@@ -64543,8 +71610,10 @@ pub mod __buffa {
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.side) {
                     __map.serialize_entry("side", &self.side)?;
                 }
-                if self.is_maker {
-                    __map.serialize_entry("isMaker", &self.is_maker)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.liquidity,
+                ) {
+                    __map.serialize_entry("liquidity", &self.liquidity)?;
                 }
                 if !::buffa::json_helpers::skip_if::is_zero_i64(&self.price_ticks) {
                     __map
@@ -64730,12 +71799,13 @@ pub mod __buffa {
             pub fn side(&self) -> ::buffa::EnumValue<super::super::Side> {
                 self.0.reborrow().side
             }
-            /// True if this fill was maker-side.
+            /// Execution role. An auction fill keeps its own side and match_id.
+            /// Its public print covers that ID in \[first_trade_id, last_trade_id\].
             ///
-            /// Field 6: `is_maker`
+            /// Field 6: `liquidity`
             #[must_use]
-            pub fn is_maker(&self) -> bool {
-                self.0.reborrow().is_maker
+            pub fn liquidity(&self) -> ::buffa::EnumValue<super::super::fill::Role> {
+                self.0.reborrow().liquidity
             }
             /// Execution price in quote units scaled by 1e9.
             ///
@@ -72131,7 +79201,9 @@ pub mod __buffa {
             ///
             /// Field 13: `stp_mode`
             pub stp_mode: ::buffa::EnumValue<super::super::SelfTradePreventionMode>,
-            /// Refusal of the working member, activation, or submitted child.
+            /// Refusal of the working member, activation, or submitted child, or
+            /// DECREMENT self-trade prevention's end of the working member before it
+            /// filled completely.
             ///
             /// Field 14: `failure`
             pub failure: ::core::option::Option<
@@ -72149,7 +79221,7 @@ pub mod __buffa {
             ///
             /// Field 16: `funding_policy`
             pub funding_policy: ::buffa::EnumValue<super::super::OrderListFundingPolicy>,
-            /// Which step failed. Absent without a refusal.
+            /// Which step failed. Absent without a failure.
             ///
             /// Field 17: `failure_stage`
             pub failure_stage: ::core::option::Option<
@@ -73053,7 +80125,9 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::SelfTradePreventionMode> {
                 self.0.reborrow().stp_mode
             }
-            /// Refusal of the working member, activation, or submitted child.
+            /// Refusal of the working member, activation, or submitted child, or
+            /// DECREMENT self-trade prevention's end of the working member before it
+            /// filled completely.
             ///
             /// Field 14: `failure`
             #[must_use]
@@ -73082,7 +80156,7 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::OrderListFundingPolicy> {
                 self.0.reborrow().funding_policy
             }
-            /// Which step failed. Absent without a refusal.
+            /// Which step failed. Absent without a failure.
             ///
             /// Field 17: `failure_stage`
             #[must_use]
@@ -75725,6 +82799,12 @@ pub mod __buffa {
         reg.register_json_any(super::__BATCH_CREATE_ORDERS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__MODIFY_ORDER_REQUEST_JSON_ANY);
         reg.register_json_any(super::__MODIFY_ORDER_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__DRY_RUN_RESULT_JSON_ANY);
+        reg.register_json_any(super::__DRY_RUN_HOLD_JSON_ANY);
+        reg.register_json_any(super::__DRY_RUN_ORDER_EFFECT_JSON_ANY);
+        reg.register_json_any(super::__DRY_RUN_TRIGGER_EFFECT_JSON_ANY);
+        reg.register_json_any(super::__DRY_RUN_UNPLACED_LEG_JSON_ANY);
+        reg.register_json_any(super::__MARKET_CHECK_JSON_ANY);
         reg.register_json_any(super::__BATCH_REPLACE_ORDER_ITEM_JSON_ANY);
         reg.register_json_any(super::__BATCH_REPLACE_ADMISSION_ITEM_JSON_ANY);
         reg.register_json_any(super::__BATCH_REPLACE_ORDERS_REQUEST_JSON_ANY);
@@ -75739,6 +82819,7 @@ pub mod __buffa {
         reg.register_json_any(super::__CREATE_ORDER_LIST_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__CANCEL_ORDER_LIST_REQUEST_JSON_ANY);
         reg.register_json_any(super::__CANCEL_ORDER_LIST_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__FILL_JSON_ANY);
         reg.register_json_any(super::__ORDER_ORIGIN_JSON_ANY);
         reg.register_json_any(super::__ATTACHED_RISK_LEG_STATE_JSON_ANY);
         reg.register_json_any(super::__ATTACHED_RISK_TAKE_PROFIT_JSON_ANY);
@@ -75921,6 +83002,30 @@ pub use self::__buffa::view::ModifyOrderResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::ModifyOrderResponseOwnedView;
 #[doc(inline)]
+pub use self::__buffa::view::DryRunResultView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunResultOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunHoldView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunHoldOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunOrderEffectView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunOrderEffectOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunTriggerEffectView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunTriggerEffectOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunUnplacedLegView;
+#[doc(inline)]
+pub use self::__buffa::view::DryRunUnplacedLegOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::MarketCheckView;
+#[doc(inline)]
+pub use self::__buffa::view::MarketCheckOwnedView;
+#[doc(inline)]
 pub use self::__buffa::view::BatchReplaceOrderItemView;
 #[doc(inline)]
 pub use self::__buffa::view::BatchReplaceOrderItemOwnedView;
@@ -75976,6 +83081,10 @@ pub use self::__buffa::view::CancelOrderListRequestOwnedView;
 pub use self::__buffa::view::CancelOrderListResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::CancelOrderListResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::FillView;
+#[doc(inline)]
+pub use self::__buffa::view::FillOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::OrderOriginView;
 #[doc(inline)]
