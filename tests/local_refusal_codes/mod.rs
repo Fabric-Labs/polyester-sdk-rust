@@ -5742,3 +5742,331 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
         failures.join("\n")
     );
 }
+
+/// A base quantity at `scale` with `scaled` units, for the listed pair.
+fn base_at(scaled: i64, scale: u32) -> Quantity {
+    Quantity::from_scaled(
+        scaled,
+        Some(scale),
+        QuantityDomain::OrderBase,
+        Some(PAIR.into()),
+        Some(1),
+    )
+    .unwrap()
+}
+
+/// The pair's base scale is 8: 0.000000001 at scale 9 has a digit past it.
+fn past_the_step() -> Quantity {
+    base_at(1, 9)
+}
+
+const QTY_PAST_THE_STEP: &str = "qty supports at most 8 decimal places: 0.000000001";
+const NEW_QTY_PAST_THE_STEP: &str = "new_qty supports at most 8 decimal places: 0.000000001";
+
+/// A base quantity at a scale finer than the pair's with a digit past the
+/// pair's scale is off the pair's step: the order calls refuse it before
+/// sending as the API answers a quantity off the step, with
+/// `ERROR_CODE_QTY_STEP_SIZE` and the `step_size` violation at the proto
+/// field, a batch item's named under its index. An iceberg display past the
+/// step keeps `ERROR_CODE_ICEBERG_DISPLAY_INVALID`, with no violation. As in
+/// the Go and Python SDKs, the message is the SDK's own.
+#[tokio::test]
+async fn a_quantity_past_the_pairs_step_is_refused_with_the_step_code() {
+    use CreateSide::Buy;
+    let (client, seen, _http) = client().await;
+    let o = &client.orders;
+    let step = |path: &str, message: &str| want_at("QTY_STEP_SIZE", message, path, "step_size");
+    let mut fine = limit(Buy, None);
+    fine.quantity = Some(past_the_step());
+    let mut display = limit(Buy, None);
+    display.display_quantity = Some(past_the_step());
+    let display_want = || {
+        want(
+            "ICEBERG_DISPLAY_INVALID",
+            "display_quantity supports at most 8 decimal places: 0.000000001",
+        )
+    };
+    let mut new_qty = modify(OrderKey::ClientOrderId("a".into()));
+    new_qty.new_price = None;
+    new_qty.new_qty = Some(past_the_step());
+    let mut replaced = replace_item(OrderKey::ClientOrderId("b".into()));
+    replaced.new_price = None;
+    replaced.new_qty = Some(past_the_step());
+    let calls: Vec<(&str, Call<'_>, Want)> = vec![
+        (
+            "create",
+            Box::pin(async { done(o.create(fine.clone()).await) }),
+            step("order.base_qty_scaled", QTY_PAST_THE_STEP),
+        ),
+        (
+            "preview",
+            Box::pin(async { done(o.preview(preview(&fine)).await) }),
+            step("order.base_qty_scaled", QTY_PAST_THE_STEP),
+        ),
+        (
+            "batch_create item",
+            Box::pin(async {
+                let items = vec![limit(Buy, None), fine.clone()];
+                done(o.batch_create(items, SubAccountScope::Default, None).await)
+            }),
+            step("items[1].base_qty_scaled", QTY_PAST_THE_STEP),
+        ),
+        (
+            "create display",
+            Box::pin(async { done(o.create(display.clone()).await) }),
+            display_want(),
+        ),
+        (
+            "preview display",
+            Box::pin(async { done(o.preview(preview(&display)).await) }),
+            display_want(),
+        ),
+        (
+            "batch_create item display",
+            Box::pin(async {
+                let items = vec![limit(Buy, None), display.clone()];
+                done(o.batch_create(items, SubAccountScope::Default, None).await)
+            }),
+            in_item(&display_want(), 1),
+        ),
+        (
+            "modify new_qty",
+            Box::pin(async { done(o.modify(new_qty).await) }),
+            step("new_qty_scaled", NEW_QTY_PAST_THE_STEP),
+        ),
+        (
+            "batch_replace item new_qty",
+            Box::pin(async {
+                let items = vec![replace_item(OrderKey::ClientOrderId("a".into())), replaced];
+                done(
+                    o.batch_replace(items, PAIR, SubAccountScope::Default, None)
+                        .await,
+                )
+            }),
+            step("items[1].new_qty_scaled", NEW_QTY_PAST_THE_STEP),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (name, call, want) in calls {
+        if let Some(why) = mismatch(call.await, &want) {
+            failures.push(format!("{name}: {why}"));
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{}\nsent: {sent:?}",
+        failures.join("\n")
+    );
+}
+
+/// Only a digit past the pair's scale is off its step. A finer scale that
+/// divides evenly to the pair's (0.001 at scale 9) and a coarser scale
+/// (0.000001 at scale 6) keep today's uncoded scale mismatch refusal, on
+/// every order call, as a quantity, a display and a new quantity: nothing
+/// refused before is accepted, and nothing is sent.
+#[tokio::test]
+async fn an_even_finer_or_a_coarser_quantity_scale_keeps_the_uncoded_mismatch() {
+    use CreateSide::Buy;
+    let (client, seen, _http) = client().await;
+    let o = &client.orders;
+    let mut failures = Vec::new();
+    for (label, qty, scale) in [
+        ("an even finer scale", base_at(100_000_000, 9), 9),
+        ("a coarser scale", base_at(1, 6), 6),
+    ] {
+        let message = format!("quantity scale mismatch: value scale is {scale}, destination is 8");
+        let mut order = limit(Buy, None);
+        order.quantity = Some(qty.clone());
+        let mut display = limit(Buy, None);
+        display.display_quantity = Some(qty.clone());
+        let mut new_qty = modify(OrderKey::ClientOrderId("a".into()));
+        new_qty.new_price = None;
+        new_qty.new_qty = Some(qty.clone());
+        let mut replaced = replace_item(OrderKey::ClientOrderId("b".into()));
+        replaced.new_price = None;
+        replaced.new_qty = Some(qty.clone());
+        let calls: Vec<(&str, Call<'_>, String)> = vec![
+            (
+                "create",
+                Box::pin(async { done(o.create(order.clone()).await) }),
+                message.clone(),
+            ),
+            (
+                "preview",
+                Box::pin(async { done(o.preview(preview(&order)).await) }),
+                message.clone(),
+            ),
+            (
+                "batch_create item",
+                Box::pin(async {
+                    let items = vec![limit(Buy, None), order.clone()];
+                    done(o.batch_create(items, SubAccountScope::Default, None).await)
+                }),
+                format!("items[1]: {message}"),
+            ),
+            (
+                "create display",
+                Box::pin(async { done(o.create(display.clone()).await) }),
+                message.clone(),
+            ),
+            (
+                "modify new_qty",
+                Box::pin(async { done(o.modify(new_qty).await) }),
+                message.clone(),
+            ),
+            (
+                "batch_replace item new_qty",
+                Box::pin(async {
+                    let items = vec![replace_item(OrderKey::ClientOrderId("a".into())), replaced];
+                    done(
+                        o.batch_replace(items, PAIR, SubAccountScope::Default, None)
+                            .await,
+                    )
+                }),
+                format!("items[1]: {message}"),
+            ),
+        ];
+        for (name, call, want) in calls {
+            match call.await {
+                Err(Error::Validation(got)) if got == want => {}
+                other => failures.push(format!("{label}, {name}: {other:?}; want {want:?}")),
+            }
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{}\nsent: {sent:?}",
+        failures.join("\n")
+    );
+}
+
+/// The API checks the pair's step after its one order check (a create, a
+/// preview, a batch create item) and after the request's schema and the
+/// sub-account (a modify, a batch replace): beside a quantity past the step,
+/// a mistake those check answers, exactly as it answers alone. A mistake
+/// the trading engine checks after the grid, such as a sell's slippage cap
+/// of 10000, answers after the step.
+#[tokio::test]
+async fn the_order_check_answers_before_a_quantity_past_the_step() {
+    use CreateSide::{Buy, Sell};
+    let (client, seen, _http) = client().await;
+    let o = &client.orders;
+    let fine = |mut p: CreateOrderParams| {
+        p.quantity = Some(past_the_step());
+        p
+    };
+    let mut bad_cid = limit(Buy, None);
+    bad_cid.client_order_id = Some(BAD_CID.into());
+    let mut zero_price = limit(Buy, None);
+    zero_price.price = Some(Price::from_ticks(0, Some(PAIR.into())).unwrap());
+    let mut base_fee = limit(Sell, None);
+    base_fee.fee_asset = Some(FeeAsset::Base);
+    let mut oco_shape = limit(Buy, None);
+    oco_shape.attached_risk = Some(AttachedRisk {
+        take_profit: Some(RiskLeg::market(px("110"))),
+        oco: true,
+        ..Default::default()
+    });
+    let mut zero_sub = limit(Buy, None);
+    zero_sub.subaccount_id = SubAccountScope::Id(0);
+    let mut failures = Vec::new();
+    for (name, alone) in [
+        ("a bad client_order_id", bad_cid),
+        ("a limit price of 0", zero_price),
+        ("a sell's base fee", base_fee),
+        ("an oco without a stop leg", oco_shape),
+        ("a sub-account of 0", zero_sub),
+    ] {
+        let alone_create = format!("{:?}", o.create(alone.clone()).await.err());
+        let both_create = format!("{:?}", o.create(fine(alone.clone())).await.err());
+        if both_create != alone_create || !alone_create.starts_with("Some(") {
+            failures.push(format!("create {name}: {both_create}; want {alone_create}"));
+        }
+        // The preview helper keeps the default sub-account.
+        if alone.subaccount_id == SubAccountScope::Id(0) {
+            continue;
+        }
+        let alone_preview = format!("{:?}", o.preview(preview(&alone)).await.err());
+        let both_preview = format!("{:?}", o.preview(preview(&fine(alone.clone()))).await.err());
+        if both_preview != alone_preview {
+            failures.push(format!(
+                "preview {name}: {both_preview}; want {alone_preview}"
+            ));
+        }
+    }
+    // The trading engine's check of a sell's slippage cap answers after the step.
+    let mut capped = market(Sell);
+    capped.quantity = Some(past_the_step());
+    capped.market_max_slippage = Some(MaxSlippage::Bps(10_000));
+    if let Some(why) = mismatch(
+        done(o.create(capped).await),
+        &want_at(
+            "QTY_STEP_SIZE",
+            QTY_PAST_THE_STEP,
+            "order.base_qty_scaled",
+            "step_size",
+        ),
+    ) {
+        failures.push(format!("create a sell's slippage cap of 10000: {why}"));
+    }
+    // A modify's schema and sub-account answer before its new quantity's step.
+    let mut long_cid = modify(OrderKey::ClientOrderId("a".into()));
+    long_cid.new_price = None;
+    long_cid.new_client_order_id = Some("a".repeat(37));
+    let mut sub_zero = modify(OrderKey::ClientOrderId("a".into()));
+    sub_zero.new_price = None;
+    sub_zero.subaccount_id = SubAccountScope::Id(0);
+    for (name, alone) in [
+        ("a new client order ID too long", long_cid),
+        ("a sub-account of 0", sub_zero),
+    ] {
+        let mut both = alone.clone();
+        both.new_qty = Some(past_the_step());
+        let mut alone = alone;
+        alone.new_qty = Some(qty());
+        let want = format!("{:?}", o.modify(alone).await.err());
+        let got = format!("{:?}", o.modify(both).await.err());
+        if got != want || !want.starts_with("Some(") {
+            failures.push(format!("modify {name}: {got}; want {want}"));
+        }
+    }
+    // A later batch replace item's schema mistake answers before an earlier
+    // item's quantity past the step.
+    let mut first = replace_item(OrderKey::ClientOrderId("a".into()));
+    first.new_price = None;
+    first.new_qty = Some(past_the_step());
+    let mut second = replace_item(OrderKey::ClientOrderId("b".into()));
+    second.new_price = Some(Price::from_ticks(0, Some(PAIR.into())).unwrap());
+    let mut first_ok = first.clone();
+    first_ok.new_qty = Some(qty());
+    let want = format!(
+        "{:?}",
+        o.batch_replace(
+            vec![first_ok, second.clone()],
+            PAIR,
+            SubAccountScope::Default,
+            None
+        )
+        .await
+        .err()
+    );
+    let got = format!(
+        "{:?}",
+        o.batch_replace(vec![first, second], PAIR, SubAccountScope::Default, None)
+            .await
+            .err()
+    );
+    if got != want || !want.starts_with("Some(") {
+        failures.push(format!(
+            "batch_replace a later item's new price 0: {got}; want {want}"
+        ));
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{}\nsent: {sent:?}",
+        failures.join("\n")
+    );
+}

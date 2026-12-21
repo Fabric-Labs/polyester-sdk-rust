@@ -308,6 +308,9 @@ enum IntentRule {
     /// order check: a trailing stop's cap of 10000 or maximum below its
     /// activation price, a mark price source.
     RiskLater,
+    /// A base quantity past the pair's step, which the API checks against
+    /// the pair's grid after its order check.
+    QtyStep,
 }
 
 /// The first rank of the order check's mistakes of the order's shape
@@ -362,6 +365,7 @@ impl RuleIds {
             IntentRule::NoAttachedRisk => SHAPE_RANK + 22,
             IntentRule::Eligibility { ioc_only: true } => SHAPE_RANK + 70,
             IntentRule::Oco => SHAPE_RANK + 100,
+            IntentRule::QtyStep => LATER_RANK,
             IntentRule::ReservedPrefix => LATER_RANK + 31,
             IntentRule::Slippage { in_range: true } => LATER_RANK + 61,
             IntentRule::RiskLater => LATER_RANK + 101,
@@ -388,7 +392,8 @@ impl RuleIds {
                 | IntentRule::Peg
                 | IntentRule::NoAttachedRisk
                 | IntentRule::TrailingSide
-                | IntentRule::RiskLater => HANDLER_AFTER_SCHEMA + handler(mistake),
+                | IntentRule::RiskLater
+                | IntentRule::QtyStep => HANDLER_AFTER_SCHEMA + handler(mistake),
             },
         };
         let stage = match self {
@@ -447,6 +452,8 @@ fn at_batch_item(err: Error, index: usize) -> Error {
 /// for each mistake. None is retryable or an unknown outcome.
 mod leg_codes {
     pub const BAD_PRICE: &str = "ERROR_CODE_BAD_PRICE";
+    pub const QTY_STEP_SIZE: &str = "ERROR_CODE_QTY_STEP_SIZE";
+    pub const ICEBERG_DISPLAY_INVALID: &str = "ERROR_CODE_ICEBERG_DISPLAY_INVALID";
     pub const BAD_QTY: &str = "ERROR_CODE_BAD_QTY";
     pub const BATCH_TOO_LARGE: &str = "ERROR_CODE_BATCH_TOO_LARGE";
     pub const CANCEL_ALL_AFTER_TIMEOUT_INVALID: &str =
@@ -1200,19 +1207,35 @@ impl OrdersService {
             &params.max_quote_debit_scaled,
             &params.quote_proceeds_scaled,
         ) {
-            (Some(quantity), None, None) => held
-                .note_at(
-                    rank(IntentRule::SizeNotPositive),
-                    coded_size(
-                        quantity,
-                        crate::QuantityDomain::OrderBase,
-                        pair.base_quantity_scale,
-                        pair,
-                        "order.base_qty_scaled",
-                        "qty must be positive",
-                    ),
-                )?
-                .map(order_intent::Sizing::BaseQtyScaled),
+            (Some(quantity), None, None) => match past_the_step(quantity, pair, "qty") {
+                // Held where the API checks the pair's grid, after its order
+                // check; the order is never sent with the stand-in.
+                Some(message) => {
+                    held.hold_at(
+                        rank(IntentRule::QtyStep),
+                        order_field_refusal(
+                            leg_codes::QTY_STEP_SIZE,
+                            "order.base_qty_scaled".to_owned(),
+                            "step_size",
+                            &message,
+                        ),
+                    );
+                    Some(order_intent::Sizing::BaseQtyScaled(STEP_STAND_IN))
+                }
+                None => held
+                    .note_at(
+                        rank(IntentRule::SizeNotPositive),
+                        coded_size(
+                            quantity,
+                            crate::QuantityDomain::OrderBase,
+                            pair.base_quantity_scale,
+                            pair,
+                            "order.base_qty_scaled",
+                            "qty must be positive",
+                        ),
+                    )?
+                    .map(order_intent::Sizing::BaseQtyScaled),
+            },
             (None, Some(max_quote_debit), None) => {
                 // A pair's scale is looked up after the sub-account.
                 let quote_scale = match Self::require_quote_quantity_scale(pair) {
@@ -1325,6 +1348,13 @@ impl OrdersService {
             Some(display) => {
                 if display.as_scaled() <= 0 {
                     return Err(Error::validation("display_quantity must be positive"));
+                }
+                // As the account cell answers it: its code alone.
+                if let Some(message) = past_the_step(display, pair, "display_quantity") {
+                    return Err(order_code_refusal(
+                        leg_codes::ICEBERG_DISPLAY_INVALID,
+                        message,
+                    ));
                 }
                 resolve_qty_scaled(
                     display,
@@ -2247,16 +2277,33 @@ impl OrdersService {
             )?;
         }
         if let Some(qty) = params.new_qty.as_ref() {
-            req.new_qty_scaled = held.note(
-                (0, 0, 4),
-                resolve_new_qty_scaled(
-                    qty,
-                    market.base_quantity_scale,
-                    symbol,
-                    market.symbol_id,
-                    "new_qty_scaled",
-                ),
-            )?;
+            req.new_qty_scaled = match past_the_step(qty, &market, "new_qty") {
+                // The handler checks the pair's grid after the request's
+                // schema and the sub-account.
+                Some(message) => {
+                    held.hold_in(
+                        Stage::Handler,
+                        (0, 0, 4),
+                        order_field_refusal(
+                            leg_codes::QTY_STEP_SIZE,
+                            "new_qty_scaled".to_owned(),
+                            "step_size",
+                            &message,
+                        ),
+                    );
+                    Some(STEP_STAND_IN)
+                }
+                None => held.note(
+                    (0, 0, 4),
+                    resolve_new_qty_scaled(
+                        qty,
+                        market.base_quantity_scale,
+                        symbol,
+                        market.symbol_id,
+                        "new_qty_scaled",
+                    ),
+                )?,
+            };
         }
         let risk = self.encode_replacement_risk(
             params.new_attached_risk.as_ref(),
@@ -2802,17 +2849,36 @@ impl OrdersService {
                 )?;
             }
             if let Some(qty) = item.new_qty.as_ref() {
-                proto.new_qty_scaled = held.note(
-                    rank(3),
-                    resolve_new_qty_scaled(
-                        qty,
-                        scale,
-                        symbol,
-                        symbol_id,
-                        &format!("items[{index}].new_qty_scaled"),
-                    )
-                    .map_err(|err| at_batch_item(err, index)),
-                )?;
+                let pair = (scale, symbol, symbol_id);
+                proto.new_qty_scaled = match past_the_step_at(qty, pair, "new_qty") {
+                    // The handler checks every item's shape before any
+                    // item's values against the pair's grid, and the items'
+                    // grids in their order.
+                    Some(message) => {
+                        held.hold_in(
+                            Stage::Handler,
+                            (3, index, 0),
+                            order_field_refusal(
+                                leg_codes::QTY_STEP_SIZE,
+                                format!("items[{index}].new_qty_scaled"),
+                                "step_size",
+                                &message,
+                            ),
+                        );
+                        Some(STEP_STAND_IN)
+                    }
+                    None => held.note(
+                        rank(3),
+                        resolve_new_qty_scaled(
+                            qty,
+                            scale,
+                            symbol,
+                            symbol_id,
+                            &format!("items[{index}].new_qty_scaled"),
+                        )
+                        .map_err(|err| at_batch_item(err, index)),
+                    )?,
+                };
             }
             let risk_field = format!("items[{index}].new_attached_risk");
             let risk = match self.replacement_risk_answered_on_the_item(item, symbol, &risk_field) {
@@ -3818,6 +3884,55 @@ fn held_batch_order_key_order_id(
 ) -> Result<u64> {
     let id = order_key_order_id(kind, oid).map_err(|err| at_batch_item(err, index));
     Ok(held.note(rank, id)?.unwrap_or_default())
+}
+
+/// The scaled value an order carries in place of a quantity past the pair's
+/// step while its other checks run on: positive, it lets no other check
+/// refuse the quantity. The order is never sent with it: the held refusal
+/// answers.
+const STEP_STAND_IN: i64 = 1;
+
+/// [`past_the_step_at`] for `pair`.
+fn past_the_step(qty: &Quantity, pair: &Market, field: &str) -> Option<String> {
+    past_the_step_at(
+        qty,
+        (pair.base_quantity_scale, &pair.symbol, pair.symbol_id),
+        field,
+    )
+}
+
+/// The refusal's message when `qty`, a base quantity for the pair of
+/// `(scale, symbol, symbol_id)`, is off the pair's step: at a scale finer
+/// than the pair's, with a digit past it. `None` for any other quantity: a
+/// coarser scale, a finer one that divides evenly to the pair's, or one for
+/// another domain, symbol or pair keeps its uncoded mismatch refusal, as a
+/// value that is not positive keeps its own.
+fn past_the_step_at(
+    qty: &Quantity,
+    (scale, symbol, symbol_id): (u32, &str, u32),
+    field: &str,
+) -> Option<String> {
+    let own = qty.scale().filter(|own| *own > scale)?;
+    if qty.as_scaled() <= 0 {
+        return None;
+    }
+    qty.compatible_with(
+        crate::QuantityDomain::OrderBase,
+        Some(own),
+        Some(symbol),
+        Some(symbol_id),
+    )
+    .ok()?;
+    // 10^(own - scale) past i64 is more than any scaled value: uneven.
+    if let Some(step) = 10_i64.checked_pow(own - scale)
+        && qty.as_scaled() % step == 0
+    {
+        return None;
+    }
+    let text = crate::codecs::scalars::format_qty_scaled(qty.as_scaled(), own).ok()?;
+    Some(format!(
+        "{field} supports at most {scale} decimal places: {text}"
+    ))
 }
 
 fn coded_size(

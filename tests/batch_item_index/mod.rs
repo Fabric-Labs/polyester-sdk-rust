@@ -131,12 +131,15 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
             "items[1]: price symbol mismatch: value is for ETH-USDT, destination is BTC-USDT",
         ),
     );
+    // A finer scale that divides evenly to the pair's keeps the mismatch,
+    // which names no field; one with a digit past the pair's scale is off
+    // its step and names its field (QTY_STEP_SIZE).
     let mut finer = replace_item("ord_A");
     finer.new_price = None;
     finer.new_qty =
-        Some(Quantity::from_decimal_str("0.000000001", 9, Some(PAIR.into()), Some(1)).unwrap());
+        Some(Quantity::from_decimal_str("0.00000001", 9, Some(PAIR.into()), Some(1)).unwrap());
     check(
-        "batch_replace new_qty finer than the pair's scale",
+        "batch_replace new_qty at a finer scale than the pair's",
         mismatch(
             replace(finer).await,
             None,
