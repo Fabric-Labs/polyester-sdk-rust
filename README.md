@@ -3129,7 +3129,9 @@ says to retry the code. An answer is read in one order, and the first step that 
    from its own service), the alert service's `PRICE_UNAVAILABLE` from its ConnectRPC detail, and
    the claims service's `ERROR_CODE_CONFLICT` (only answered `aborted` or HTTP 409) and
    `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE`. A REST problem that lists field violations with a
-   recognised code carries them.
+   recognised code carries them. Swap `INTERNAL_ERROR`, answered ConnectRPC `internal`, is such a
+   refusal too: it changed nothing (no Swap was created, reserved or canceled), and it is not
+   retryable.
 
 An outcome is also unknown when nothing proves it: transport failures, deadlines, a 504 with or
 without a code (apart from step 4), `unavailable` or `internal` without a typed code, a REST

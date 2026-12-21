@@ -1251,3 +1251,65 @@ async fn rest_price_band_route_unavailable_is_a_refusal_to_retry() {
         );
     }
 }
+
+/// A refused session reads the same over REST and ConnectRPC: the same
+/// variant and the same auth code, never retryable and never an unknown
+/// outcome. `AUTH_SESSION_ENDED` is answered HTTP 401, and
+/// `AUTH_AUTHENTICATION_REQUIRED` too (REST `UNAUTHENTICATED`).
+#[test]
+fn a_refused_session_reads_the_same_over_rest_and_connect() {
+    use crate::proto::auth::v1::{AuthErrorCode, AuthErrorDetail};
+    for (rest_code, auth_code) in [
+        ("AUTH_SESSION_ENDED", AuthErrorCode::AUTH_SESSION_ENDED),
+        (
+            "UNAUTHENTICATED",
+            AuthErrorCode::AUTH_AUTHENTICATION_REQUIRED,
+        ),
+    ] {
+        let over_rest = rest(401, rest_code, "/auth.v1.AuthService/ListSessions");
+        let detail = AuthErrorDetail {
+            code: auth_code.into(),
+            message: "ended".into(),
+            ..Default::default()
+        };
+        let over_connect = map_connect_error(
+            ConnectError::new(ErrorCode::Unauthenticated, "ended").with_detail(
+                ErrorDetail::from_message("auth.v1.AuthErrorDetail", &detail),
+            ),
+        );
+        assert_eq!(
+            std::mem::discriminant(&over_rest),
+            std::mem::discriminant(&over_connect),
+            "{rest_code}: REST {over_rest:?}, ConnectRPC {over_connect:?}"
+        );
+        assert_eq!(
+            over_connect.auth_code(),
+            Some(auth_code),
+            "{over_connect:?}"
+        );
+        assert_eq!(over_rest.auth_code(), Some(auth_code), "{over_rest:?}");
+        for err in [&over_rest, &over_connect] {
+            assert!(!err.is_retryable(), "{err:?}");
+            assert!(!err.mutation_outcome_unknown(), "{err:?}");
+        }
+    }
+}
+
+/// Swap `INTERNAL_ERROR` (20, ConnectRPC `internal`) changed nothing, as its
+/// contract says: no Swap was created, reserved or canceled. A definite
+/// failure, not retryable, never an unknown outcome.
+#[cfg(feature = "swap")]
+#[test]
+fn swap_internal_error_is_a_definite_failure() {
+    use crate::proto::swap::v1::{ErrorCode as SwapErrorCode, ErrorDetail as SwapErrorDetail};
+    let detail = SwapErrorDetail {
+        code: SwapErrorCode::INTERNAL_ERROR.into(),
+        ..Default::default()
+    };
+    let err = map_connect_error(
+        ConnectError::new(ErrorCode::Internal, "unexpected error")
+            .with_detail(ErrorDetail::from_message("swap.v1.ErrorDetail", &detail)),
+    );
+    assert!(!err.mutation_outcome_unknown(), "{err:?}");
+    assert!(!err.is_retryable(), "{err:?}");
+}

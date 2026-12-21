@@ -448,8 +448,10 @@ pub enum Error {
     /// gateway before any service saw it, or by the service with an
     /// `auth.v1.AuthErrorDetail` (`AUTH_SIGNATURE_INVALID`, ...). `code` is
     /// the reason without the `AUTH_` prefix either way. Not retryable: fix
-    /// the key, signature or allowlist. [`Error::auth_error_code`] returns
-    /// `code`, [`Error::auth_code`] the typed reason.
+    /// the key, signature or allowlist. A refused session reads so too, with
+    /// the code REST names: `AUTH_SESSION_ENDED` (sign in again) or
+    /// `UNAUTHENTICATED`. [`Error::auth_error_code`] returns `code`,
+    /// [`Error::auth_code`] the typed reason.
     #[error("API-key request rejected (HTTP {status}, code {code})")]
     ApiKeyRejected {
         /// The HTTP answer behind the error, when there was one: its status
@@ -616,6 +618,10 @@ pub mod auth_codes {
     /// A session-only method called with an account API key; see
     /// [`super::Error::SessionRequired`].
     pub const SESSION_KIND_NOT_ALLOWED: &str = "AUTH_SESSION_KIND_NOT_ALLOWED";
+    /// The interactive session has ended: it was signed out or ended from
+    /// another session (HTTP 401). Terminal: sign in again. Over REST and
+    /// ConnectRPC alike an [`super::Error::ApiKeyRejected`] with this code.
+    pub const SESSION_ENDED: &str = "AUTH_SESSION_ENDED";
     /// A strategy bot manages the key, policy or sub-account the call would
     /// change (HTTP 412). Stop the bot, or disable its sub-account, instead.
     pub const STRATEGY_BOT_MANAGED: &str = "AUTH_STRATEGY_BOT_MANAGED";
@@ -4072,6 +4078,25 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                         answer: None,
                     };
                 }
+                // A refused session reads as the same refusal does over REST
+                // (HTTP 401 `AUTH_SESSION_ENDED` or `UNAUTHENTICATED`), with
+                // the code REST names.
+                Some(AuthErrorCode::AUTH_SESSION_ENDED) => {
+                    return Error::ApiKeyRejected {
+                        status,
+                        code: auth_codes::SESSION_ENDED.to_owned(),
+                        problem: None,
+                        answer: None,
+                    };
+                }
+                Some(AuthErrorCode::AUTH_AUTHENTICATION_REQUIRED) => {
+                    return Error::ApiKeyRejected {
+                        status,
+                        code: "UNAUTHENTICATED".to_owned(),
+                        problem: None,
+                        answer: None,
+                    };
+                }
                 _ => {}
             }
             let code = known_or_unknown_code(
@@ -4384,6 +4409,18 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
         }
         if let Some(service) = decode_service_code(detail) {
             let code = known_or_unknown_code(service.name, service.number);
+            // Swap INTERNAL_ERROR changed nothing, as its contract says: no
+            // Swap was created, reserved or canceled. A definite failure,
+            // which retrying does not resolve.
+            if service.package == "swap.v1" && service.name == Some("INTERNAL_ERROR") {
+                return Error::Api {
+                    message: fallback_message.clone(),
+                    code,
+                    metadata: Vec::new(),
+                    violations: Vec::new(),
+                    answer: None,
+                };
+            }
             if let Some(typed) =
                 typed_code_error(service.package, &code, err.code, &fallback_message)
             {
