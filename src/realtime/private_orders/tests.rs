@@ -10,8 +10,8 @@ use crate::codecs::scalars::format_id;
 use crate::models::{OrderStreamEvent, OrderUnitEvent};
 use crate::proto::orders::v1::{Order as ProtoOrder, OrderStatus};
 use crate::proto::privatews::v1::{
-    Available, Ready, RequestError, ResyncRequired, SnapshotBegin, SnapshotEnd,
-    SnapshotPage, SubscribeExpiring, SubscribeRefreshed, Subscribed, TokenExpiring, Unavailable,
+    Available, Ready, RequestError, ResyncRequired, SnapshotBegin, SnapshotEnd, SnapshotPage,
+    SubscribeExpiring, SubscribeRefreshed, Subscribed, TokenExpiring, Unavailable,
     UnavailableReason, Unit, UnitEvent, order_event, resync_required, server_message::Frame,
 };
 use futures_util::Sink;

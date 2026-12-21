@@ -859,10 +859,8 @@ pub struct Execution {
     pub match_seq: u64,
     pub order_id: u64,
     pub side: Option<Side>,
-    /// The order provided liquidity: `liquidity` is [`Liquidity::Maker`].
-    /// False for a taker and for an auction fill.
-    pub maker: bool,
-    /// How the order took part in the match: maker, taker or auction.
+    /// How the order took part in the match: maker, taker or auction. An
+    /// auction fill is neither maker nor taker.
     pub liquidity: Liquidity,
     /// The asset `fee` and `integrator_fee` are in.
     pub fee_asset: FeeAsset,

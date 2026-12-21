@@ -432,6 +432,92 @@ fn trades_follow_their_baseline_and_report_gaps() {
     );
 }
 
+/// TradesSkipped's afterTradeId is exclusive: the skipped trades start at
+/// afterTradeId + 1. Right after the frontier it names no false gap before
+/// them, and its skipped gap starts at the frontier, not one trade late; the
+/// trade after them continues without a gap.
+#[test]
+fn a_skip_after_the_frontier_reports_no_false_and_no_late_gap() {
+    let mut t = Tracker::new(7);
+    t.through(1, 100).unwrap();
+    assert_eq!(
+        t.skipped(1, 100, Some(104)).unwrap(),
+        vec![gap(100, 104, 0, GapCause::Skipped)],
+        "one gap, after 100 through 104"
+    );
+    let (fresh, gaps) = t.trades(1, &[fill(105)]).unwrap();
+    assert_eq!(
+        (ids(&fresh), gaps),
+        (vec![105], vec![]),
+        "105 follows the skip"
+    );
+    // Skipped trades after a later afterTradeId: the trades between the
+    // frontier and it are missing, and the skip starts right after it.
+    assert_eq!(
+        t.skipped(1, 107, Some(109)).unwrap(),
+        vec![
+            gap(105, 107, 0, GapCause::Detected),
+            gap(107, 109, 0, GapCause::Skipped)
+        ]
+    );
+}
+
+/// An afterTradeId of 0, the first epoch's base, is a position, not a trade
+/// ID minus one: nothing wraps or underflows, and the gap starts after 0.
+#[test]
+fn a_skip_after_0_neither_wraps_nor_underflows() {
+    let mut t = Tracker::new(7);
+    t.through(1, 0).unwrap();
+    assert_eq!(
+        t.skipped(1, 0, Some(1)).unwrap(),
+        vec![gap(0, 1, 0, GapCause::Skipped)]
+    );
+    let mut t = Tracker::new(7);
+    t.through(1, 0).unwrap();
+    assert_eq!(
+        t.skipped(1, 0, None).unwrap(),
+        vec![gap(0, 0, 1, GapCause::Skipped)],
+        "the rest of the first epoch, after 0"
+    );
+}
+
+/// After a range print the frontier is its last trade ID: the next print
+/// continues from last + 1, a frontier at last names no gap, and a print
+/// that starts after first + 1 is not taken for a gap inside the range.
+#[test]
+fn a_range_print_moves_the_frontier_to_its_last_trade_id() {
+    let mut t = Tracker::new(7);
+    t.through(1, 0).unwrap();
+    let (fresh, gaps) = t.trades(1, &[auction(1, 5)]).unwrap();
+    assert_eq!((fresh, gaps), (vec![auction(1, 5)], vec![]));
+    assert_eq!(t.through(1, 5).unwrap(), vec![], "the frontier is 5, not 1");
+    let (fresh, gaps) = t.trades(1, &[fill(6)]).unwrap();
+    assert_eq!((ids(&fresh), gaps), (vec![6], vec![]), "6 continues 5");
+    assert_eq!(
+        t.through(1, 8).unwrap(),
+        vec![gap(6, 8, 0, GapCause::Detected)]
+    );
+}
+
+/// An auction print has no aggressor: it decodes as Side NONE and AUCTION,
+/// never as a buy or a sell.
+#[test]
+fn an_auction_print_decodes_without_an_aggressor() {
+    match decode(&trades(7, 1, 42, &[auction(3, 9)])) {
+        Msg::Trades { fills, .. } => {
+            assert_eq!(fills.len(), 1);
+            let f = &fills[0];
+            assert_eq!((f.first, f.last), (3, 9));
+            assert_eq!(f.side, crate::marketstream::sbe::side::Side::NONE);
+            assert_eq!(
+                f.trade_type,
+                crate::marketstream::sbe::trade_type::TradeType::AUCTION
+            );
+        }
+        m => panic!("{m:?}"),
+    }
+}
+
 /// An auction print covers its trade IDs as one trade; a print received again
 /// is not delivered again, and one that straddles the frontier breaks the
 /// protocol.

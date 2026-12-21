@@ -289,7 +289,7 @@ fn an_auction_fill_reads_as_auction() {
     let Msg::Execution(e) = decoded(4) else {
         panic!("not an execution")
     };
-    assert_eq!((e.liquidity, e.maker), (Liquidity::Maker, true));
+    assert_eq!(e.liquidity, Liquidity::Maker);
     for (role, liquidity) in [
         (2u8, Liquidity::Taker),
         (3, Liquidity::Auction),
@@ -300,7 +300,7 @@ fn an_auction_fill_reads_as_auction() {
         let Ok(Msg::Execution(e)) = codec::decode(&frame) else {
             panic!("not an execution")
         };
-        assert_eq!((e.liquidity, e.maker), (liquidity, false), "role {role}");
+        assert_eq!(e.liquidity, liquidity, "role {role}");
     }
 }
 
@@ -314,8 +314,8 @@ fn executions_and_order_events_decode_with_their_reasons() {
         (PAIR, 31337, 1, ORDER)
     );
     assert_eq!(
-        (e.side, e.maker, e.fee_asset, e.settled),
-        (Some(Side::Sell), true, FeeAsset::Quote, false)
+        (e.side, e.liquidity, e.fee_asset, e.settled),
+        (Some(Side::Sell), Liquidity::Maker, FeeAsset::Quote, false)
     );
     // Unsettled: its fees are null.
     assert_eq!(

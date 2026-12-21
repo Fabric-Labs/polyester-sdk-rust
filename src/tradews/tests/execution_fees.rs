@@ -6,7 +6,7 @@
 use super::codec::frames;
 use crate::errors::Error;
 use crate::tradews::codec::{self, HEADER, Msg};
-use crate::tradews::{Execution, FeeAsset, Side, TradeError};
+use crate::tradews::{Execution, FeeAsset, Liquidity, Side, TradeError};
 
 const ORDER: u64 = 5_007_101_145_577_914_527;
 const TAKER_ORDER: u64 = 2_389_008_613_423_108_357;
@@ -91,8 +91,8 @@ fn an_unsettled_execution_has_no_fees() {
 fn a_synthetic_settled_maker_execution_carries_its_rebate_and_integrator_fee() {
     let e = execution(&executions()[1]);
     assert_eq!(
-        (e.symbol_id, e.match_id, e.order_id, e.side, e.maker),
-        (1, 77, ORDER, Some(Side::Sell), true)
+        (e.symbol_id, e.match_id, e.order_id, e.side, e.liquidity),
+        (1, 77, ORDER, Some(Side::Sell), Liquidity::Maker)
     );
     assert_eq!((e.settled, e.fee_asset), (true, FeeAsset::Quote));
     // A rebate of 0.09512345 and an integrator fee of 0.001, in the quote.
@@ -114,8 +114,14 @@ fn a_synthetic_settled_maker_execution_carries_its_rebate_and_integrator_fee() {
 fn a_settled_taker_execution_carries_its_charge_and_a_zero_integrator_fee() {
     let e = execution(&executions()[2]);
     assert_eq!(
-        (e.order_id, e.side, e.maker, e.settled, e.fee_asset),
-        (TAKER_ORDER, Some(Side::Buy), false, true, FeeAsset::Base)
+        (e.order_id, e.side, e.liquidity, e.settled, e.fee_asset),
+        (
+            TAKER_ORDER,
+            Some(Side::Buy),
+            Liquidity::Taker,
+            true,
+            FeeAsset::Base
+        )
     );
     // A charge of 0.000004 in the base, and no integrator fee: a settled zero
     // is a known amount, never None.

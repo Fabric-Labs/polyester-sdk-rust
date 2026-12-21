@@ -849,7 +849,6 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
                     side::Side::SELL => Some(Side::Sell),
                     side::Side::NullVal => None,
                 },
-                maker: d.liquidity_role() == liquidity_role::LiquidityRole::MAKER,
                 liquidity: match d.liquidity_role() {
                     liquidity_role::LiquidityRole::MAKER => Liquidity::Maker,
                     liquidity_role::LiquidityRole::TAKER => Liquidity::Taker,

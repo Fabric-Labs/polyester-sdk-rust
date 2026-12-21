@@ -844,6 +844,41 @@ mod tests {
         );
     }
 
+    /// An auction print covers a range of trade IDs and has no aggressor: it
+    /// reads `none`, never `buy` or `sell`, and its type `auction`.
+    #[test]
+    fn an_auction_print_has_a_range_and_no_aggressor() {
+        use crate::proto::marketdata::v1::market_trade::{AggressorSide, TradeType};
+        let wire = |side: AggressorSide, kind: TradeType| ProtoMarketTrade {
+            symbol_id: 3,
+            first_trade_id: 11,
+            last_trade_id: 19,
+            aggressor_side: side.into(),
+            trade_type: kind.into(),
+            price_ticks: 1_500_000,
+            qty_scaled: 100,
+            ..Default::default()
+        };
+        let t = market_trade_from_proto(&wire(AggressorSide::NONE, TradeType::AUCTION), 6).unwrap();
+        assert_eq!((t.first_trade_id, t.last_trade_id), (11, 19));
+        assert_eq!(
+            (t.aggressor_side.as_str(), t.trade_type.as_str()),
+            ("none", "auction")
+        );
+        let unset = market_trade_from_proto(
+            &wire(
+                AggressorSide::AGGRESSOR_SIDE_UNSPECIFIED,
+                TradeType::TRADE_TYPE_UNSPECIFIED,
+            ),
+            6,
+        )
+        .unwrap();
+        assert_eq!(
+            (unset.aggressor_side.as_str(), unset.trade_type.as_str()),
+            ("", "")
+        );
+    }
+
     #[test]
     fn market_trades_maps_side_and_ids() {
         let msg = GetTradesResponse {
@@ -851,8 +886,10 @@ mod tests {
                 symbol_id: 3,
                 first_trade_id: 99,
                 last_trade_id: 99,
-                aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY.into(),
-                trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS.into(),
+                aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY
+                    .into(),
+                trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS
+                    .into(),
                 price_ticks: 1_500_000,
                 qty_scaled: 100,
                 ts_ns: 1_700_000_000_000_000_000,
@@ -867,7 +904,10 @@ mod tests {
         let t = &list.trades[0];
         assert_eq!(t.symbol_id, 3);
         assert_eq!((t.first_trade_id, t.last_trade_id), (99, 99));
-        assert_eq!((t.aggressor_side.as_str(), t.trade_type.as_str()), ("buy", "continuous"));
+        assert_eq!(
+            (t.aggressor_side.as_str(), t.trade_type.as_str()),
+            ("buy", "continuous")
+        );
         assert_eq!(t.price.as_ref().unwrap().as_ticks(), 1_500_000);
         assert_eq!(t.qty.as_ref().unwrap().as_scaled(), 100);
         assert_eq!(t.qty.as_ref().unwrap().format(None).unwrap(), "0.0001");

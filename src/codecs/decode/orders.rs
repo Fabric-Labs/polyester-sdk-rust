@@ -34,8 +34,8 @@ use crate::proto::orders::v1::{
     OrderOrigin as ProtoOrderOrigin, OrderTransfer as ProtoOrderTransfer, PreviewOrderResponse,
     RiskExecution, TrailingStopPolicy, TriggerPriceSource, UserTrade as ProtoUserTrade,
     batch_cancel_result_item, batch_create_result_item, cancel_all_after_response,
-    fill::Role as FillRole,
-    cancel_all_orders_response, cancel_order_response, risk_execution, trailing_stop_policy,
+    cancel_all_orders_response, cancel_order_response, fill::Role as FillRole, risk_execution,
+    trailing_stop_policy,
 };
 use crate::proto::polyester::r#type::v1::U128;
 use crate::public_id::{self as pid, IdKind, fields::orders_v1 as f};
@@ -1439,6 +1439,29 @@ pub fn cancel_all_after_from_proto(msg: &CancelAllAfterResponse) -> Result<Cance
 
 #[cfg(test)]
 mod tests {
+    /// A user trade's liquidity has three values, auction included, and no
+    /// maker flag: an auction fill is neither maker nor taker.
+    #[test]
+    fn a_user_trade_reads_its_liquidity() {
+        use crate::proto::orders::v1::{UserTrade as ProtoUserTrade, fill::Role};
+        for (role, want) in [
+            (Role::MAKER.into(), "maker".to_owned()),
+            (Role::TAKER.into(), "taker".to_owned()),
+            (Role::AUCTION.into(), "auction".to_owned()),
+            (Role::ROLE_UNSPECIFIED.into(), String::new()),
+            (buffa::EnumValue::Unknown(9), "UNKNOWN(9)".to_owned()),
+        ] {
+            let trade = super::user_trade_from_proto(&ProtoUserTrade {
+                symbol_id: 1,
+                match_id: 5,
+                liquidity: role,
+                ..Default::default()
+            })
+            .unwrap();
+            assert_eq!(trade.liquidity, want);
+        }
+    }
+
     use super::*;
     use crate::proto::orders::v1::{
         GetOpenOrdersResponse, GetOrderHistoryResponse, GetOrderResponse, OrderStatus, OrderType,

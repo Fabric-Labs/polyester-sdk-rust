@@ -822,8 +822,10 @@ mod tests {
                 symbol_id: 1,
                 first_trade_id: 99,
                 last_trade_id: 99,
-                aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY.into(),
-                trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS.into(),
+                aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY
+                    .into(),
+                trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS
+                    .into(),
                 price_ticks: 100,
                 qty_scaled: 5,
                 ts_ns: 123,
