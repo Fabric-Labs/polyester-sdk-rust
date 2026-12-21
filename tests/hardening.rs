@@ -184,6 +184,8 @@ mod subaccount_selector;
 mod symbol_and_id_without_catalogs;
 #[path = "transfer_nul_refusal/mod.rs"]
 mod transfer_nul_refusal;
+#[path = "trigger_modify_sub_account_before_catalogs/mod.rs"]
+mod trigger_modify_sub_account_before_catalogs;
 #[path = "trigger_oco_and_batch_cancel/mod.rs"]
 mod trigger_oco_and_batch_cancel;
 #[path = "trigger_reads_and_filters/mod.rs"]
