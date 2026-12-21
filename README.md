@@ -29,9 +29,9 @@ Licensed under the [Apache License 2.0](LICENSE). API-key only; no browser login
 | Profile (identity subscribe) | Yes |
 | API keys (list/get/subscribe/local keypair generation) | Yes |
 | Subaccounts (list/get/members/invites/activity/subscribe) | Yes |
-| Address book (list/view/subscribe/create/update) | Yes |
+| Address book (list/view/subscribe) | Yes; session-only, refused before sending with an API key: CopyAddressBookEntry, CreateAddressBookEntry, CreateAddressBookTag, DeleteAddressBookEntry, DeleteAddressBookTag, UpdateAddressBookEntry, UpdateAddressBookTag |
 | Policies (list/get/subscribe) | Yes |
-| Guard signer | Yes |
+| Guard signer | Yes; session-only, refused before sending with an API key: BatchSignProtectedActions, CreateGuardSignerWallet, ExportGuardSignerWallet, RotateGuardSignerWallet, SignProtectedAction |
 | VIP tiers + status | Yes |
 | Spot fee rates | Yes |
 | Trading rate limits | Yes |
@@ -49,18 +49,20 @@ Licensed under the [Apache License 2.0](LICENSE). API-key only; no browser login
 | Transfer history | Yes |
 | Statement export files | Yes |
 | Deposit addresses | Yes |
-| Trading / funding withdraws | Yes |
+| Trading / funding withdraws | Yes; session-only, refused before sending with an API key: CreateWalletTradingWithdraw |
 | Zipper deposit-withdraw config | Yes |
 | Chain analytics | Yes |
 | Lifecycle flows | Yes |
 | Realtime account and market streams | Yes |
 | Reference catalogs + wait-for-ready | Yes |
 | Qty / price decimal + scaled-int inputs | Yes |
-| Social verification | Yes |
+| Social verification | Yes; session-only, refused before sending with an API key: SocialVerificationReady, StartSocialVerification |
 | Account resolve / lookup | No |
 
 Rows marked **No** are intentional for API-key SDKs (use the TypeScript
-browser client for wallet login and session MFA).
+browser client for wallet login and session MFA). A session-only method
+(`testdata/rpc_auth.tsv`) needs an interactive session: this SDK refuses it
+before sending when it signs with an API key.
 
 Full cross-language comparison:
 [SDK capability matrix](https://polyester.com/docs/developer-docs/getting-started/sdk-capability-matrix).

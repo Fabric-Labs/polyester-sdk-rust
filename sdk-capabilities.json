@@ -56,8 +56,9 @@
     },
     {
       "id": "address_book",
-      "label": "Address book (list/view/subscribe/create/update)",
-      "supported": true
+      "label": "Address book (list/view/subscribe)",
+      "supported": true,
+      "note": "session-only, refused before sending with an API key: CopyAddressBookEntry, CreateAddressBookEntry, CreateAddressBookTag, DeleteAddressBookEntry, DeleteAddressBookTag, UpdateAddressBookEntry, UpdateAddressBookTag"
     },
     {
       "id": "policies",
@@ -67,7 +68,8 @@
     {
       "id": "guard_signer",
       "label": "Guard signer",
-      "supported": true
+      "supported": true,
+      "note": "session-only, refused before sending with an API key: BatchSignProtectedActions, CreateGuardSignerWallet, ExportGuardSignerWallet, RotateGuardSignerWallet, SignProtectedAction"
     },
     {
       "id": "vip",
@@ -157,7 +159,8 @@
     {
       "id": "withdraws",
       "label": "Trading / funding withdraws",
-      "supported": true
+      "supported": true,
+      "note": "session-only, refused before sending with an API key: CreateWalletTradingWithdraw"
     },
     {
       "id": "zipper_config",
@@ -192,7 +195,8 @@
     {
       "id": "social_verification",
       "label": "Social verification",
-      "supported": true
+      "supported": true,
+      "note": "session-only, refused before sending with an API key: SocialVerificationReady, StartSocialVerification"
     },
     {
       "id": "resolve",

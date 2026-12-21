@@ -44,6 +44,8 @@ DEFAULT_WRITE_DIR = ".sdk-coverage"
 # Public product capability snapshot (committed; consumed by docs automation).
 CAPABILITIES_PATH = "sdk-capabilities.json"
 README_PATH = "README.md"
+# Every RPC and how a client authenticates it (scripts/gen_rpc_auth.py).
+RPC_AUTH_PATH = "testdata/rpc_auth.tsv"
 README_CAP_START = "<!-- sdk-capabilities:start -->"
 README_CAP_END = "<!-- sdk-capabilities:end -->"
 MATRIX_URL = (
@@ -653,7 +655,7 @@ CAPABILITY_DEFS: list[dict[str, Any]] = [
     },
     {
         "id": "address_book",
-        "label": "Address book (list/view/subscribe/create/update)",
+        "label": "Address book (list/view/subscribe)",
         "any_services": ["auth.v1.AddressBookService"],
     },
     {
@@ -826,6 +828,42 @@ def _procedure_wrapped(result: CoverageResult, procedure: str) -> bool:
     return procedure in result.covered
 
 
+def load_session_only(root: Path) -> set[str]:
+    """The procedures the rpc_auth table lists as ``session``: the API accepts
+    only a user's session token for them, and the SDK refuses each one it would
+    sign with an API key before sending. Empty without the table."""
+    path = root / RPC_AUTH_PATH
+    if not path.is_file():
+        return set()
+    out: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("/"):
+            procedure, _, access = line.partition("\t")
+            if access.strip() == "session":
+                out.add(procedure)
+    return out
+
+
+def session_only_note(wrapped: Iterable[str], session_only: set[str]) -> str | None:
+    """A capability row's note for the session-only methods among its wrapped
+    ones, None when it wraps none."""
+    methods = sorted({method_of(p) for p in wrapped if p in session_only})
+    if not methods:
+        return None
+    return "session-only, refused before sending with an API key: " + ", ".join(methods)
+
+
+def _row_wrapped(result: CoverageResult, cap: dict[str, Any]) -> list[str]:
+    """The wrapped procedures of a capability row's services and procedures."""
+    services = set(cap.get("any_services") or [])
+    procedures = set(cap.get("any_procedures") or [])
+    return [
+        p
+        for p in result.covered
+        if p in procedures or service_of(p) in services
+    ]
+
+
 def _detect_qty_price(root: Path, sdk: str) -> bool:
     if sdk == "go":
         return (root / "codecs" / "scalars.go").is_file()
@@ -882,6 +920,7 @@ def build_capabilities(result: CoverageResult, root: Path) -> dict[str, Any]:
     """Public product capability snapshot derived from wrappers + heuristics."""
     rows: list[dict[str, Any]] = []
     mapped_services: set[str] = set()
+    session_only = load_session_only(root)
     for cap in CAPABILITY_DEFS:
         for svc in cap.get("any_services") or []:
             mapped_services.add(svc)
@@ -919,6 +958,10 @@ def build_capabilities(result: CoverageResult, root: Path) -> dict[str, Any]:
         }
         if cap.get("note"):
             row["note"] = cap["note"]
+        elif supported:
+            note = session_only_note(_row_wrapped(result, cap), session_only)
+            if note:
+                row["note"] = note
         rows.append(row)
 
     # Services that appear in public gen with at least one wrapper, but no matrix row.
@@ -958,11 +1001,15 @@ def build_readme_capabilities_inner(capabilities: dict[str, Any]) -> str:
     for row in capabilities.get("capabilities") or []:
         label = str(row["label"]).replace("|", "\\|")
         cell = "Yes" if row.get("supported") else "No"
+        if row.get("supported") and row.get("note"):
+            cell += "; " + str(row["note"]).replace("|", "\\|")
         lines.append(f"| {label} | {cell} |")
     lines += [
         "",
         "Rows marked **No** are intentional for API-key SDKs (use the TypeScript",
-        "browser client for wallet login and session MFA).",
+        "browser client for wallet login and session MFA). A session-only method",
+        f"(`{RPC_AUTH_PATH}`) needs an interactive session: this SDK refuses it",
+        "before sending when it signs with an API key.",
         "",
         "Full cross-language comparison:",
         f"[SDK capability matrix]({MATRIX_URL}).",
