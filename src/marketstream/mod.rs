@@ -393,10 +393,59 @@ pub struct Pong {
     pub send_ts_ns: u64,
 }
 
+/// The phase of a call auction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AuctionPhase {
+    /// Orders may enter or cancel.
+    Collecting,
+    /// Collection continues with a wider price band.
+    Extended,
+    /// The call ended or was superseded: drop the estimate.
+    Closed,
+    /// A phase this client does not know.
+    Unknown,
+}
+
+/// An advisory estimate of a call auction's outcome, on the trades stream:
+/// about once per second while the call collects, and once at its end. It
+/// is not a trade and plays no part in trade gaps. `update_id` names the book
+/// update it was computed from; a later heartbeat can repeat the last
+/// complete estimate with its original `update_id`, and the first estimate
+/// can take more than one heartbeat. Keep the newest by (`book_epoch`,
+/// `update_id`), and drop it on [`AuctionPhase::Closed`] or a new book epoch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuctionIndicative {
+    pub symbol_id: u32,
+    /// The pair's symbol from the catalog, when known.
+    pub symbol: Option<String>,
+    pub book_epoch: u64,
+    /// The book update the estimate describes.
+    pub update_id: u64,
+    pub phase: AuctionPhase,
+    /// The scheduled close, in Unix nanoseconds; `None` once closed.
+    pub deadline_ts_ns: Option<i64>,
+    /// The indicative clearing price; `None` when no price clears.
+    pub price: Option<Price>,
+    /// The base quantity that would execute now, scaled by
+    /// `base_quantity_scale`.
+    pub executable_qty_scaled: u128,
+    /// The absolute excess base quantity at the indicative price, scaled by
+    /// `base_quantity_scale`.
+    pub imbalance_qty_scaled: u128,
+    /// The pair's base quantity scale from the catalog, when known.
+    pub base_quantity_scale: Option<u32>,
+    /// The side with the excess quantity; [`Side::None`] when balanced or no
+    /// price clears.
+    pub imbalance_side: Side,
+}
+
 /// One message of the stream.
 #[derive(Debug, Clone)]
 pub enum Event {
     Trades(Trades),
+    /// An advisory estimate of a call auction on a pair whose trades are
+    /// subscribed.
+    AuctionIndicative(AuctionIndicative),
     TradesGap(TradesGap),
     TradesThrough(TradesThrough),
     TradesBackfill(TradesBackfill),

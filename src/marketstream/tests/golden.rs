@@ -66,6 +66,7 @@ fn kind(msg: &Msg) -> &'static str {
         Msg::MarketStatus { .. } => "MarketStatus",
         Msg::SubscribeResponse { .. } => "SubscribeResponse",
         Msg::Pong { .. } => "Pong",
+        Msg::AuctionIndicative { .. } => "AuctionIndicative",
     }
 }
 

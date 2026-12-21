@@ -96,6 +96,9 @@ pub struct OrdersUnit {
 ///
 /// Event kinds this SDK does not know yet are skipped.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// An order event outweighs an outcome, but boxing it would change how callers
+// match it; units carry a handful of events.
+#[allow(clippy::large_enum_variant)]
 pub enum OrderUnitEvent {
     Order(OrderStreamEvent),
     Outcome(OrderCommandOutcome),

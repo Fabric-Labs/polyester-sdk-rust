@@ -2,10 +2,10 @@
 //! codecs.
 
 use super::sbe::{
-    self, ReadBuf, WriteBuf, best_bid_offer_codec, depth_snapshot_codec, depth_update_codec,
-    group_size_encoding_codec, market_status_codec, message_header_codec, ping_codec, pong_codec,
-    subscribe_codec, subscribe_response_codec, trades_codec, trades_skipped_codec,
-    trades_through_codec, unsubscribe_codec,
+    self, ReadBuf, WriteBuf, auction_indicative_codec, best_bid_offer_codec, depth_snapshot_codec,
+    depth_update_codec, group_size_encoding_codec, market_status_codec, message_header_codec,
+    ping_codec, pong_codec, subscribe_codec, subscribe_response_codec, trades_codec,
+    trades_skipped_codec, trades_through_codec, unsubscribe_codec,
 };
 use super::{Stream, StreamError, Topic};
 use crate::errors::{Error, Result};
@@ -108,6 +108,17 @@ pub(crate) enum Msg {
     Pong {
         request_id: u64,
         send_ns: u64,
+    },
+    AuctionIndicative {
+        symbol_id: u32,
+        epoch: u64,
+        update_id: u64,
+        phase: sbe::auction_phase::AuctionPhase,
+        deadline_ns: i64,
+        price: i64,
+        executable: u128,
+        imbalance: u128,
+        imbalance_side: sbe::side::Side,
     },
 }
 
@@ -410,6 +421,37 @@ fn decode_checked(frame: &[u8], template: u16, block: u16, version: u16) -> Resu
             Msg::SubscribeResponse {
                 request_id,
                 results,
+            }
+        }
+        auction_indicative_codec::SBE_TEMPLATE_ID => {
+            check(auction_indicative_codec::SBE_BLOCK_LENGTH, &[])?;
+            let d =
+                auction_indicative_codec::AuctionIndicativeDecoder::default().header(header(), 0);
+            let (symbol_id, epoch, update_id, phase, deadline_ns, price, imbalance_side) = (
+                d.symbol_id(),
+                d.book_epoch(),
+                d.update_id(),
+                d.phase(),
+                d.deadline_ns(),
+                d.price_ticks(),
+                d.imbalance_side(),
+            );
+            let wide = |hi: u64, lo: u64| (u128::from(hi) << 64) | u128::from(lo);
+            let mut q = d.executable_qty_scaled_decoder();
+            let executable = wide(q.hi(), q.lo());
+            let d = q.parent().map_err(sbe_err)?;
+            let q = d.imbalance_qty_scaled_decoder();
+            let imbalance = wide(q.hi(), q.lo());
+            Msg::AuctionIndicative {
+                symbol_id,
+                epoch,
+                update_id,
+                phase,
+                deadline_ns,
+                price,
+                executable,
+                imbalance,
+                imbalance_side,
             }
         }
         pong_codec::SBE_TEMPLATE_ID => {

@@ -518,6 +518,46 @@ fn an_auction_print_decodes_without_an_aggressor() {
     }
 }
 
+/// An auction estimate decodes with its 128-bit quantities whole.
+#[test]
+fn an_auction_estimate_decodes() {
+    use crate::marketstream::sbe::{auction_phase::AuctionPhase as Phase, side::Side as WireSide};
+    let big = (1u128 << 64) + 7;
+    match decode(&auction_indicative(
+        7,
+        2,
+        900,
+        Phase::COLLECTING,
+        65_000,
+        big,
+        3,
+        WireSide::SELL,
+    )) {
+        Msg::AuctionIndicative {
+            symbol_id,
+            epoch,
+            update_id,
+            phase,
+            deadline_ns,
+            price,
+            executable,
+            imbalance,
+            imbalance_side,
+        } => {
+            assert_eq!((symbol_id, epoch, update_id), (7, 2, 900));
+            assert_eq!(
+                (phase, price, executable, imbalance),
+                (Phase::COLLECTING, 65_000, big, 3)
+            );
+            assert_eq!(
+                (deadline_ns, imbalance_side),
+                (1_700_000_000_000_000_000, WireSide::SELL)
+            );
+        }
+        m => panic!("{m:?}"),
+    }
+}
+
 /// An auction print covers its trade IDs as one trade; a print received again
 /// is not delivered again, and one that straddles the frontier breaks the
 /// protocol.

@@ -973,6 +973,83 @@ async fn a_skip_after_0_is_recovered_and_an_auction_print_is_delivered() {
     assert_eq!(history.afters.lock().unwrap().first(), Some(&0));
 }
 
+/// An auction estimate arrives on the trades stream as an advisory event,
+/// with the pair's symbol and scale; it is no trade and names no gap.
+#[tokio::test]
+async fn an_auction_estimate_is_delivered_as_an_advisory() {
+    use crate::marketstream::sbe::{auction_phase::AuctionPhase as Phase, side::Side as WireSide};
+    use crate::marketstream::{AuctionIndicative, AuctionPhase};
+    let mut server = FakeServer::start().await;
+    let mut stream = dial(&server, |_| {}).await;
+    let mut conn = server.accept().await;
+    answered(&mut conn, stream.subscribe(&[t(7, Stream::Trades)]), |m| {
+        vec![
+            respond(m, Wire::OK),
+            trades_through(7, 1, 100),
+            auction_indicative(
+                7,
+                1,
+                900,
+                Phase::COLLECTING,
+                65_000_000_000_000,
+                4_000,
+                1_500,
+                WireSide::BUY,
+            ),
+            auction_indicative(7, 1, 901, Phase::CLOSED, 0, 0, 0, WireSide::NONE),
+            trades(7, 1, 902, &[auction(101, 104)]),
+        ]
+    })
+    .await;
+    let mut seen: Vec<AuctionIndicative> = Vec::new();
+    let mut gaps = 0;
+    expect(&mut stream, |e| {
+        match e {
+            Event::AuctionIndicative(a) => seen.push(a),
+            Event::TradesGap(_) => gaps += 1,
+            Event::Trades(_) => return Some(()),
+            _ => {}
+        }
+        None
+    })
+    .await;
+    assert_eq!(gaps, 0, "an estimate is not a trade");
+    assert_eq!(seen.len(), 2);
+    let open = &seen[0];
+    assert_eq!(
+        (
+            open.symbol.as_deref(),
+            open.update_id,
+            open.phase,
+            open.base_quantity_scale
+        ),
+        (Some("BTC-USDC"), 900, AuctionPhase::Collecting, Some(3))
+    );
+    assert_eq!(
+        open.price.as_ref().map(|p| p.format()),
+        Some("65000".to_owned())
+    );
+    assert_eq!(
+        (
+            open.executable_qty_scaled,
+            open.imbalance_qty_scaled,
+            open.imbalance_side
+        ),
+        (4_000, 1_500, Side::Buy)
+    );
+    assert!(open.deadline_ts_ns.is_some());
+    let closed = &seen[1];
+    assert_eq!(
+        (
+            closed.phase,
+            closed.price.is_none(),
+            closed.deadline_ts_ns,
+            closed.imbalance_side
+        ),
+        (AuctionPhase::Closed, true, None, Side::None)
+    );
+}
+
 #[tokio::test]
 async fn trade_gaps_are_backfilled() {
     let mut server = FakeServer::start().await;
