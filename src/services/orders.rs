@@ -6924,7 +6924,7 @@ mod tests {
                 match_id: "m".into(),
                 order_id: "1".into(),
                 side: "buy".into(),
-                is_maker: false,
+                liquidity: "taker".into(),
                 price: None,
                 qty: Some(
                     Quantity::from_scaled(

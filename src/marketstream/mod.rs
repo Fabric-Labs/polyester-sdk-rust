@@ -141,8 +141,7 @@ pub enum TradeType {
     /// another whole match would exceed the signed 64-bit quantity range,
     /// consecutive prints at the same price cover it.
     Auction,
-    /// A type the server did not set, or one this client does not know. The
-    /// trade history read by the client's trade recovery reports none yet.
+    /// A type the server did not set, or one this client does not know.
     Unknown,
 }
 

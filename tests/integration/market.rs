@@ -107,7 +107,7 @@ async fn market_data_get_trades() {
     };
     for trade in &trades.trades {
         assert!(
-            trade.symbol_id != 0 || !trade.match_id.is_empty(),
+            trade.symbol_id != 0 || trade.last_trade_id != 0,
             "trade missing ids: {trade:?}"
         );
     }

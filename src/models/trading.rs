@@ -470,7 +470,11 @@ pub struct UserTrade {
     pub match_id: String,
     pub order_id: String,
     pub side: String,
-    pub is_maker: bool,
+    /// How the order took part: `maker` (it rested), `taker` (it took
+    /// resting liquidity), `auction` (both orders rested in a call auction,
+    /// and each pays its maker rate with no rebate), `""` when unset, or
+    /// `UNKNOWN(<number>)`.
+    pub liquidity: String,
     pub price: Option<Price>,
     pub qty: Option<Quantity>,
     /// Exact fee magnitude in fixed 18-decimal units of `fee_asset`.
@@ -2106,7 +2110,7 @@ mod tests {
             match_id: "1".into(),
             order_id: "ord_1".into(),
             side: "buy".into(),
-            is_maker: false,
+            liquidity: String::new(),
             price: None,
             qty: None,
             fee_amount_e18: fee.into(),

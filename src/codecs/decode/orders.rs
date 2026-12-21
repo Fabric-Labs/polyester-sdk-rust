@@ -34,6 +34,7 @@ use crate::proto::orders::v1::{
     OrderOrigin as ProtoOrderOrigin, OrderTransfer as ProtoOrderTransfer, PreviewOrderResponse,
     RiskExecution, TrailingStopPolicy, TriggerPriceSource, UserTrade as ProtoUserTrade,
     batch_cancel_result_item, batch_create_result_item, cancel_all_after_response,
+    fill::Role as FillRole,
     cancel_all_orders_response, cancel_order_response, risk_execution, trailing_stop_policy,
 };
 use crate::proto::polyester::r#type::v1::U128;
@@ -518,7 +519,13 @@ pub fn user_trade_from_proto(msg: &ProtoUserTrade) -> Result<UserTrade> {
         },
         order_id: pid::text(f::user_trade::ORDER_ID, msg.order_id),
         side: enum_value_side(msg.side).to_owned(),
-        is_maker: msg.is_maker,
+        liquidity: match msg.liquidity.as_known() {
+            Some(FillRole::ROLE_UNSPECIFIED) => String::new(),
+            Some(FillRole::MAKER) => "maker".to_owned(),
+            Some(FillRole::TAKER) => "taker".to_owned(),
+            Some(FillRole::AUCTION) => "auction".to_owned(),
+            None => format!("UNKNOWN({})", msg.liquidity.to_i32()),
+        },
         price: decode_price_ticks(msg.price_ticks, None),
         qty: decode_qty_scaled(
             msg.qty_scaled,

@@ -1010,8 +1010,10 @@ fn backfilled_trades_keep_their_exchange_time() {
 
     let wire = |match_id: u64, ts_ns: u64| ProtoMarketTrade {
         symbol_id: 7,
-        match_id,
-        is_buy: true,
+        first_trade_id: match_id,
+        last_trade_id: match_id,
+        aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY.into(),
+        trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS.into(),
         price_ticks: 65_000_000_000_000,
         qty_scaled: 1_500,
         ts_ns,
@@ -1046,13 +1048,15 @@ fn a_backfilled_trade_time_that_is_not_a_number_breaks_the_contract() {
     let res = MarketTradesResult {
         trades: vec![MarketTrade {
             symbol_id: 7,
-            match_id: "101".into(),
+            first_trade_id: 101,
+            last_trade_id: 101,
             price: Some(Price::from_ticks(1, None).unwrap()),
             qty: Some(
                 Quantity::from_scaled(1, Some(3), QuantityDomain::OrderBase, None, None).unwrap(),
             ),
             ts_ns: "soon".into(),
-            side: "buy".into(),
+            aggressor_side: "buy".into(),
+            trade_type: "continuous".into(),
         }],
         next_page_token: String::new(),
         complete_through_trade_id: 101,

@@ -82,11 +82,13 @@ fn trades_after(symbol_id: u32, after: u64, page: u64) -> GetTradesResponse {
         trades: (after + 1..=last)
             .map(|id| MarketTrade {
                 symbol_id,
-                match_id: id,
+                first_trade_id: id,
+                last_trade_id: id,
                 price_ticks: 65_000_000_000_000,
                 qty_scaled: 1_500,
                 ts_ns: 1_700_000_000_000_000_000,
-                is_buy: true,
+                aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY.into(),
+                trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS.into(),
                 ..Default::default()
             })
             .collect(),

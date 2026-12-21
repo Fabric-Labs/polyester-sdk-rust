@@ -112,12 +112,20 @@ pub(super) fn history_page(res: crate::models::MarketTradesResult) -> Result<His
         trades: Vec::with_capacity(res.trades.len()),
     };
     for t in res.trades {
-        let trade_id = t.match_id.parse::<u64>().map_err(|_| {
-            Error::response_contract(
+        let trade_id = t.last_trade_id;
+        if trade_id == 0 {
+            return Err(Error::response_contract(
                 "get_trades",
-                format!("match_id {:?} is not a trade ID", t.match_id),
-            )
-        })?;
+                "trade without a last trade ID",
+            ));
+        }
+        // A server before the print ranges sends no first trade ID: its trade
+        // is one ID.
+        let first_trade_id = if t.first_trade_id == 0 {
+            trade_id
+        } else {
+            t.first_trade_id
+        };
         let (Some(price), Some(qty)) = (t.price, t.qty) else {
             return Err(Error::response_contract(
                 "get_trades",
@@ -138,20 +146,24 @@ pub(super) fn history_page(res: crate::models::MarketTradesResult) -> Result<His
                 )
             })?
         };
-        let aggressor_side = match t.side.as_str() {
+        let aggressor_side = match t.aggressor_side.as_str() {
             "buy" => Side::Buy,
             "sell" => Side::Sell,
+            "none" => Side::None,
             _ => Side::Unknown,
         };
-        // The trade history this client reads names each trade by one ID and
-        // reports no trade type.
+        let trade_type = match t.trade_type.as_str() {
+            "continuous" => TradeType::Continuous,
+            "auction" => TradeType::Auction,
+            _ => TradeType::Unknown,
+        };
         page.trades.push(Trade {
-            first_trade_id: trade_id,
+            first_trade_id,
             last_trade_id: trade_id,
             price,
             qty,
             aggressor_side,
-            trade_type: TradeType::Unknown,
+            trade_type,
             transact_ts_ns,
         });
     }

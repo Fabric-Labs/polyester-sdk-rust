@@ -348,6 +348,21 @@ fn order_unit_event_from_proto(kind: &unit_event::Kind) -> Result<OrderUnitEvent
                     })
                 })
                 .transpose()?,
+            side: match event.side.as_known() {
+                Some(crate::proto::orders::v1::Side::SIDE_UNSPECIFIED) => String::new(),
+                _ => lowercase_enum_label(event.side),
+            },
+            cumulative_qty: if event.cumulative_qty_scaled == 0 {
+                None
+            } else {
+                decode_qty_scaled(
+                    event.cumulative_qty_scaled,
+                    None,
+                    None,
+                    None,
+                    "OrderEvent.cumulative_qty_scaled",
+                )?
+            },
         }),
         unit_event::Kind::Outcome(outcome) => OrderUnitEvent::Outcome(OrderCommandOutcome {
             kind: lowercase_enum_label(outcome.kind),
@@ -386,7 +401,8 @@ mod tests {
 
     #[test]
     fn orders_unit_refuses_a_negative_fill_quantity() {
-        use crate::proto::privatews::v1::{Fill, OrderEvent, UnitEvent, order_event};
+        use crate::proto::orders::v1::Fill;
+        use crate::proto::privatews::v1::{OrderEvent, UnitEvent, order_event};
 
         let unit = ProtoUnit {
             events: vec![UnitEvent {
@@ -523,8 +539,9 @@ mod tests {
     #[test]
     fn orders_unit_decodes_orders_removals_and_events() {
         use crate::proto::orders::v1::ErrorCode;
+        use crate::proto::orders::v1::{Fill, fill};
         use crate::proto::privatews::v1::{
-            CommandOutcome, Fill, OrderEvent, UnitEvent, command_outcome, fill, order_event,
+            CommandOutcome, OrderEvent, UnitEvent, command_outcome, order_event,
         };
 
         let unit = ProtoUnit {
@@ -557,6 +574,8 @@ mod tests {
                                 price_ticks: 2_420_000_000_000,
                                 ..Default::default()
                             }),
+                            side: crate::proto::orders::v1::Side::SELL.into(),
+                            cumulative_qty_scaled: 500_000,
                             ..Default::default()
                         }
                         .into(),
@@ -607,6 +626,8 @@ mod tests {
                         qty: decode_qty_scaled(231_500, None, None, None, "test").unwrap(),
                         price: decode_price_ticks(2_420_000_000_000, None),
                     }),
+                    side: "sell".into(),
+                    cumulative_qty: decode_qty_scaled(500_000, None, None, None, "test").unwrap(),
                 }),
                 OrderUnitEvent::Outcome(OrderCommandOutcome {
                     kind: "cancel_rejected".into(),
@@ -799,8 +820,10 @@ mod tests {
         let msg = MarketTradeBatch {
             events: vec![crate::proto::marketdata::v1::MarketTrade {
                 symbol_id: 1,
-                match_id: 99,
-                is_buy: true,
+                first_trade_id: 99,
+                last_trade_id: 99,
+                aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY.into(),
+                trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS.into(),
                 price_ticks: 100,
                 qty_scaled: 5,
                 ts_ns: 123,
@@ -811,8 +834,8 @@ mod tests {
         let bytes = msg.encode_to_vec();
         let trades = market_trade_batch_from_bytes(6)(&bytes).expect("decode");
         let trade = trades[0].as_ref().expect("trade");
-        assert_eq!(trade.match_id, "99");
-        assert_eq!(trade.side, "buy");
+        assert_eq!(trade.last_trade_id, 99);
+        assert_eq!(trade.aggressor_side, "buy");
         assert_eq!(
             trade.qty.as_ref().unwrap().format(None).unwrap(),
             "0.000005"

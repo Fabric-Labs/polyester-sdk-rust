@@ -2693,12 +2693,12 @@ mod tests {
             event_type: TriggerEventType::EventFireRefused.into(),
             child_seq: 1,
             fire_price_ticks: Some(104_000_000_000),
-            fire_refusal_reason: Some(TriggerFailureReason::RateLimited.into()),
+            fire_refusal_reason: Some(TriggerFailureReason::RateLimitExceeded.into()),
             ..Default::default()
         })
         .unwrap();
         assert_eq!(event.event_type, "fire_refused");
-        assert_eq!(event.fire_refusal_reason, "rate_limited");
+        assert_eq!(event.fire_refusal_reason, "rate_limit_exceeded");
         assert_eq!(event.child_seq, 1);
         assert!(event.child_order_id.is_empty());
         assert_eq!(event.fire_price.unwrap().format(), "104");

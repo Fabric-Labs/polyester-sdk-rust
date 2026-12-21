@@ -10,7 +10,7 @@ use crate::codecs::scalars::format_id;
 use crate::models::{OrderStreamEvent, OrderUnitEvent};
 use crate::proto::orders::v1::{Order as ProtoOrder, OrderStatus};
 use crate::proto::privatews::v1::{
-    Available, Covered, Ready, RequestError, ResyncRequired, SnapshotBegin, SnapshotEnd,
+    Available, Ready, RequestError, ResyncRequired, SnapshotBegin, SnapshotEnd,
     SnapshotPage, SubscribeExpiring, SubscribeRefreshed, Subscribed, TokenExpiring, Unavailable,
     UnavailableReason, Unit, UnitEvent, order_event, resync_required, server_message::Frame,
 };
@@ -578,6 +578,8 @@ async fn delivers_units_with_orders_removals_and_events() {
             cancel_reason: Some("user_request".into()),
             replacement_order_id: None,
             fill: None,
+            side: String::new(),
+            cumulative_qty: None,
         })]
     );
 
@@ -891,17 +893,7 @@ async fn unavailable_and_available_toggle_the_stale_flag() {
     // Ready may arrive while the view is stale: it describes the position delivered.
     server.send("s1", seq + 1, Ready::default()).await;
     expect_ready(&mut consumer).await;
-    server
-        .send(
-            "s1",
-            seq + 2,
-            Covered {
-                cursor: "c2".into(),
-                ..Default::default()
-            },
-        )
-        .await;
-    server.send("s1", seq + 3, Available::default()).await;
+    server.send("s1", seq + 2, Available::default()).await;
     assert_eq!(expect_stale(&mut consumer).await, OrdersStale::default());
 }
 
@@ -2285,7 +2277,8 @@ async fn late_joiner_schedule(seed: u64) {
 /// base quantity scale, as the order reads do.
 #[tokio::test(start_paused = true)]
 async fn orders_and_fills_carry_the_catalog_base_scale() {
-    use crate::proto::privatews::v1::{Fill, OrderEvent};
+    use crate::proto::orders::v1::Fill;
+    use crate::proto::privatews::v1::OrderEvent;
     use crate::types::Quantity;
 
     let filled = |id: u64, version: u32| ProtoOrder {
@@ -2344,6 +2337,7 @@ async fn orders_and_fills_carry_the_catalog_base_scale() {
                     price_ticks: 2_420_000_000_000,
                     ..Default::default()
                 }),
+                cumulative_qty_scaled: 5_000,
                 ..Default::default()
             }
             .into(),
@@ -2365,12 +2359,15 @@ async fn orders_and_fills_carry_the_catalog_base_scale() {
         ));
     }
     let Some(OrderUnitEvent::Order(OrderStreamEvent {
-        fill: Some(fill), ..
+        fill: Some(fill),
+        cumulative_qty,
+        ..
     })) = delivered.events.first()
     else {
         panic!("expected a fill, got {:?}", delivered.events);
     };
     seen.push(("fill qty".into(), scale(&fill.qty)));
+    seen.push(("cumulative qty".into(), scale(cumulative_qty)));
     let unscaled: Vec<_> = seen.iter().filter(|(_, s)| *s != Some(5)).collect();
     assert!(
         unscaled.is_empty(),

@@ -1288,7 +1288,8 @@ async fn l2_rest_and_realtime_market_trades_attach_catalog_scale_metadata() {
     {
         let proto_trade = ProtoMarketTrade {
             symbol_id,
-            match_id: 7,
+            first_trade_id: 7,
+            last_trade_id: 7,
             qty_scaled: 1_000_000,
             price_ticks: 1_000_000,
             ..Default::default()
@@ -4465,9 +4466,10 @@ async fn l2_batched_publications_deliver_every_event_in_order() {
 
     let trades = MarketTradeBatch {
         events: (1..=3)
-            .map(|match_id| MarketTrade {
+            .map(|trade_id| MarketTrade {
                 symbol_id: 1,
-                match_id,
+                first_trade_id: trade_id,
+                last_trade_id: trade_id,
                 qty_scaled: 1,
                 price_ticks: 1,
                 ..Default::default()
@@ -4492,12 +4494,12 @@ async fn l2_batched_publications_deliver_every_event_in_order() {
         .subscribe_trades("BTC-USDT")
         .await
         .unwrap();
-    let got: Vec<String> = recv_n(&mut sub, 3)
+    let got: Vec<u64> = recv_n(&mut sub, 3)
         .await
         .into_iter()
-        .map(|t| t.match_id)
+        .map(|t| t.last_trade_id)
         .collect();
-    assert_eq!(got, ["1", "2", "3"]);
+    assert_eq!(got, [1, 2, 3]);
     sub.close();
 
     let fills = UserTradeBatch {

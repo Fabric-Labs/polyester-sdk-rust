@@ -14,6 +14,7 @@ use crate::proto::marketdata::v1::{
     CandlePoint, GetCandlesColumnsResponse, GetCandlesResponse, GetIndexPriceCandlesResponse,
     GetSpotConfigResponse, GetTradesResponse, IndexPriceCandleSource,
     MarketTrade as ProtoMarketTrade, PairConfig, Timeframe,
+    market_trade::{AggressorSide, TradeType},
 };
 
 /// Decode a spot config. Fails when an order limit is not a decimal string.
@@ -151,11 +152,8 @@ pub fn market_trade_from_proto(msg: &ProtoMarketTrade, quantity_scale: u32) -> R
     };
     Ok(MarketTrade {
         symbol_id,
-        match_id: if msg.match_id == 0 {
-            String::new()
-        } else {
-            msg.match_id.to_string()
-        },
+        first_trade_id: msg.first_trade_id,
+        last_trade_id: msg.last_trade_id,
         price: decode_price_ticks(msg.price_ticks, None),
         qty: decode_qty_scaled(
             msg.qty_scaled,
@@ -165,10 +163,18 @@ pub fn market_trade_from_proto(msg: &ProtoMarketTrade, quantity_scale: u32) -> R
             "MarketTrade.qty_scaled",
         )?,
         ts_ns: TsNs::from_wire(msg.ts_ns, "MarketTrade.ts_ns")?.optional_string(),
-        side: if msg.is_buy {
-            "buy".to_owned()
-        } else {
-            "sell".to_owned()
+        aggressor_side: match msg.aggressor_side.as_known() {
+            Some(AggressorSide::AGGRESSOR_SIDE_UNSPECIFIED) => String::new(),
+            Some(AggressorSide::BUY) => "buy".to_owned(),
+            Some(AggressorSide::SELL) => "sell".to_owned(),
+            Some(AggressorSide::NONE) => "none".to_owned(),
+            None => format!("UNKNOWN({})", msg.aggressor_side.to_i32()),
+        },
+        trade_type: match msg.trade_type.as_known() {
+            Some(TradeType::TRADE_TYPE_UNSPECIFIED) => String::new(),
+            Some(TradeType::CONTINUOUS) => "continuous".to_owned(),
+            Some(TradeType::AUCTION) => "auction".to_owned(),
+            None => format!("UNKNOWN({})", msg.trade_type.to_i32()),
         },
     })
 }
@@ -492,7 +498,8 @@ mod tests {
     fn market_trade_refuses_a_negative_quantity_naming_the_field() {
         let trade = ProtoMarketTrade {
             symbol_id: 1,
-            match_id: 7,
+            first_trade_id: 7,
+            last_trade_id: 7,
             price_ticks: 5,
             qty_scaled: 3,
             ..Default::default()
@@ -778,7 +785,8 @@ mod tests {
         let msg = GetTradesResponse {
             trades: vec![ProtoMarketTrade {
                 symbol_id: 1,
-                match_id: 140_737_488_355_329,
+                first_trade_id: 140_737_488_355_329,
+                last_trade_id: 140_737_488_355_329,
                 price_ticks: 83_589_000_000_000,
                 qty_scaled: 1_000_000,
                 ..Default::default()
@@ -793,7 +801,7 @@ mod tests {
             ..Default::default()
         };
         let result = market_trades_from_proto(&msg, 8).unwrap();
-        assert_eq!(result.trades[0].match_id, "140737488355329");
+        assert_eq!(result.trades[0].last_trade_id, 140_737_488_355_329);
         assert_eq!(result.trades[0].price.as_ref().unwrap().format(), "83589");
         assert_eq!(result.complete_through_trade_id, 140_737_488_355_342);
         assert_eq!(result.next_after_trade_id, 140_737_488_355_329);
@@ -841,8 +849,10 @@ mod tests {
         let msg = GetTradesResponse {
             trades: vec![ProtoMarketTrade {
                 symbol_id: 3,
-                match_id: 99,
-                is_buy: true,
+                first_trade_id: 99,
+                last_trade_id: 99,
+                aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY.into(),
+                trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS.into(),
                 price_ticks: 1_500_000,
                 qty_scaled: 100,
                 ts_ns: 1_700_000_000_000_000_000,
@@ -856,8 +866,8 @@ mod tests {
         assert_eq!(list.next_page_token, "page-2");
         let t = &list.trades[0];
         assert_eq!(t.symbol_id, 3);
-        assert_eq!(t.match_id, "99");
-        assert_eq!(t.side, "buy");
+        assert_eq!((t.first_trade_id, t.last_trade_id), (99, 99));
+        assert_eq!((t.aggressor_side.as_str(), t.trade_type.as_str()), ("buy", "continuous"));
         assert_eq!(t.price.as_ref().unwrap().as_ticks(), 1_500_000);
         assert_eq!(t.qty.as_ref().unwrap().as_scaled(), 100);
         assert_eq!(t.qty.as_ref().unwrap().format(None).unwrap(), "0.0001");
