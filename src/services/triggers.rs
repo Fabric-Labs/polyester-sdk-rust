@@ -66,6 +66,10 @@ const TWAP_SLICE_INTERVAL_MS_MIN: i64 = 100;
 /// A test pins them to the generated field docs.
 const TWAP_SLICE_SIZE_VARIANCE_BPS_MIN: i32 = 0;
 const TWAP_SLICE_SIZE_VARIANCE_BPS_MAX: i32 = 2_000;
+/// Most slices a TWAP may plan: its duration divided by its slice interval,
+/// rounded up, as `TwapTrigger.slice_interval_ms` states. A test pins it to
+/// the generated field docs.
+const TWAP_SLICES_MAX: i64 = 1_000_000;
 /// Ladder level counts the contract takes: `LadderTrigger` creates 2 to 100
 /// orders, a range's `levels` or its custom prices. A test pins them to the
 /// generated message docs.
@@ -290,7 +294,10 @@ fn mark_source_refusal() -> Error {
 /// check refuses them, the duration first: a missing or short duration with
 /// `ERROR_CODE_TWAP_DURATION_INVALID`, a missing, short or overlong interval
 /// with `ERROR_CODE_TWAP_INTERVAL_INVALID`, then a slice size variance
-/// outside 0 to 2000 with `ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`.
+/// outside 0 to 2000 with `ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`, and last
+/// a TWAP that would plan more than 1,000,000 slices with
+/// `ERROR_CODE_TWAP_INTERVAL_INVALID`, as the exchange refuses it after the
+/// shape check.
 fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
     let duration_ms = params.twap_duration_ms.ok_or_else(|| {
         field_refusal(
@@ -341,6 +348,18 @@ fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
             format!(
                 "twap_slice_size_variance_bps {variance} is outside \
                  {TWAP_SLICE_SIZE_VARIANCE_BPS_MIN}..{TWAP_SLICE_SIZE_VARIANCE_BPS_MAX}"
+            ),
+        ));
+    }
+    // Both are positive here; (d - 1) / i + 1 is d / i rounded up, without
+    // overflow.
+    let slices = (duration_ms - 1) / slice_interval_ms + 1;
+    if slices > TWAP_SLICES_MAX {
+        return Err(field_refusal(
+            codes::TWAP_INTERVAL_INVALID,
+            format!(
+                "twap_slice_interval_ms {slice_interval_ms} plans {slices} slices over \
+                 twap_duration_ms {duration_ms}; a TWAP plans at most 1,000,000 slices"
             ),
         ));
     }
@@ -4364,8 +4383,10 @@ mod tests {
         );
         let interval = format!(
             "/// Interval between slices in milliseconds, at least {TWAP_SLICE_INTERVAL_MS_MIN} \
-             and at most\n    /// duration_ms.\n"
+             and at most\n    /// duration_ms. duration_ms divided by it, rounded up, must be at most\n    \
+             /// 1,000,000 slices.\n"
         );
+        assert_eq!(TWAP_SLICES_MAX, 1_000_000);
         assert!(
             docs.contains(&interval),
             "slice interval docs changed: {interval}"
@@ -4767,6 +4788,48 @@ mod tests {
         );
     }
 
+    /// A TWAP that would plan more than 1,000,000 slices (its duration
+    /// divided by its interval, rounded up) is refused before sending with
+    /// `ERROR_CODE_TWAP_INTERVAL_INVALID`, as the exchange refuses it; one of
+    /// exactly 1,000,000 is sent. The variance is checked first, as the
+    /// server's shape check comes first.
+    #[test]
+    fn twap_refuses_more_than_a_million_slices() {
+        let client = client();
+        for (duration, interval) in [(100_000_000, 100), (999_999_999, 1_000)] {
+            let mut params = twap_create(CreateOrderType::Market);
+            params.twap_duration_ms = Some(duration);
+            params.twap_slice_interval_ms = Some(interval);
+            assert!(
+                client.triggers.encode_create_params(&params).is_ok(),
+                "{duration}/{interval} plans at most 1,000,000 slices"
+            );
+        }
+        for (duration, interval) in [(100_000_001, 100), (1_000_000_001, 1_000), (i64::MAX, 100)] {
+            let mut params = twap_create(CreateOrderType::Market);
+            params.twap_duration_ms = Some(duration);
+            params.twap_slice_interval_ms = Some(interval);
+            expect_refusal(
+                &client,
+                &params,
+                "ERROR_CODE_TWAP_INTERVAL_INVALID",
+                "1,000,000 slices",
+                &format!("{duration}/{interval}"),
+            );
+        }
+        let mut params = twap_create(CreateOrderType::Market);
+        params.twap_duration_ms = Some(100_000_001);
+        params.twap_slice_interval_ms = Some(100);
+        params.twap_slice_size_variance_bps = Some(2_001);
+        expect_refusal(
+            &client,
+            &params,
+            "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID",
+            "twap_slice_size_variance_bps",
+            "variance first",
+        );
+    }
+
     /// A TWAP duration or slice interval the contract refuses is refused
     /// before sending: duration at least 1000, slice interval at least 100
     /// and no longer than the duration.
@@ -4806,7 +4869,8 @@ mod tests {
             (60_000, 1_000),
             (1_000, 100),
             (1_000, 1_000),
-            (i64::MAX, 100),
+            (100_000_000, 100),
+            (i64::MAX, i64::MAX / 1_000_000 + 1),
             (i64::MAX, i64::MAX),
         ] {
             let mut params = twap_create(CreateOrderType::Market);

@@ -286,6 +286,7 @@ lending.v1.Pool.asset_id	not_required	reference to an asset
 lending.v1.PoolLoss.asset_id	not_required	reference to an asset
 lending.v1.PoolLoss.loss_id	required	
 lending.v1.Repay.asset_id	not_required	reference to an asset
+lending.v1.RepayResponse.lending_request_id	required	
 lending.v1.SaleLeg.symbol_id	not_required	reference to a market
 lending.v1.SetAutoLendResponse.asset_id	not_required	reference to an asset
 lending.v1.SupplyResponse.lending_request_id	required	
@@ -304,9 +305,12 @@ marketdata.v1.GetOrderbookHeatmapResponse.symbol_id	not_required	reference to a 
 marketdata.v1.GetTradesResponse.complete_through_trade_id	not_required	paging cursor; 0 is valid
 marketdata.v1.GetTradesResponse.next_after_trade_id	not_required	paging cursor; 0 is valid
 marketdata.v1.HeatmapLiveBucket.symbol_id	not_required	reference to a market
+marketdata.v1.LiveAuction.symbol_id	not_required	reference to a market
+marketdata.v1.LiveAuction.update_id	not_required	book update the auction state was computed from, not an identity
 marketdata.v1.LivePriceBand.symbol_id	not_required	reference to a market
 marketdata.v1.LivePriceBand.update_id	not_required	update sequence within the band's epoch, not an identity
-marketdata.v1.MarketTrade.match_id	not_required	trade sequence number, read as absent when 0
+marketdata.v1.MarketTrade.first_trade_id	not_required	first trade ID of a print, read as given; a server before print ranges leaves it 0
+marketdata.v1.MarketTrade.last_trade_id	not_required	trade ID identifying a print, read as given; the stream recovery refuses 0
 marketdata.v1.MarketTrade.symbol_id	not_required	reference to a market
 marketdata.v1.PairConfig.symbol_id	not_required	reference to a market
 marketdata.v1.TradeEpochEnd.last_trade_id	not_required	sequence position; (epoch-1) * 2^47 when the epoch had no trades
