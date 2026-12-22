@@ -810,8 +810,13 @@ a client order ID that starts with it fails locally as `Error::Api` with code
 API rejects that item alone with that code. A modify's or
 batch replace's new client order ID is sent as given and the API answers for
 it: an order a trigger placed may keep its own `trg:` name when modified.
-Reads, cancels and modifies that name a trigger's order by its client order ID
-work as for any other order. Batch create accepts at most 20 orders; batch cancel and replace accept at
+The API also reserves `liq:` (lowercase, as written) for the orders the
+exchange places to liquidate an account: a create or preview named with it
+fails locally as a `trg:` one does, a batch create item's is sent, and a
+modify's or batch replace's new client order ID starting with it fails
+locally with the same code, since no order takes that name by a change and an
+order named so takes no change. Reads, cancels and modifies that name a
+trigger's order by its client order ID work as for any other order. Batch create accepts at most 20 orders; batch cancel and replace accept at
 most 50 items. Treat a cancel response as an
 admission acknowledgement and reconcile with `list_open` before releasing local
 state.
@@ -827,7 +832,8 @@ execution, a base fee asset on a sell, a GTD expiry missing or out of range,
 a peg the order cannot take, a market slippage cap out of range, an attached
 risk the API refuses (an OCO's shape, a leg's missing trigger or limit price,
 a mark-price source, a trailing stop's distance, slippage cap or maximum), a
-client order ID the API refuses (its format, its length, the `trg:` prefix),
+client order ID the API refuses (its format, its length, the `trg:` or `liq:`
+prefix),
 and a non-empty client order ID an earlier item uses: the API rejects only the
 later item, with `ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID`. Omitted and
 blank IDs are no ID. What cannot reach the API as an item still refuses the
@@ -2139,7 +2145,7 @@ with the same bounded policy and request as trigger reads.
 
 A trailing stop created with an activation price the market has already
 reached now ends with `status` `failed` and `failure_reason`
-`trigger_would_trigger_immediately` (244). So does a
+`trigger_would_trigger_immediately` (302). So does a
 stop-loss or take-profit whose trigger price the watched price, the last or
 the index price alike, has reached when the trigger takes effect, a few
 milliseconds after it is submitted: it never armed and placed nothing.
@@ -2377,8 +2383,8 @@ trigger keeps its status, so read the trigger's `status` rather than inferring
 it from its last event. `TriggerEvent.fire_refusal_reason` says why, as a
 failure reason label: `market_halted` or `pair_post_only` (an attached leg
 waits for the next price through its trigger price), `min_notional`,
-`min_quantity` or `step_size` (the order would have been below the market's
-minimum; it fires again once the position changes), `rate_limited` or
+`min_qty` or `qty_step_size` (the order would have been below the market's
+minimum; it fires again once the position changes), `rate_limit_exceeded` or
 `account_repairing` (it retries shortly), or `self_trade_prevented` (self-trade
 prevention expired the attached exit's order against another of the account's
 resting orders; the leg stays armed and fires again at the next trade through

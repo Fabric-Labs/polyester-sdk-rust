@@ -5,7 +5,7 @@ use super::batch_item::{LegsAnsweredOnTheItem, order_intent_as_given, stp_mode};
 use super::correlation_id::{
     RequestIdRule, exact_request_id, exact_write_request_id, new_order_client_order_id_format,
     optional_client_order_id, optional_write_request_id, order_key_client_order_id,
-    refuse_reserved_prefix, require_client_style_id,
+    refuse_liquidation_prefix, refuse_reserved_prefix, require_client_style_id,
 };
 use super::held_rule::{HeldRule, Place, Rank, Stage, is_coded_refusal};
 use super::limits::{ORDER_READ_LIMIT_MAX, check_optional_limit};
@@ -2347,7 +2347,8 @@ impl OrdersService {
             params.new_client_order_id.as_deref(),
             "new_client_order_id",
             "new_client_order_id",
-        );
+        )
+        .and_then(refuse_liquidation_prefix);
         if let Some(ncid) = held.note((0, 0, 8), ncid)?.flatten() {
             req.new_client_order_id = ncid;
         }
@@ -2915,7 +2916,8 @@ impl OrdersService {
                 item.new_client_order_id.as_deref(),
                 "new_client_order_id",
                 &format!("items[{index}].new_client_order_id"),
-            );
+            )
+            .and_then(refuse_liquidation_prefix);
             if let Some(ncid) = held.note(rank(6), ncid)?.flatten() {
                 proto.new_client_order_id = ncid;
             }

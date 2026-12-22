@@ -336,9 +336,9 @@ impl CancelAllAfterOptions {
 /// its own. An order's own mistake is not refused before sending: the server
 /// rejects only that order, with its code in the acknowledgement, and admits
 /// the others. That covers a symbol ID of 0, a price or quantity that is not
-/// positive, a client order ID that breaks its rule or starts with `trg:`,
-/// and a client order ID repeated within the batch or still retained by the
-/// account ([`RejectCode::CONFLICT_DUPLICATE_CLIENT_ORDER_ID`]), as the
+/// positive, a client order ID that breaks its rule or starts with `trg:` or
+/// `liq:`, and a client order ID repeated within the batch or still retained
+/// by the account ([`RejectCode::CONFLICT_DUPLICATE_CLIENT_ORDER_ID`]), as the
 /// Orders API's `orders.batch_create` sends them. The batch is refused
 /// before sending only for its own rules (a correlation ID of 0, no orders
 /// or more than [`MAX_BATCH_CREATE`]) or an order it cannot put on the wire
@@ -1475,8 +1475,9 @@ pub(crate) fn client_order_id(id: &str) -> Result<&str> {
 /// it: 1 to 36 of `A-Z a-z 0-9 . _ : / -`, as given, never trimmed; empty is
 /// no ID, sent as the schema's empty `clientOrderId`, and a whitespace-only
 /// one is refused as an [`crate::Error::Validation`]. One that breaks the rule, a
-/// padded one included, or starts with `trg:`, reserved for the orders a
-/// trigger places, is refused as the Orders API's create refuses it, with
+/// padded one included, or starts with `trg:` or `liq:`, reserved for the
+/// orders a trigger places and those the exchange places to liquidate an
+/// account, is refused as the Orders API's create refuses it, with
 /// `ERROR_CODE_INVALID_CLIENT_ORDER_ID`.
 pub(crate) fn new_client_order_id(id: &str) -> Result<&str> {
     Ok(crate::services::correlation_id::new_order_client_order_id_if_any(id)?.unwrap_or_default())

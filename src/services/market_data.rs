@@ -250,6 +250,14 @@ impl MarketDataService {
                  end_ts_ns or page_token",
             ));
         }
+        if opts.through_trade_id.is_some()
+            && (opts.after_trade_id.is_some() || start.is_some() || end.is_some())
+        {
+            return Err(Error::validation(
+                "get_trades through_trade_id cannot be combined with after_trade_id, start, end, \
+                 start_ts_ns or end_ts_ns",
+            ));
+        }
         if let (Some(from), Some(to)) = (start, end)
             && (opts.start_ts_ns.is_some() || opts.end_ts_ns.is_some())
         {
@@ -276,11 +284,21 @@ impl MarketDataService {
             end_time: Self::timestamp_at(end),
             page_token,
             after_trade_id: opts.after_trade_id,
+            through_trade_id: opts.through_trade_id,
             ..Default::default()
         };
-        let resp = unary::await_public(self.client().get_trades(req))
+        // A trade id newer than the trades available yet is answered
+        // `unavailable`: the contract says to retry with backoff.
+        let resp = if req.through_trade_id.is_some() {
+            let client = self.client();
+            unary::await_public_retrying_unavailable(req, unary::TRADES_THROUGH_READ_RETRY, |req| {
+                client.get_trades(req)
+            })
             .await?
-            .into_owned();
+        } else {
+            unary::await_public(self.client().get_trades(req)).await?
+        }
+        .into_owned();
         market_trades_from_proto(&resp, quantity_scale)
     }
 

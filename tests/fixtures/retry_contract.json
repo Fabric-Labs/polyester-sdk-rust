@@ -1,5 +1,5 @@
 {
-  "source": "Fabric-Labs/polyester-proto develop 1945423c895670e2ee184a2f3caa217c039c84e9 docs/errors.json",
+  "source": "Fabric-Labs/polyester-proto develop 1945423c895670e2ee184a2f3caa217c039c84e9 docs/errors.json, with the orders codes develop-20261221T213456Z b746288c1c1b182fde7ca29cb88598014121fdc0 adds",
   "bad_requests": [
     {"catalog": "core:generic","code": "INVALID_ARGUMENT","status": 400,"retryable": false},
     {"catalog": "internal-transfer-api:transfererrors","code": "DESTINATION_INACTIVE","status": 400,"retryable": false},
@@ -212,9 +212,18 @@
     {"catalog": "withdraw-api:withdrawerrors","code": "SIGNER_WALLET_INVALID","status": 400,"retryable": false},
     {"catalog": "withdraw-api:withdrawerrors","code": "SOURCE_SMART_ACCOUNT_UNAVAILABLE","status": 400,"retryable": false},
     {"catalog": "withdraw-api:withdrawerrors","code": "UNSUPPORTED_ASSET","status": 400,"retryable": false},
-    {"catalog": "withdraw-api:withdrawerrors","code": "UNSUPPORTED_LEDGER","status": 400,"retryable": false}
+    {"catalog": "withdraw-api:withdrawerrors","code": "UNSUPPORTED_LEDGER","status": 400,"retryable": false},
+    {"catalog": "orders-api-write:ordererrors","code": "INDEX_PRICE_UNAVAILABLE","status": 400,"retryable": false},
+    {"catalog": "orders-api-write:ordererrors","code": "TRIGGER_STOPPING","status": 400,"retryable": false},
+    {"catalog": "orders-api-write:ordererrors","code": "ASSET_NOT_BORROWABLE","status": 400,"retryable": false},
+    {"catalog": "orders-api-write:ordererrors","code": "BORROW_CAPACITY_UNAVAILABLE","status": 400,"retryable": true},
+    {"catalog": "orders-api-write:ordererrors","code": "ACCOUNT_MARGIN_NOT_ENABLED","status": 400,"retryable": false},
+    {"catalog": "orders-api-write:ordererrors","code": "ACCOUNT_DEBT_LIMIT_REACHED","status": 400,"retryable": false},
+    {"catalog": "orders-api-write:ordererrors","code": "INSUFFICIENT_MARGIN","status": 400,"retryable": false},
+    {"catalog": "orders-api-write:ordererrors","code": "ACCOUNT_LIQUIDATING","status": 400,"retryable": false}
   ],
   "resources": [
+    {"catalog": "orders-api-write:ordererrors","code": "CANCEL_ALL_AFTER_KEY_LIMIT_REACHED","status": 429,"retryable": false,"guidance": "Each API key arms its own cancel-all-after timer, at most eight per account: room comes only when another key disarms its timer or it fires."},
     {"catalog": "orders-api-write:ordererrors","code": "ACCOUNT_RESERVATION_LIMIT_REACHED","status": 429,"retryable": false,"guidance": "The account has its maximum number of fund reservations."},
     {"catalog": "orders-api-write:ordererrors","code": "CLIENT_ORDER_IDS_EXHAUSTED","status": 429,"retryable": true,"guidance": "The account reserves its maximum number of client order IDs; retry later or send no client order ID."},
     {"catalog": "orders-api-write:ordererrors","code": "CLIENT_ORDER_ID_CAPACITY_REACHED","status": 429,"retryable": true,"guidance": "The venue cannot reserve a client order ID for another trigger right now; retry later."},
@@ -248,6 +257,9 @@
     {"code": "TRIGGER_CONTROLS_BUSY","retryable": true},
     {"code": "TRIGGER_CONTROL_IN_PROGRESS","retryable": true},
     {"code": "ACCOUNT_ROUTING_INVALID","retryable": false},
-    {"code": "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN","retryable": true}
+    {"code": "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN","retryable": true},
+    {"code": "CAPITAL_VIEW_UNAVAILABLE","retryable": true},
+    {"code": "INDEX_PRICE_STALE","retryable": true},
+    {"code": "LENDING_POOL_UNAVAILABLE","retryable": true}
   ]
 }

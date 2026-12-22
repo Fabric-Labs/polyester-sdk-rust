@@ -9,6 +9,12 @@
 //! order ID is sent: an order a trigger placed may keep its own name, and
 //! only the server knows whether it is the order's own. Reads, cancels and
 //! modifies that name a trigger's order by its client order ID are sent too.
+//!
+//! The prefix `liq:` is reserved for the orders the exchange places to
+//! liquidate an account. A new order named with it is refused before sending
+//! as one named `trg:` is, and so is a modify's or a batch replace's new
+//! client order ID starting with it: no order takes a `liq:` name by a
+//! change, and an order already named so takes no change.
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::models::{
@@ -251,4 +257,96 @@ async fn modify_replace_and_lookups_send_trigger_names() {
         get.key,
         Some(get_order_request::Key::ClientOrderId(CHILD.into()))
     );
+}
+
+fn assert_liquidation_reserved(err: &Error, label: &str) {
+    assert!(
+        matches!(err, Error::Api { code, message, .. }
+            if code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID" && message.contains("liq:")),
+        "{label}: {err:?}"
+    );
+    assert!(!err.is_retryable(), "{label}: {err:?}");
+}
+
+fn modify_to(new_client_order_id: &str) -> ModifyOrderParams {
+    ModifyOrderParams {
+        symbol: "BTC-USDT".into(),
+        key: OrderKey::ClientOrderId("mine-1".into()),
+        subaccount_id: SubAccountScope::Default,
+        request_id: None,
+        new_price: Some(price()),
+        new_qty: None,
+        new_attached_risk: None,
+        clear_attached_risk: false,
+        behavior: None,
+        new_client_order_id: Some(new_client_order_id.into()),
+    }
+}
+
+fn replace_to(new_client_order_id: &str) -> BatchReplaceItem {
+    BatchReplaceItem {
+        key: OrderKey::ClientOrderId("mine-1".into()),
+        new_price: Some(price()),
+        new_qty: None,
+        new_attached_risk: None,
+        clear_attached_risk: false,
+        new_client_order_id: Some(new_client_order_id.into()),
+    }
+}
+
+#[tokio::test]
+async fn a_liquidation_prefix_is_refused_before_sending() {
+    let (client, http, seen) = recording().await;
+    for id in ["liq:1", "liq:acc:9", "liq:"] {
+        let err = client.orders.create(limit_order(id)).await.unwrap_err();
+        assert_liquidation_reserved(&err, &format!("create {id:?}"));
+        let err = client.orders.preview(preview(id)).await.unwrap_err();
+        assert_liquidation_reserved(&err, &format!("preview {id:?}"));
+        let err = client.orders.modify(modify_to(id)).await.unwrap_err();
+        assert_liquidation_reserved(&err, &format!("modify {id:?}"));
+        let err = client
+            .orders
+            .batch_replace(
+                vec![replace_to(id)],
+                "BTC-USDT",
+                SubAccountScope::Default,
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert_liquidation_reserved(&err, &format!("batch replace {id:?}"));
+    }
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "a refused request was sent"
+    );
+    assert_eq!(http.requests.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+/// A batch create item named `liq:` is sent as given, as one named `trg:` is:
+/// the API rejects that item alone. Only the literal, lowercase prefix is
+/// reserved.
+#[tokio::test]
+async fn a_batch_item_or_another_case_of_the_liquidation_prefix_is_sent() {
+    let (client, _http, seen) = recording().await;
+    client
+        .orders
+        .batch_create(
+            vec![limit_order("fine-1"), limit_order("liq:1")],
+            SubAccountScope::Default,
+            None,
+        )
+        .await
+        .expect_err("the server answers none");
+    let req: BatchCreateOrdersRequest = sent(&seen, BATCH_CREATE);
+    assert_eq!(req.items[1].client_order_id, "liq:1");
+    for id in ["LIQ:1", "liq-1", "xliq:1"] {
+        let (client, _http, seen) = recording().await;
+        let _ = client.orders.create(limit_order(id)).await;
+        let create: CreateOrderRequest = sent(&seen, CREATE);
+        assert_eq!(create.order.as_option().unwrap().client_order_id, id);
+        let _ = client.orders.modify(modify_to(id)).await;
+        let modify: ModifyOrderRequest = sent(&seen, MODIFY);
+        assert_eq!(modify.new_client_order_id, id);
+    }
 }

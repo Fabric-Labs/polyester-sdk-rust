@@ -125,7 +125,6 @@ def write_tree(out_dir: Path, node: Node, depth: int, gen_kind: str) -> None:
 
 
 SKIP_PACKAGES = {
-    "gnostic.openapi.v3.rs",
     "buf.validate.rs",
     "google.api.rs",
 }

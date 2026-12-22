@@ -824,7 +824,7 @@ pub struct TriggerEvent {
     /// Proto `terminal_reason.failure_reason`. Empty when unset or unspecified.
     pub failure_reason: String,
     /// Why the fire attempt of a `fire_refused` event was refused while the
-    /// trigger stayed live, as a failure reason label (`rate_limited`,
+    /// trigger stayed live, as a failure reason label (`rate_limit_exceeded`,
     /// `account_repairing`, `market_halted`, `min_notional`, ...), or
     /// `UNKNOWN_TRIGGER_FAILURE_REASON(<n>)` for a reason this SDK does not
     /// know. Empty on every other event type.

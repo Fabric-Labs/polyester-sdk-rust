@@ -1550,7 +1550,7 @@ mod tests {
         }
         assert_eq!(
             TriggerFailureReason::TRIGGER_FAILURE_REASON_TWAP_SIZE_VARIANCE_INVALID.to_i32(),
-            329
+            343
         );
     }
 
@@ -2430,9 +2430,9 @@ mod tests {
                 TriggerFailureReason::TRIGGER_FAILURE_REASON_MARKET_HALTED,
                 "market_halted",
             ),
-            // A standalone trigger whose order the price band refuses (14),
+            // A standalone trigger whose order the price band refuses (60),
             // and a quote amount, a BUY's budget or a SELL's proceeds
-            // target, too small for one step (24, renamed from
+            // target, too small for one step (68, renamed from
             // MAX_QUOTE_DEBIT_TOO_SMALL).
             (
                 TriggerFailureReason::TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION,
@@ -2442,7 +2442,7 @@ mod tests {
                 TriggerFailureReason::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL,
                 "quote_size_too_small",
             ),
-            // A POV refused at creation for its rate (254) or duration (255).
+            // A POV refused at creation for its rate (316) or duration (317).
             (
                 TriggerFailureReason::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
                 "pov_rate_invalid",
@@ -2462,15 +2462,15 @@ mod tests {
                 TriggerFailureReason::TRIGGER_FAILURE_REASON_POV_RATE_INVALID.to_i32(),
                 TriggerFailureReason::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID.to_i32()
             ),
-            (254, 255)
+            (316, 317)
         );
         assert_eq!(
             TriggerFailureReason::TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION.to_i32(),
-            14
+            60
         );
         assert_eq!(
             TriggerFailureReason::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL.to_i32(),
-            24
+            68
         );
         for (reason, want) in failures {
             let trigger = trigger_from_proto(&ProtoTrigger {
@@ -2517,26 +2517,47 @@ mod tests {
         assert!(refused.cancel_reason.is_empty() && refused.failure_reason.is_empty());
     }
 
-    /// `TRIGGER_FAILURE_REASON_CELL_BOOK_FULL` (322), as read from the wire.
+    /// A trigger failure reason's number is the orders error code of the same
+    /// number, with the same name after the prefix, as the contract states.
+    #[test]
+    fn a_trigger_failure_reason_is_the_order_code_of_its_number() {
+        use crate::proto::orders::v1::ErrorCode;
+        for reason in TriggerFailureReason::values() {
+            let name = reason.proto_name();
+            if *reason == TriggerFailureReason::TRIGGER_FAILURE_REASON_UNSPECIFIED {
+                continue;
+            }
+            let code = ErrorCode::from_i32(reason.to_i32())
+                .unwrap_or_else(|| panic!("{name} ({}) names no order code", reason.to_i32()));
+            assert_eq!(
+                name.trim_start_matches("TRIGGER_FAILURE_REASON_"),
+                code.proto_name().trim_start_matches("ERROR_CODE_"),
+                "{}",
+                reason.to_i32()
+            );
+        }
+    }
+
+    /// `TRIGGER_FAILURE_REASON_CELL_BOOK_FULL` (338), as read from the wire.
     #[test]
     fn a_cell_book_full_fire_refusal_is_labelled() {
         let refused = trigger_event_from_proto(&ProtoTriggerEvent {
             trigger_id: 5,
-            fire_refusal_reason: Some(buffa::EnumValue::from(322)),
+            fire_refusal_reason: Some(buffa::EnumValue::from(338)),
             ..Default::default()
         })
         .unwrap();
         assert_eq!(refused.fire_refusal_reason, "cell_book_full");
     }
 
-    /// `TRIGGER_FAILURE_REASON_CELL_BOOK_FULL` (322), as read from the wire,
+    /// `TRIGGER_FAILURE_REASON_CELL_BOOK_FULL` (338), as read from the wire,
     /// and a number this SDK does not know.
     #[test]
     fn a_cell_book_full_failure_reason_is_labelled() {
         let failed = trigger_from_proto(&ProtoTrigger {
             trigger_id: 5,
             terminal_reason: Some(trigger::TerminalReason::FailureReason(
-                buffa::EnumValue::from(322),
+                buffa::EnumValue::from(338),
             )),
             ..Default::default()
         })
@@ -2544,7 +2565,7 @@ mod tests {
         assert_eq!(failed.failure_reason, "cell_book_full");
         let event = trigger_event_from_proto(&ProtoTriggerEvent {
             terminal_reason: Some(trigger_event::TerminalReason::FailureReason(
-                buffa::EnumValue::from(322),
+                buffa::EnumValue::from(338),
             )),
             ..Default::default()
         });

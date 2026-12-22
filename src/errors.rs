@@ -1024,6 +1024,25 @@ pub mod order_codes {
     /// deadline, and a create without a client order ID has nothing that
     /// recognises a repeat. See [`super::Error::is_request_timestamp_ahead`].
     pub const REQUEST_TIMESTAMP_AHEAD: &str = "ERROR_CODE_REQUEST_TIMESTAMP_AHEAD";
+    /// No borrow capacity is free for an order that sets `allow_borrow` right
+    /// now: the asset's lending pool has none to lend, or lending from it is
+    /// paused (351; REST 400, ConnectRPC `failed_precondition`). Nothing was
+    /// placed. A later retry of the same order can pass: it is retryable,
+    /// with backoff, never in a tight loop. Margin trading is not available
+    /// yet.
+    pub const BORROW_CAPACITY_UNAVAILABLE: &str = "ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE";
+    /// The account is being liquidated, so it takes no new order and no
+    /// change to an order until the liquidation has ended (359; REST 400,
+    /// ConnectRPC `failed_precondition`). Nothing changed; cancels still
+    /// work. Not retryable: the same request is refused until the
+    /// liquidation has ended. Margin trading is not available yet.
+    pub const ACCOUNT_LIQUIDATING: &str = "ERROR_CODE_ACCOUNT_LIQUIDATING";
+    /// A cancel-all-after arm by an API key on an account whose timers eight
+    /// other keys have armed (342; REST 429, ConnectRPC
+    /// `resource_exhausted`). Nothing was armed. Not retryable by backoff:
+    /// room comes only from another key's disarm or fire.
+    pub const CANCEL_ALL_AFTER_KEY_LIMIT_REACHED: &str =
+        "ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED";
 
     /// A mutation that was sent but not confirmed in time; it may still
     /// apply. The server returns these as Connect `deadline_exceeded` with
@@ -1352,9 +1371,11 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 30] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
+    "AUCTION_STALE",
+    "AUCTION_UNKNOWN",
     "BATCH_OUTCOME_UNAVAILABLE",
     "CAPITAL_VIEW_UNAVAILABLE",
     "CELL_BACKLOGGED",
@@ -1363,6 +1384,8 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 30] = [
     "DESTINATION_VALIDATION_UNAVAILABLE",
     "FEE_SCHEDULE_UNAVAILABLE",
     "FEE_UNAVAILABLE",
+    "INDEX_PRICE_STALE",
+    "LENDING_POOL_UNAVAILABLE",
     "ORDER_MODIFY_IN_PROGRESS",
     "ORDER_PLACEMENT_PENDING",
     "PAIR_BACKLOGGED",
@@ -1385,10 +1408,15 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 30] = [
     "WALLET_RESOLUTION_UNAVAILABLE",
 ];
 
-/// The price band read's codes, answered over REST only (no ConnectRPC
-/// detail carries them), whose contract status is `unavailable`: a refusal
-/// to retry later.
-const MARKETDATA_REST_UNAVAILABLE: [&str; 2] = ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"];
+/// The price band and auction reads' codes, answered over REST only (no
+/// ConnectRPC detail carries them), whose contract status is `unavailable`
+/// (with `Retry-After: 1`): a refusal to retry later.
+const MARKETDATA_REST_UNAVAILABLE: [&str; 4] = [
+    "AUCTION_STALE",
+    "AUCTION_UNKNOWN",
+    "PRICE_BAND_STALE",
+    "PRICE_BAND_UNKNOWN",
+];
 
 /// The services whose codes of [`UNAVAILABLE_STATUS_NAMES`] read as a
 /// refusal to retry later when answered as `unavailable`.
@@ -1414,7 +1442,8 @@ fn is_generic_code(service: &str, code: &str) -> bool {
 fn is_unavailable_refusal(service: &str, code: &str) -> bool {
     let name = code.trim_start_matches("ERROR_CODE_");
     UNAVAILABLE_REFUSAL_SERVICES.contains(&service)
-        && UNAVAILABLE_STATUS_NAMES.contains(&name)
+        && (UNAVAILABLE_STATUS_NAMES.contains(&name)
+            || (service == ORDERS_PACKAGE && retryable_order_code(name)))
         && name != "ACCOUNT_ROUTING_INVALID"
         && !is_generic_code(service, code)
         && !is_outcome_unknown_code(name)
@@ -2091,8 +2120,9 @@ impl Error {
     ///   withdraw, internal transfer, ledger or alerts call
     ///   ([`Error::AdmissionUnavailable`]), such as
     ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
-    ///   and the price band read's `PRICE_BAND_STALE` and
-    ///   `PRICE_BAND_UNKNOWN` (HTTP 503 only); not
+    ///   and the price band and auction reads' `PRICE_BAND_STALE`,
+    ///   `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN` (HTTP
+    ///   503 only); not
     ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
     /// - rate refusals (replay capacity included) and timestamp skew;
     /// - orders `ERROR_CODE_ACCOUNT_REPAIRING`,
@@ -2100,6 +2130,10 @@ impl Error {
     ///   `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, and internal transfer
     ///   `ERROR_CODE_DUST_BUSY`, each from its own service and under any
     ///   status but `unavailable`;
+    /// - orders `ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE`,
+    ///   `ERROR_CODE_INDEX_PRICE_STALE`, `ERROR_CODE_LENDING_POOL_UNAVAILABLE`
+    ///   and `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, from the orders or
+    ///   triggers service under any status;
     /// - `AUTH_TEMPORARILY_UNAVAILABLE`, the alert service's
     ///   `PRICE_UNAVAILABLE` from its ConnectRPC detail, and the claims
     ///   service's `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE` and
@@ -2124,6 +2158,9 @@ impl Error {
             Self::Api { code, .. } => {
                 let not_unavailable = self.answer().is_none_or(|answer| answer.status != 503);
                 code == auth_codes::TEMPORARILY_UNAVAILABLE
+                    // Retryable by their contract whatever status carries them.
+                    || (retryable_order_code(code)
+                        && self.answered_by(&[ORDERS_PACKAGE, "triggers.v1"]))
                     || ((code == order_codes::ACCOUNT_REPAIRING
                         || code == order_codes::REQUEST_DEADLINE_EXCEEDED
                         || code == order_codes::REQUEST_TIMESTAMP_AHEAD)
@@ -3364,12 +3401,34 @@ pub(crate) fn is_service_code_message(code: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// The orders codes the contract says to retry whatever status carries them:
+/// a later retry of the same request can pass.
+fn retryable_order_code(code: &str) -> bool {
+    matches!(
+        code.trim_start_matches("ERROR_CODE_"),
+        "BORROW_CAPACITY_UNAVAILABLE"
+            | "INDEX_PRICE_STALE"
+            | "LENDING_POOL_UNAVAILABLE"
+            | "CAPITAL_VIEW_UNAVAILABLE"
+    )
+}
+
+/// The orders codes never retried by backoff whatever their status or hint:
+/// `CANCEL_ALL_AFTER_KEY_LIMIT_REACHED` (HTTP 429) clears only when another
+/// key disarms its timer or the timer fires.
+fn never_retried_code(code: &str) -> bool {
+    code.trim_start_matches("ERROR_CODE_") == "CANCEL_ALL_AFTER_KEY_LIMIT_REACHED"
+}
+
 /// The orders admission refusals a code-only ConnectRPC `unavailable`
 /// message names.
 fn known_admission_refusal(code: &str) -> bool {
     matches!(
         code.trim_start_matches("ERROR_CODE_"),
         "FEE_SCHEDULE_UNAVAILABLE"
+            | "CAPITAL_VIEW_UNAVAILABLE"
+            | "INDEX_PRICE_STALE"
+            | "LENDING_POOL_UNAVAILABLE"
             | "POLICY_UNAVAILABLE"
             | "RATE_LIMIT_POLICY_UNAVAILABLE"
             | "PAIR_BACKLOGGED"
@@ -4133,7 +4192,11 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
         if let Some(order_detail) = decode_order_error_detail(detail) {
             let code = order_error_code(order_detail.code);
             let is_rate_limit = order_detail.rate_limit.is_set() || retryable_resource_code(&code);
-            if is_rate_limit && !is_outcome_unknown_code(&code) && !final_resource_code(&code) {
+            if is_rate_limit
+                && !is_outcome_unknown_code(&code)
+                && !final_resource_code(&code)
+                && !never_retried_code(&code)
+            {
                 let detail = order_detail
                     .rate_limit
                     .as_option()
@@ -5201,11 +5264,21 @@ mod tests {
     fn unavailable_status_names_are_the_contracts() {
         let table: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/rest_error_codes.json")).unwrap();
+        // The lending service's codes are not read by name by this SDK: its
+        // `unavailable` ones (such as OVERLOADED, which orders answer as a
+        // rate refusal) stay out.
         let contract: std::collections::BTreeSet<&str> = table["codes"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|row| row["connect"] == "unavailable")
+            .filter(|row| {
+                row["catalogs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|c| !c.as_str().unwrap().starts_with("lending"))
+            })
             .map(|row| row["code"].as_str().unwrap())
             .collect();
         let listed: std::collections::BTreeSet<&str> =
@@ -5215,6 +5288,23 @@ mod tests {
         let mut contract = contract;
         contract.extend(["CELL_BOOK_FULL", "CELL_BACKLOGGED", "SHARD_BACKLOGGED"]);
         assert_eq!(listed, contract);
+    }
+
+    /// The auction read answers `AUCTION_STALE` and `AUCTION_UNKNOWN` at
+    /// HTTP 503 with `Retry-After: 1`, as the price band read its codes: a
+    /// refusal to retry later, not an unknown outcome.
+    #[test]
+    fn auction_state_codes_are_refusals_to_retry_later() {
+        for code in ["AUCTION_STALE", "AUCTION_UNKNOWN"] {
+            assert!(
+                rest_unavailable_refusal("/marketdata.v1.MarketDataService/GetAuction", code),
+                "{code}"
+            );
+            assert!(!rest_unavailable_refusal(
+                "/orders.v1.OrdersService/CreateOrder",
+                code
+            ));
+        }
     }
 
     /// Each code the market data service attaches a

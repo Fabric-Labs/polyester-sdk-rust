@@ -140,6 +140,10 @@ pub(crate) fn client_order_id_if_any(value: &str) -> Result<Option<&str>> {
 /// places (`trg:<n>:<child_seq>`). Case-sensitive.
 pub(crate) const TRIGGER_CLIENT_ORDER_ID_PREFIX: &str = "trg:";
 
+/// The client order ID prefix the API reserves for the orders the exchange
+/// places to liquidate an account. Case-sensitive.
+pub(crate) const LIQUIDATION_CLIENT_ORDER_ID_PREFIX: &str = "liq:";
+
 /// The code the Orders API answers for a client order ID it refuses, a new
 /// order's `trg:` name included.
 pub(crate) const INVALID_CLIENT_ORDER_ID: &str = "ERROR_CODE_INVALID_CLIENT_ORDER_ID";
@@ -185,9 +189,40 @@ pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&st
     Ok(id)
 }
 
+/// Refuse a new client order ID of a modify or batch replace that starts
+/// with [`LIQUIDATION_CLIENT_ORDER_ID_PREFIX`]: no order takes that name by a
+/// change, and an order already named so takes no change. The `trg:` prefix
+/// is left to the server: an order a trigger placed may keep its own name.
+pub(crate) fn refuse_liquidation_prefix(id: Option<String>) -> Result<Option<String>> {
+    match id {
+        Some(id) if id.starts_with(LIQUIDATION_CLIENT_ORDER_ID_PREFIX) => Err(Error::Api {
+            message: format!(
+                "new_client_order_id {id:?} starts with {LIQUIDATION_CLIENT_ORDER_ID_PREFIX:?}, which the API reserves for the orders the exchange places to liquidate an account"
+            ),
+            code: INVALID_CLIENT_ORDER_ID.to_owned(),
+            metadata: Vec::new(),
+            violations: Vec::new(),
+            answer: None,
+        }),
+        id => Ok(id),
+    }
+}
+
 /// Refuse a new order's client order ID that starts with
-/// [`TRIGGER_CLIENT_ORDER_ID_PREFIX`].
+/// [`TRIGGER_CLIENT_ORDER_ID_PREFIX`] or
+/// [`LIQUIDATION_CLIENT_ORDER_ID_PREFIX`].
 pub(crate) fn refuse_reserved_prefix(id: &str) -> Result<()> {
+    if id.starts_with(LIQUIDATION_CLIENT_ORDER_ID_PREFIX) {
+        return Err(Error::Api {
+            message: format!(
+                "client_order_id {id:?} starts with {LIQUIDATION_CLIENT_ORDER_ID_PREFIX:?}, which the API reserves for the orders the exchange places to liquidate an account"
+            ),
+            code: INVALID_CLIENT_ORDER_ID.to_owned(),
+            metadata: Vec::new(),
+            violations: Vec::new(),
+            answer: None,
+        });
+    }
     if id.starts_with(TRIGGER_CLIENT_ORDER_ID_PREFIX) {
         return Err(Error::Api {
             message: format!(
