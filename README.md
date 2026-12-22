@@ -3135,7 +3135,8 @@ says to retry the code. An answer is read in one order, and the first step that 
    `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED` answering a whole
    `orders.batch_create` or `orders.batch_cancel` is an unknown outcome (an `Error::Server`), since
    other items may be in effect: resend the same request ID and items within 90 seconds of the first
-   attempt, otherwise read the orders back.
+   attempt, otherwise read the orders back. Pass your own `request_id` to be able to resend it,
+   because a generated one is not returned.
 8. Any other code is a definite refusal. Answered `aborted` or HTTP 409 it is not retryable, unless
    the contract says to retry it: an orders `ERROR_CODE_ACCOUNT_REPAIRING`,
    `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` or `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, an internal transfer `ERROR_CODE_DUST_BUSY` (each only
