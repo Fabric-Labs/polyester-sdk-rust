@@ -272,6 +272,62 @@ impl ::buffa::Message for ClientFrame {
                         += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::client_frame::Payload::CreateTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::client_frame::Payload::CancelTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::client_frame::Payload::BatchCancelTriggers(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::client_frame::Payload::PauseTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::client_frame::Payload::ResumeTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::client_frame::Payload::ModifyTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::client_frame::Payload::CancelAllTriggers(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -413,6 +469,62 @@ impl ::buffa::Message for ClientFrame {
                 __buffa::oneof::client_frame::Payload::CancelOrderList(x) => {
                     ::buffa::types::put_len_delimited_header(
                         25u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::CreateTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        26u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::CancelTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        27u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::BatchCancelTriggers(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        28u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::PauseTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        29u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::ResumeTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        30u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::ModifyTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        31u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::CancelAllTriggers(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        32u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -770,6 +882,158 @@ impl ::buffa::Message for ClientFrame {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.payload = ::core::option::Option::Some(
                         __buffa::oneof::client_frame::Payload::CancelOrderList(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            26u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::CreateTrigger(
+                        ref mut existing,
+                    ),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::CreateTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            27u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::CancelTrigger(
+                        ref mut existing,
+                    ),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::CancelTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            28u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::BatchCancelTriggers(
+                        ref mut existing,
+                    ),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::BatchCancelTriggers(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            29u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::PauseTrigger(ref mut existing),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::PauseTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            30u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::ResumeTrigger(
+                        ref mut existing,
+                    ),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::ResumeTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            31u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::ModifyTrigger(
+                        ref mut existing,
+                    ),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::ModifyTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            32u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::CancelAllTriggers(
+                        ref mut existing,
+                    ),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::CancelAllTriggers(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -1272,6 +1536,188 @@ impl<'de> serde::Deserialize<'de> for ClientFrame {
                                 }
                                 __oneof_payload = Some(
                                     __buffa::oneof::client_frame::Payload::CancelOrderList(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "createTrigger" | "create_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::CreateTriggerRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::CreateTriggerRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::CreateTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "cancelTrigger" | "cancel_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::CancelTriggerRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::CancelTriggerRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::CancelTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "batchCancelTriggers" | "batch_cancel_triggers" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::BatchCancelTriggersRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::BatchCancelTriggersRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::BatchCancelTriggers(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "pauseTrigger" | "pause_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::PauseTriggerRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::PauseTriggerRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::PauseTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "resumeTrigger" | "resume_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::ResumeTriggerRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::ResumeTriggerRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::ResumeTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "modifyTrigger" | "modify_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::ModifyTriggerRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::ModifyTriggerRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::ModifyTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "cancelAllTriggers" | "cancel_all_triggers" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::CancelAllTriggersRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::CancelAllTriggersRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::CancelAllTriggers(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -2285,6 +2731,62 @@ impl ::buffa::Message for AckResponse {
                         += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::ack_response::Result::CreateTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::ack_response::Result::CancelTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::ack_response::Result::BatchCancelTriggers(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::ack_response::Result::PauseTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::ack_response::Result::ResumeTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::ack_response::Result::ModifyTrigger(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::ack_response::Result::CancelAllTriggers(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -2406,6 +2908,62 @@ impl ::buffa::Message for AckResponse {
                 __buffa::oneof::ack_response::Result::CancelOrderList(x) => {
                     ::buffa::types::put_len_delimited_header(
                         15u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::CreateTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        16u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::CancelTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        17u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::BatchCancelTriggers(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        18u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::PauseTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        19u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::ResumeTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        20u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::ModifyTrigger(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        21u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::CancelAllTriggers(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        22u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -2715,6 +3273,150 @@ impl ::buffa::Message for AckResponse {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.result = ::core::option::Option::Some(
                         __buffa::oneof::ack_response::Result::CancelOrderList(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::CreateTrigger(ref mut existing),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::CreateTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::CancelTrigger(ref mut existing),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::CancelTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            18u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::BatchCancelTriggers(
+                        ref mut existing,
+                    ),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::BatchCancelTriggers(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            19u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::PauseTrigger(ref mut existing),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::PauseTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            20u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::ResumeTrigger(ref mut existing),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::ResumeTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            21u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::ModifyTrigger(ref mut existing),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::ModifyTrigger(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            22u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::CancelAllTriggers(
+                        ref mut existing,
+                    ),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::CancelAllTriggers(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -3120,6 +3822,188 @@ impl<'de> serde::Deserialize<'de> for AckResponse {
                                 }
                                 __oneof_result = Some(
                                     __buffa::oneof::ack_response::Result::CancelOrderList(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "createTrigger" | "create_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::CreateTriggerResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::CreateTriggerResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::CreateTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "cancelTrigger" | "cancel_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::CancelTriggerResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::CancelTriggerResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::CancelTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "batchCancelTriggers" | "batch_cancel_triggers" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::BatchCancelTriggersResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::BatchCancelTriggersResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::BatchCancelTriggers(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "pauseTrigger" | "pause_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::PauseTriggerResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::PauseTriggerResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::PauseTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "resumeTrigger" | "resume_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::ResumeTriggerResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::ResumeTriggerResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::ResumeTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "modifyTrigger" | "modify_trigger" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::ModifyTriggerResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::ModifyTriggerResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::ModifyTrigger(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "cancelAllTriggers" | "cancel_all_triggers" => {
+                            let v: ::core::option::Option<
+                                super::super::triggers::v1::CancelAllTriggersResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::triggers::v1::CancelAllTriggersResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::CancelAllTriggers(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -4329,6 +5213,223 @@ pub mod __buffa {
                             );
                         }
                     }
+                    26u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::CreateTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::CreateTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::CreateTriggerRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    27u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::CancelTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::CancelTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::CancelTriggerRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    28u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::BatchCancelTriggers(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::BatchCancelTriggers(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::BatchCancelTriggersRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    29u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::PauseTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::PauseTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::PauseTriggerRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    30u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::ResumeTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::ResumeTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::ResumeTriggerRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    31u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::ModifyTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::ModifyTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::ModifyTriggerRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    32u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::CancelAllTriggers(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::CancelAllTriggers(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::CancelAllTriggersRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -4496,6 +5597,69 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::client_frame::Payload::CancelOrderList(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::CreateTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::CreateTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::CancelTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::CancelTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::BatchCancelTriggers(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::BatchCancelTriggers(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::PauseTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::PauseTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::ResumeTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::ResumeTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::ModifyTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::ModifyTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::CancelAllTriggers(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::CancelAllTriggers(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -4693,6 +5857,76 @@ pub mod __buffa {
                                 += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CreateTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::BatchCancelTriggers(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::PauseTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::ResumeTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::ModifyTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelAllTriggers(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -4870,6 +6104,76 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CreateTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                26u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                27u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::BatchCancelTriggers(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                28u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::PauseTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                29u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::ResumeTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                30u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::ModifyTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                31u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelAllTriggers(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                32u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -4993,6 +6297,41 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("cancelOrderList", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CreateTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("createTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("cancelTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::BatchCancelTriggers(
+                            v,
+                        ) => {
+                            __map.serialize_entry("batchCancelTriggers", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::PauseTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("pauseTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::ResumeTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("resumeTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::ModifyTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("modifyTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelAllTriggers(
+                            v,
+                        ) => {
+                            __map.serialize_entry("cancelAllTriggers", v)?;
                         }
                     }
                 }
@@ -6875,6 +8214,223 @@ pub mod __buffa {
                             );
                         }
                     }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::CreateTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::CreateTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::CreateTriggerResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::CancelTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::CancelTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::CancelTriggerResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    18u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::BatchCancelTriggers(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::BatchCancelTriggers(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::BatchCancelTriggersResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    19u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::PauseTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::PauseTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::PauseTriggerResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    20u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::ResumeTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::ResumeTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::ResumeTriggerResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    21u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::ModifyTrigger(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::ModifyTrigger(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::ModifyTriggerResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    22u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::CancelAllTriggers(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::CancelAllTriggers(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::triggers::v1::__buffa::view::CancelAllTriggersResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -7029,6 +8585,69 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::ack_response::Result::CancelOrderList(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::CreateTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::CreateTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::CancelTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::CancelTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::BatchCancelTriggers(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::BatchCancelTriggers(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::PauseTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::PauseTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::ResumeTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::ResumeTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::ModifyTrigger(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::ModifyTrigger(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::CancelAllTriggers(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::CancelAllTriggers(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -7195,6 +8814,76 @@ pub mod __buffa {
                                 += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::ack_response::Result::CreateTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::BatchCancelTriggers(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::PauseTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::ResumeTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::ModifyTrigger(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelAllTriggers(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -7350,6 +9039,76 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::ack_response::Result::CreateTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                16u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                17u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::BatchCancelTriggers(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                18u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::PauseTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                19u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::ResumeTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                20u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::ModifyTrigger(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                21u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelAllTriggers(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                22u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -7444,6 +9203,41 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("cancelOrderList", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CreateTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("createTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("cancelTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::BatchCancelTriggers(
+                            v,
+                        ) => {
+                            __map.serialize_entry("batchCancelTriggers", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::PauseTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("pauseTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::ResumeTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("resumeTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::ModifyTrigger(
+                            v,
+                        ) => {
+                            __map.serialize_entry("modifyTrigger", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelAllTriggers(
+                            v,
+                        ) => {
+                            __map.serialize_entry("cancelAllTriggers", v)?;
                         }
                     }
                 }
@@ -8778,6 +10572,55 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    CreateTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::CreateTriggerRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    CancelTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::CancelTriggerRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    BatchCancelTriggers(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::BatchCancelTriggersRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    PauseTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::PauseTriggerRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    ResumeTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::ResumeTriggerRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    ModifyTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::ModifyTriggerRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    CancelAllTriggers(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::CancelAllTriggersRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
             pub mod server_frame {
@@ -8925,6 +10768,55 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    CreateTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::CreateTriggerResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    CancelTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::CancelTriggerResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    BatchCancelTriggers(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::BatchCancelTriggersResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    PauseTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::PauseTriggerResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    ResumeTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::ResumeTriggerResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    ModifyTrigger(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::ModifyTriggerResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    CancelAllTriggers(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::triggers::v1::__buffa::view::CancelAllTriggersResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
         }
@@ -9006,6 +10898,41 @@ pub mod __buffa {
                 CancelOrderList(
                     ::buffa::alloc::boxed::Box<
                         super::super::super::super::super::orders::v1::CancelOrderListRequest,
+                    >,
+                ),
+                CreateTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::CreateTriggerRequest,
+                    >,
+                ),
+                CancelTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::CancelTriggerRequest,
+                    >,
+                ),
+                BatchCancelTriggers(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::BatchCancelTriggersRequest,
+                    >,
+                ),
+                PauseTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::PauseTriggerRequest,
+                    >,
+                ),
+                ResumeTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::ResumeTriggerRequest,
+                    >,
+                ),
+                ModifyTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::ModifyTriggerRequest,
+                    >,
+                ),
+                CancelAllTriggers(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::CancelAllTriggersRequest,
                     >,
                 ),
             }
@@ -9259,6 +11186,132 @@ pub mod __buffa {
                     Self::Some(Payload::from(v))
                 }
             }
+            impl From<
+                super::super::super::super::super::triggers::v1::CreateTriggerRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CreateTriggerRequest,
+                ) -> Self {
+                    Self::CreateTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CreateTriggerRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CreateTriggerRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CancelTriggerRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CancelTriggerRequest,
+                ) -> Self {
+                    Self::CancelTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CancelTriggerRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CancelTriggerRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::BatchCancelTriggersRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::BatchCancelTriggersRequest,
+                ) -> Self {
+                    Self::BatchCancelTriggers(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::BatchCancelTriggersRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::BatchCancelTriggersRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::PauseTriggerRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::PauseTriggerRequest,
+                ) -> Self {
+                    Self::PauseTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::PauseTriggerRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::PauseTriggerRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::ResumeTriggerRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::ResumeTriggerRequest,
+                ) -> Self {
+                    Self::ResumeTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::ResumeTriggerRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::ResumeTriggerRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::ModifyTriggerRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::ModifyTriggerRequest,
+                ) -> Self {
+                    Self::ModifyTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::ModifyTriggerRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::ModifyTriggerRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CancelAllTriggersRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CancelAllTriggersRequest,
+                ) -> Self {
+                    Self::CancelAllTriggers(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CancelAllTriggersRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CancelAllTriggersRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
             impl serde::Serialize for Payload {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -9311,6 +11364,27 @@ pub mod __buffa {
                         }
                         Self::CancelOrderList(v) => {
                             map.serialize_entry("cancelOrderList", v)?;
+                        }
+                        Self::CreateTrigger(v) => {
+                            map.serialize_entry("createTrigger", v)?;
+                        }
+                        Self::CancelTrigger(v) => {
+                            map.serialize_entry("cancelTrigger", v)?;
+                        }
+                        Self::BatchCancelTriggers(v) => {
+                            map.serialize_entry("batchCancelTriggers", v)?;
+                        }
+                        Self::PauseTrigger(v) => {
+                            map.serialize_entry("pauseTrigger", v)?;
+                        }
+                        Self::ResumeTrigger(v) => {
+                            map.serialize_entry("resumeTrigger", v)?;
+                        }
+                        Self::ModifyTrigger(v) => {
+                            map.serialize_entry("modifyTrigger", v)?;
+                        }
+                        Self::CancelAllTriggers(v) => {
+                            map.serialize_entry("cancelAllTriggers", v)?;
                         }
                     }
                     map.end()
@@ -9489,6 +11563,41 @@ pub mod __buffa {
                 CancelOrderList(
                     ::buffa::alloc::boxed::Box<
                         super::super::super::super::super::orders::v1::CancelOrderListResponse,
+                    >,
+                ),
+                CreateTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::CreateTriggerResponse,
+                    >,
+                ),
+                CancelTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::CancelTriggerResponse,
+                    >,
+                ),
+                BatchCancelTriggers(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::BatchCancelTriggersResponse,
+                    >,
+                ),
+                PauseTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::PauseTriggerResponse,
+                    >,
+                ),
+                ResumeTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::ResumeTriggerResponse,
+                    >,
+                ),
+                ModifyTrigger(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::ModifyTriggerResponse,
+                    >,
+                ),
+                CancelAllTriggers(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::triggers::v1::CancelAllTriggersResponse,
                     >,
                 ),
             }
@@ -9731,6 +11840,132 @@ pub mod __buffa {
                     Self::Some(Result::from(v))
                 }
             }
+            impl From<
+                super::super::super::super::super::triggers::v1::CreateTriggerResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CreateTriggerResponse,
+                ) -> Self {
+                    Self::CreateTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CreateTriggerResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CreateTriggerResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CancelTriggerResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CancelTriggerResponse,
+                ) -> Self {
+                    Self::CancelTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CancelTriggerResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CancelTriggerResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::BatchCancelTriggersResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::BatchCancelTriggersResponse,
+                ) -> Self {
+                    Self::BatchCancelTriggers(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::BatchCancelTriggersResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::BatchCancelTriggersResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::PauseTriggerResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::PauseTriggerResponse,
+                ) -> Self {
+                    Self::PauseTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::PauseTriggerResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::PauseTriggerResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::ResumeTriggerResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::ResumeTriggerResponse,
+                ) -> Self {
+                    Self::ResumeTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::ResumeTriggerResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::ResumeTriggerResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::ModifyTriggerResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::ModifyTriggerResponse,
+                ) -> Self {
+                    Self::ModifyTrigger(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::ModifyTriggerResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::ModifyTriggerResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CancelAllTriggersResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CancelAllTriggersResponse,
+                ) -> Self {
+                    Self::CancelAllTriggers(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::triggers::v1::CancelAllTriggersResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::triggers::v1::CancelAllTriggersResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
             impl serde::Serialize for Result {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -9780,6 +12015,27 @@ pub mod __buffa {
                         }
                         Self::CancelOrderList(v) => {
                             map.serialize_entry("cancelOrderList", v)?;
+                        }
+                        Self::CreateTrigger(v) => {
+                            map.serialize_entry("createTrigger", v)?;
+                        }
+                        Self::CancelTrigger(v) => {
+                            map.serialize_entry("cancelTrigger", v)?;
+                        }
+                        Self::BatchCancelTriggers(v) => {
+                            map.serialize_entry("batchCancelTriggers", v)?;
+                        }
+                        Self::PauseTrigger(v) => {
+                            map.serialize_entry("pauseTrigger", v)?;
+                        }
+                        Self::ResumeTrigger(v) => {
+                            map.serialize_entry("resumeTrigger", v)?;
+                        }
+                        Self::ModifyTrigger(v) => {
+                            map.serialize_entry("modifyTrigger", v)?;
+                        }
+                        Self::CancelAllTriggers(v) => {
+                            map.serialize_entry("cancelAllTriggers", v)?;
                         }
                     }
                     map.end()

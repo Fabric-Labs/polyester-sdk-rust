@@ -242,10 +242,7 @@ fn load() -> Contract {
     for entry in std::fs::read_dir(root.join("buffa")).unwrap() {
         let path = entry.unwrap().path();
         let package = path.file_stem().unwrap().to_string_lossy().into_owned();
-        if package.starts_with("google.")
-            || package.starts_with("buf.")
-            || package.starts_with("gnostic.")
-        {
+        if package.starts_with("google.") || package.starts_with("buf.") {
             continue;
         }
         contract.packages.insert(package.clone());

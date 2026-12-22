@@ -923,6 +923,35 @@ async fn a_refused_upgrade_reports_its_status_and_code() {
     );
 }
 
+/// An upgrade by an API key that does not allow every pair, while the session
+/// opts into cancel-on-disconnect, is refused with HTTP 403 and
+/// `API_KEY_CANCEL_ON_DISCONNECT_DENY`: an API key refusal that is not
+/// retryable, never a frame.
+#[tokio::test]
+async fn a_key_denied_cancel_on_disconnect_is_a_final_refusal() {
+    let (url, _) = stand_in(vec![Script {
+        refuse: Some((
+            403,
+            r#"{"code":"API_KEY_CANCEL_ON_DISCONNECT_DENY","status":403,"detail":"denied"}"#,
+        )),
+        ..serve()
+    }])
+    .await;
+    let err = connect(config(url)).await.err().expect("refused");
+    assert!(
+        matches!(
+            &err,
+            Error::ApiKeyRejected { status: 403, code, .. }
+                if code == "API_KEY_CANCEL_ON_DISCONNECT_DENY"
+        ),
+        "{err:?}"
+    );
+    assert!(
+        !err.is_retryable() && !err.mutation_outcome_unknown(),
+        "{err:?}"
+    );
+}
+
 /// A refusal whose body arrives in a later write than its headers is read
 /// whole before it is classified: the skew refusal keeps its type, window
 /// and Retry-After, and a credential refusal its code.
@@ -1516,6 +1545,59 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             Command::CancelAllOrders,
             false,
             true,
+        ),
+        // An account being liquidated takes no order until the liquidation
+        // ends: retrying does not help.
+        (
+            reject_code::RejectCode::ACCOUNT_LIQUIDATING,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
+        // Margin that cannot be checked right now: retry shortly.
+        (
+            reject_code::RejectCode::CAPITAL_VIEW_UNAVAILABLE,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        (
+            reject_code::RejectCode::INDEX_PRICE_STALE,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        (
+            reject_code::RejectCode::LENDING_POOL_UNAVAILABLE,
+            Command::BatchCreateOrders,
+            false,
+            true,
+        ),
+        // No borrow capacity free right now: a later retry can pass.
+        (
+            reject_code::RejectCode::BORROW_CAPACITY_UNAVAILABLE,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        // The rest answer the same until something else changes.
+        (
+            reject_code::RejectCode::ACCOUNT_DEBT_LIMIT_REACHED,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
+        (
+            reject_code::RejectCode::INSUFFICIENT_MARGIN,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
+        (
+            reject_code::RejectCode::ROLE_MARGIN_TRADE_DENY,
+            Command::CreateOrder,
+            false,
+            false,
         ),
     ] {
         let (url, record) = stand_in(vec![Script {

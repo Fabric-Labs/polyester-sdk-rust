@@ -36,12 +36,6 @@ pub enum ErrorCode {
     /// A behaviour example of the version fails, or the examples were never
     /// run. RunScenarios shows each result.
     SCENARIOS_FAILING = 10i32,
-    /// The version has no finished backtest. A bot that cannot be backtested
-    /// (NOT_BACKTESTABLE, for any of the NotBacktestableReason causes) is exempt:
-    /// its proposal records why, and the deploy page tells the user before they
-    /// approve. Not returned yet: a finished backtest is not required to
-    /// deploy.
-    BACKTEST_MISSING = 11i32,
     /// A market of the bot is not open to bots. markets lists them.
     MARKET_NOT_ALLOWED = 12i32,
     /// The funding account does not hold the funding. shortfall gives the
@@ -73,10 +67,6 @@ pub enum ErrorCode {
     /// or the same identity, never counts; starting a failed backtest again
     /// under a new key counts as a new start.
     BACKTEST_LIMIT_REACHED = 18i32,
-    /// The caller's bots and backtests would read more distinct indicator
-    /// settings than allowed. Reuse an indicator setting another bot reads, or
-    /// stop a bot. Not returned until the limit is enforced.
-    INDICATOR_SETTINGS_LIMIT_REACHED = 19i32,
     /// The idempotency key was already used with a different request. The
     /// original backtest, proposal, stop, strategy, saved draft or funds return
     /// stands.
@@ -235,9 +225,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::SCENARIOS_FAILING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ScenariosFailing: Self = Self::SCENARIOS_FAILING;
-    ///Idiomatic alias for [`Self::BACKTEST_MISSING`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const BacktestMissing: Self = Self::BACKTEST_MISSING;
     ///Idiomatic alias for [`Self::MARKET_NOT_ALLOWED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MarketNotAllowed: Self = Self::MARKET_NOT_ALLOWED;
@@ -259,9 +246,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::BACKTEST_LIMIT_REACHED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const BacktestLimitReached: Self = Self::BACKTEST_LIMIT_REACHED;
-    ///Idiomatic alias for [`Self::INDICATOR_SETTINGS_LIMIT_REACHED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const IndicatorSettingsLimitReached: Self = Self::INDICATOR_SETTINGS_LIMIT_REACHED;
     ///Idiomatic alias for [`Self::IDEMPOTENCY_CONFLICT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const IdempotencyConflict: Self = Self::IDEMPOTENCY_CONFLICT;
@@ -461,7 +445,6 @@ impl ::buffa::Enumeration for ErrorCode {
             8i32 => ::core::option::Option::Some(Self::FUNDING_INVALID),
             9i32 => ::core::option::Option::Some(Self::VERSION_INVALID),
             10i32 => ::core::option::Option::Some(Self::SCENARIOS_FAILING),
-            11i32 => ::core::option::Option::Some(Self::BACKTEST_MISSING),
             12i32 => ::core::option::Option::Some(Self::MARKET_NOT_ALLOWED),
             13i32 => ::core::option::Option::Some(Self::INSUFFICIENT_FUNDS),
             14i32 => ::core::option::Option::Some(Self::BOT_CAP_REACHED),
@@ -469,7 +452,6 @@ impl ::buffa::Enumeration for ErrorCode {
             16i32 => ::core::option::Option::Some(Self::NOT_BACKTESTABLE),
             17i32 => ::core::option::Option::Some(Self::SCENARIO_RUN_LIMIT_REACHED),
             18i32 => ::core::option::Option::Some(Self::BACKTEST_LIMIT_REACHED),
-            19i32 => ::core::option::Option::Some(Self::INDICATOR_SETTINGS_LIMIT_REACHED),
             20i32 => ::core::option::Option::Some(Self::IDEMPOTENCY_CONFLICT),
             21i32 => ::core::option::Option::Some(Self::SERVICE_UNAVAILABLE),
             22i32 => ::core::option::Option::Some(Self::FUNDING_SUBACCOUNT_NOT_FOUND),
@@ -522,7 +504,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::FUNDING_INVALID => "FUNDING_INVALID",
             Self::VERSION_INVALID => "VERSION_INVALID",
             Self::SCENARIOS_FAILING => "SCENARIOS_FAILING",
-            Self::BACKTEST_MISSING => "BACKTEST_MISSING",
             Self::MARKET_NOT_ALLOWED => "MARKET_NOT_ALLOWED",
             Self::INSUFFICIENT_FUNDS => "INSUFFICIENT_FUNDS",
             Self::BOT_CAP_REACHED => "BOT_CAP_REACHED",
@@ -530,7 +511,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::NOT_BACKTESTABLE => "NOT_BACKTESTABLE",
             Self::SCENARIO_RUN_LIMIT_REACHED => "SCENARIO_RUN_LIMIT_REACHED",
             Self::BACKTEST_LIMIT_REACHED => "BACKTEST_LIMIT_REACHED",
-            Self::INDICATOR_SETTINGS_LIMIT_REACHED => "INDICATOR_SETTINGS_LIMIT_REACHED",
             Self::IDEMPOTENCY_CONFLICT => "IDEMPOTENCY_CONFLICT",
             Self::SERVICE_UNAVAILABLE => "SERVICE_UNAVAILABLE",
             Self::FUNDING_SUBACCOUNT_NOT_FOUND => "FUNDING_SUBACCOUNT_NOT_FOUND",
@@ -587,7 +567,6 @@ impl ::buffa::Enumeration for ErrorCode {
             "FUNDING_INVALID" => ::core::option::Option::Some(Self::FUNDING_INVALID),
             "VERSION_INVALID" => ::core::option::Option::Some(Self::VERSION_INVALID),
             "SCENARIOS_FAILING" => ::core::option::Option::Some(Self::SCENARIOS_FAILING),
-            "BACKTEST_MISSING" => ::core::option::Option::Some(Self::BACKTEST_MISSING),
             "MARKET_NOT_ALLOWED" => {
                 ::core::option::Option::Some(Self::MARKET_NOT_ALLOWED)
             }
@@ -604,9 +583,6 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             "BACKTEST_LIMIT_REACHED" => {
                 ::core::option::Option::Some(Self::BACKTEST_LIMIT_REACHED)
-            }
-            "INDICATOR_SETTINGS_LIMIT_REACHED" => {
-                ::core::option::Option::Some(Self::INDICATOR_SETTINGS_LIMIT_REACHED)
             }
             "IDEMPOTENCY_CONFLICT" => {
                 ::core::option::Option::Some(Self::IDEMPOTENCY_CONFLICT)
@@ -697,7 +673,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::FUNDING_INVALID,
             Self::VERSION_INVALID,
             Self::SCENARIOS_FAILING,
-            Self::BACKTEST_MISSING,
             Self::MARKET_NOT_ALLOWED,
             Self::INSUFFICIENT_FUNDS,
             Self::BOT_CAP_REACHED,
@@ -705,7 +680,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::NOT_BACKTESTABLE,
             Self::SCENARIO_RUN_LIMIT_REACHED,
             Self::BACKTEST_LIMIT_REACHED,
-            Self::INDICATOR_SETTINGS_LIMIT_REACHED,
             Self::IDEMPOTENCY_CONFLICT,
             Self::SERVICE_UNAVAILABLE,
             Self::FUNDING_SUBACCOUNT_NOT_FOUND,
@@ -1718,6 +1692,9 @@ pub enum BotRefusalCode {
     /// The fixed base quantity is below one market step and rounds down to
     /// zero. Use at least one step and meet the market's order minimums.
     QUANTITY_BELOW_STEP = 47i32,
+    /// A request with dry_run set. A bot's orders and triggers always go out as
+    /// real changes, never as previews. Send it without dry_run.
+    DRY_RUN_UNAVAILABLE = 48i32,
 }
 impl BotRefusalCode {
     ///Idiomatic alias for [`Self::REFUSAL_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -1864,6 +1841,9 @@ impl BotRefusalCode {
     ///Idiomatic alias for [`Self::QUANTITY_BELOW_STEP`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const QuantityBelowStep: Self = Self::QUANTITY_BELOW_STEP;
+    ///Idiomatic alias for [`Self::DRY_RUN_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const DryRunUnavailable: Self = Self::DRY_RUN_UNAVAILABLE;
 }
 impl ::core::default::Default for BotRefusalCode {
     fn default() -> Self {
@@ -2009,6 +1989,7 @@ impl ::buffa::Enumeration for BotRefusalCode {
             45i32 => ::core::option::Option::Some(Self::SHARE_BASIS_UNKNOWN),
             46i32 => ::core::option::Option::Some(Self::SHARE_TOO_SMALL),
             47i32 => ::core::option::Option::Some(Self::QUANTITY_BELOW_STEP),
+            48i32 => ::core::option::Option::Some(Self::DRY_RUN_UNAVAILABLE),
             _ => ::core::option::Option::None,
         }
     }
@@ -2065,6 +2046,7 @@ impl ::buffa::Enumeration for BotRefusalCode {
             Self::SHARE_BASIS_UNKNOWN => "SHARE_BASIS_UNKNOWN",
             Self::SHARE_TOO_SMALL => "SHARE_TOO_SMALL",
             Self::QUANTITY_BELOW_STEP => "QUANTITY_BELOW_STEP",
+            Self::DRY_RUN_UNAVAILABLE => "DRY_RUN_UNAVAILABLE",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -2169,6 +2151,9 @@ impl ::buffa::Enumeration for BotRefusalCode {
             "QUANTITY_BELOW_STEP" => {
                 ::core::option::Option::Some(Self::QUANTITY_BELOW_STEP)
             }
+            "DRY_RUN_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::DRY_RUN_UNAVAILABLE)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -2222,6 +2207,7 @@ impl ::buffa::Enumeration for BotRefusalCode {
             Self::SHARE_BASIS_UNKNOWN,
             Self::SHARE_TOO_SMALL,
             Self::QUANTITY_BELOW_STEP,
+            Self::DRY_RUN_UNAVAILABLE,
         ]
     }
 }
@@ -20356,6 +20342,13 @@ pub struct ExplainStrategyResponse {
     /// What to weigh before deploying, for example "no completed backtest
     /// available", "trades a thin market", or "no behaviour examples: nothing
     /// checked what the bot does before it trades" for a version without any.
+    /// Each is a plain phrase that says what a fact means for the deploy, for
+    /// an owner who does not write code, such as "with these settings the bot
+    /// may never trade, as in its backtest". A warning never names a function
+    /// of the bot's code or quotes an error, and never repeats a count that
+    /// backtest carries: backtest.metrics, backtest.held_back_metrics,
+    /// backtest.failed_calls and backtest.first_failed_call hold those
+    /// details. The no-trade warning appears only when neither period traded.
     ///
     /// Field 7: `warnings`
     #[serde(
@@ -24963,7 +24956,8 @@ pub mod bot {
         /// outside it and the replacement couldn't be followed, because the
         /// exchange reported an update of one of its orders that it couldn't read
         /// reliably, because an exit order couldn't be found, or because it
-        /// couldn't start. status_reason says why. Its orders stay. ResumeBot runs it
+        /// couldn't start. Paused by the platform when a market it trades closed
+        /// to bots. status_reason says why. Its orders stay. ResumeBot runs it
         /// again, StopBot stops it.
         /// Read only once the bot's pause has been reported to the service;
         /// until then a paused bot reads RUNNING. A paused bot that is being
@@ -25181,6 +25175,11 @@ pub mod bot {
         /// Protect or close any remaining position before resuming. ResumeBot
         /// keeps the bot's state and does not recreate protection.
         MISSING_EXIT_ORDER = 8i32,
+        /// A market the bot trades closed to bots, so the platform paused it;
+        /// status_reason names the market. Its funds, orders and state are kept.
+        /// ResumeBot answers MARKET_NOT_ALLOWED until the market is open to bots
+        /// again; the bot doesn't resume by itself when it reopens.
+        MARKET_CLOSED = 9i32,
     }
     impl PauseReason {
         ///Idiomatic alias for [`Self::PAUSE_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -25210,6 +25209,9 @@ pub mod bot {
         ///Idiomatic alias for [`Self::MISSING_EXIT_ORDER`]; `Debug` prints the variant name.
         #[allow(non_upper_case_globals)]
         pub const MissingExitOrder: Self = Self::MISSING_EXIT_ORDER;
+        ///Idiomatic alias for [`Self::MARKET_CLOSED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const MarketClosed: Self = Self::MARKET_CLOSED;
     }
     impl ::core::default::Default for PauseReason {
         fn default() -> Self {
@@ -25316,6 +25318,7 @@ pub mod bot {
                 6i32 => ::core::option::Option::Some(Self::ORDER_UPDATE_UNREADABLE),
                 7i32 => ::core::option::Option::Some(Self::START_FAILED),
                 8i32 => ::core::option::Option::Some(Self::MISSING_EXIT_ORDER),
+                9i32 => ::core::option::Option::Some(Self::MARKET_CLOSED),
                 _ => ::core::option::Option::None,
             }
         }
@@ -25333,6 +25336,7 @@ pub mod bot {
                 Self::ORDER_UPDATE_UNREADABLE => "ORDER_UPDATE_UNREADABLE",
                 Self::START_FAILED => "START_FAILED",
                 Self::MISSING_EXIT_ORDER => "MISSING_EXIT_ORDER",
+                Self::MARKET_CLOSED => "MARKET_CLOSED",
             }
         }
         fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -25360,6 +25364,7 @@ pub mod bot {
                 "MISSING_EXIT_ORDER" => {
                     ::core::option::Option::Some(Self::MISSING_EXIT_ORDER)
                 }
+                "MARKET_CLOSED" => ::core::option::Option::Some(Self::MARKET_CLOSED),
                 _ => ::core::option::Option::None,
             }
         }
@@ -25374,6 +25379,7 @@ pub mod bot {
                 Self::ORDER_UPDATE_UNREADABLE,
                 Self::START_FAILED,
                 Self::MISSING_EXIT_ORDER,
+                Self::MARKET_CLOSED,
             ]
         }
     }
@@ -32397,7 +32403,7 @@ pub struct AddBotFundsRequest {
     /// Client-chosen key, unique per caller, that makes the call idempotent: the
     /// same key and request answer the same change and never send a second
     /// transfer; the same key for another request is IDEMPOTENCY_CONFLICT.
-    /// Required.
+    /// Required unless `validate_only` is true.
     ///
     /// Field 3: `idempotency_key`
     #[serde(
@@ -49407,8 +49413,10 @@ pub struct GetStrategyTemplateFilmRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub template_id: ::buffa::alloc::string::String,
-    /// Template settings, at most 64, each name once. Omitted settings use
-    /// their defaults. The film illustrates the default market.
+    /// Values for the template's settings form, at most 64, each setting once,
+    /// checked as ExplainStrategy checks them for a version saved from the
+    /// template unchanged. Settings left out take their default value, so an
+    /// empty list asks the template's film.
     ///
     /// Field 2: `settings`
     #[serde(
@@ -95610,6 +95618,13 @@ pub mod __buffa {
             /// What to weigh before deploying, for example "no completed backtest
             /// available", "trades a thin market", or "no behaviour examples: nothing
             /// checked what the bot does before it trades" for a version without any.
+            /// Each is a plain phrase that says what a fact means for the deploy, for
+            /// an owner who does not write code, such as "with these settings the bot
+            /// may never trade, as in its backtest". A warning never names a function
+            /// of the bot's code or quotes an error, and never repeats a count that
+            /// backtest carries: backtest.metrics, backtest.held_back_metrics,
+            /// backtest.failed_calls and backtest.first_failed_call hold those
+            /// details. The no-trade warning appears only when neither period traded.
             ///
             /// Field 7: `warnings`
             pub warnings: ::buffa::RepeatedView<'a, &'a str>,
@@ -96362,6 +96377,13 @@ pub mod __buffa {
             /// What to weigh before deploying, for example "no completed backtest
             /// available", "trades a thin market", or "no behaviour examples: nothing
             /// checked what the bot does before it trades" for a version without any.
+            /// Each is a plain phrase that says what a fact means for the deploy, for
+            /// an owner who does not write code, such as "with these settings the bot
+            /// may never trade, as in its backtest". A warning never names a function
+            /// of the bot's code or quotes an error, and never repeats a count that
+            /// backtest carries: backtest.metrics, backtest.held_back_metrics,
+            /// backtest.failed_calls and backtest.first_failed_call hold those
+            /// details. The no-trade warning appears only when neither period traded.
             ///
             /// Field 7: `warnings`
             #[must_use]
@@ -115651,7 +115673,7 @@ pub mod __buffa {
             /// Client-chosen key, unique per caller, that makes the call idempotent: the
             /// same key and request answer the same change and never send a second
             /// transfer; the same key for another request is IDEMPOTENCY_CONFLICT.
-            /// Required.
+            /// Required unless `validate_only` is true.
             ///
             /// Field 3: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -116057,7 +116079,7 @@ pub mod __buffa {
             /// Client-chosen key, unique per caller, that makes the call idempotent: the
             /// same key and request answer the same change and never send a second
             /// transfer; the same key for another request is IDEMPOTENCY_CONFLICT.
-            /// Required.
+            /// Required unless `validate_only` is true.
             ///
             /// Field 3: `idempotency_key`
             #[must_use]
@@ -147035,8 +147057,10 @@ pub mod __buffa {
             ///
             /// Field 1: `template_id`
             pub template_id: &'a str,
-            /// Template settings, at most 64, each name once. Omitted settings use
-            /// their defaults. The film illustrates the default market.
+            /// Values for the template's settings form, at most 64, each setting once,
+            /// checked as ExplainStrategy checks them for a version saved from the
+            /// template unchanged. Settings left out take their default value, so an
+            /// empty list asks the template's film.
             ///
             /// Field 2: `settings`
             pub settings: ::buffa::RepeatedView<
@@ -147317,8 +147341,10 @@ pub mod __buffa {
             pub fn template_id(&self) -> &'_ str {
                 self.0.reborrow().template_id
             }
-            /// Template settings, at most 64, each name once. Omitted settings use
-            /// their defaults. The film illustrates the default market.
+            /// Values for the template's settings form, at most 64, each setting once,
+            /// checked as ExplainStrategy checks them for a version saved from the
+            /// template unchanged. Settings left out take their default value, so an
+            /// empty list asks the template's film.
             ///
             /// Field 2: `settings`
             #[must_use]

@@ -449,6 +449,10 @@ pub struct OrderMutationResult {
     pub stop_loss_trigger_id: Option<String>,
     /// Public ID of the attached trailing-stop trigger, when the order has one.
     pub trailing_stop_trigger_id: Option<String>,
+    /// What the request would do, when it was sent with `dry_run`; `None`
+    /// otherwise. A dry run changes nothing: its other outcome fields are
+    /// then empty, and `status` reads `dry_run` where the call reports one.
+    pub dry_run_result: Option<DryRunResult>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -470,7 +474,11 @@ pub struct UserTrade {
     pub match_id: String,
     pub order_id: String,
     pub side: String,
-    pub is_maker: bool,
+    /// How the order took part: `maker` (it rested), `taker` (it took
+    /// resting liquidity), `auction` (both orders rested in a call auction,
+    /// and each pays its maker rate with no rebate), `""` when unset, or
+    /// `UNKNOWN(<number>)`.
+    pub liquidity: String,
     pub price: Option<Price>,
     pub qty: Option<Quantity>,
     /// Exact fee magnitude in fixed 18-decimal units of `fee_asset`.
@@ -556,6 +564,10 @@ pub struct ModifyOrderResult {
     /// epoch: the contract's `ts_ns`, or `ts` when only that is sent; 0 when
     /// neither is.
     pub ts_ns: u64,
+    /// What the request would do, when it was sent with `dry_run`; `None`
+    /// otherwise. A dry run changes nothing: its other outcome fields are
+    /// then empty, and `status` reads `dry_run` where the call reports one.
+    pub dry_run_result: Option<DryRunResult>,
 }
 
 /// Where a modification read back by its request ID stands.
@@ -1804,6 +1816,136 @@ pub struct PreviewOrderResult {
     pub evaluated_at_ms: i64,
 }
 
+/// What a request sent with `dry_run` would do if it were submitted at
+/// `evaluated_at_ms`: the answer of a dry run of an order modify or cancel,
+/// an order list cancel, or a trigger modify, pause, resume or cancel, or an
+/// OCO cancel. A dry run runs the same request's checks and changes nothing:
+/// nothing is placed, amended, canceled, reserved or released. It is
+/// charged to the account's trading read budget, not its order budget. A
+/// refusal the submit would get is reported here, in `rejection`, with the
+/// same code; only a failure of the dry run itself is an error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DryRunResult {
+    /// Whether a submit at `evaluated_at_ms` would pass every check this
+    /// answer reports. A market check that reads `not_checked` or `at_risk`
+    /// does not make it false.
+    pub admissible: bool,
+    /// The refusal a submit would receive, with the same code; `None` when
+    /// `admissible` is true.
+    pub rejection: Option<OrderErrorDetail>,
+    /// When the evaluation ran, as epoch milliseconds.
+    pub evaluated_at_ms: i64,
+    /// Per asset, what a submit would take from and give back to the free
+    /// balance; every asset the order or trigger and its legs hold is listed,
+    /// with zero amounts when the submit leaves it unchanged. Empty when
+    /// `admissible` is false.
+    pub holds: Vec<DryRunHold>,
+    /// Orders a submit would amend, replace or end: at most the order and
+    /// its replacement in flight for an order cancel.
+    pub orders: Vec<DryRunOrderEffect>,
+    /// Triggers, attached take-profit, stop-loss and trailing-stop legs
+    /// included, a submit would end, move, replace, keep, change, pause,
+    /// resume or install.
+    pub triggers: Vec<DryRunTriggerEffect>,
+    /// Public IDs (`ol_`) of the order lists a submit would end.
+    pub ended_order_list_ids: Vec<String>,
+    /// Attached legs the request declares that a submit would never place.
+    pub unplaced_legs: Vec<DryRunUnplacedLeg>,
+    /// Checks against recently published market prices, and of a trigger's
+    /// state, in the order a submit meets them. The exchange decides again
+    /// when a submit arrives.
+    pub market_checks: Vec<MarketCheck>,
+    /// The request's `request_id` names an earlier request: a submit would
+    /// return that request's result and change nothing.
+    pub replays_earlier_request: bool,
+    /// For an order modify, the action the modification would take:
+    /// `amended`, `replaced`, `""` when not admissible, or
+    /// `UNKNOWN(<number>)`.
+    pub modify_action: String,
+}
+
+/// What a submit would take from and give back to the free balance of one
+/// asset. Amounts are exact decimal strings in asset units, as sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DryRunHold {
+    /// The asset's ID from the spot config.
+    pub asset_id: u32,
+    /// Taken from the free balance: when the submit is accepted, and when
+    /// the change applies if it then takes more than it gives back.
+    pub reserve: String,
+    /// The part of `reserve` held for the most fee the order can pay.
+    pub fee_reserve: String,
+    /// Given back to the free balance when the change applies, net of what
+    /// it then takes.
+    pub release: String,
+    /// The part of `release` that was held for fees.
+    pub fee_release: String,
+}
+
+/// An order a submit would amend, replace or end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DryRunOrderEffect {
+    /// The order's public ID (`ord_`).
+    pub order_id: String,
+    /// `amended`, `replaced`, `canceled`, `ends_at_filled_quantity`, `""`
+    /// when unset, or `UNKNOWN(<number>)`.
+    pub effect: String,
+}
+
+/// A trigger, or an order's attached leg, a submit would change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DryRunTriggerEffect {
+    /// The trigger's public ID (`trg_`); empty for an `installed` leg,
+    /// which does not exist yet.
+    pub trigger_id: String,
+    /// `ends`, `moves_to_replacement`, `replaced`, `kept`, `changed`,
+    /// `paused`, `resumed`, `installed`, `""` when unset, or
+    /// `UNKNOWN(<number>)`.
+    pub effect: String,
+    /// The attached leg's kind: `take_profit`, `stop_loss` or
+    /// `trailing_stop`; `""` for a standalone trigger.
+    pub leg: String,
+    /// The effect happens only if the order is still unfilled when the
+    /// submit applies.
+    pub if_unfilled: bool,
+    /// The leg keeps its pause state, paused or not; false when `effect` is
+    /// `replaced`, whose new leg is never paused.
+    pub pause_kept: bool,
+    /// For an `installed` leg, the public ID of the leg it replaces; empty
+    /// otherwise.
+    pub replaces_trigger_id: String,
+}
+
+/// An attached leg the request declares that a submit would never place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DryRunUnplacedLeg {
+    /// `take_profit`, `stop_loss`, `trailing_stop`, `""` when unset, or
+    /// `UNKNOWN(<number>)`.
+    pub leg: String,
+    /// Why a submit would never place it: the code a submit refusing it
+    /// returns, as every order path names one (`ERROR_CODE_MIN_QTY`).
+    pub code: String,
+}
+
+/// A check of a dry run against a recently published market price, or of a
+/// trigger's state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarketCheck {
+    /// What is checked: `price_band`, `post_only_cross`,
+    /// `fok_visible_liquidity`, `peg_price`, `trailing_exit_bid`,
+    /// `trigger_state`, `""` when unset, or `UNKNOWN(<number>)`.
+    pub kind: String,
+    /// `passed`, `at_risk`, `refused`, `not_checked`, `""` when unset, or
+    /// `UNKNOWN(<number>)`.
+    pub result: String,
+    /// The price the check used: the band limit or the best opposite price.
+    /// `None` when `result` is `not_checked`.
+    pub price: Option<Price>,
+    /// When that price was published, as epoch milliseconds; `None` when
+    /// `result` is `not_checked`.
+    pub observed_at_ms: Option<i64>,
+}
+
 /// What happens when an order would trade against another order of the same
 /// root account, including another sub-account of that root. The incoming
 /// order's mode decides.
@@ -2106,7 +2248,7 @@ mod tests {
             match_id: "1".into(),
             order_id: "ord_1".into(),
             side: "buy".into(),
-            is_maker: false,
+            liquidity: String::new(),
             price: None,
             qty: None,
             fee_amount_e18: fee.into(),

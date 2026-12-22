@@ -299,7 +299,8 @@ impl PrivateOrdersSubscription {
                 for event in &mut unit.events {
                     let OrderUnitEvent::Order(OrderStreamEvent {
                         order_id,
-                        fill: Some(fill),
+                        fill,
+                        cumulative_qty,
                         ..
                     }) = event
                     else {
@@ -313,7 +314,10 @@ impl PrivateOrdersSubscription {
                         .and_then(|symbol_id| {
                             catalogs.base_quantity_scale_for_symbol_id(symbol_id)
                         });
-                    attach_qty_scale(&mut fill.qty, scale);
+                    if let Some(fill) = fill {
+                        attach_qty_scale(&mut fill.qty, scale);
+                    }
+                    attach_qty_scale(cumulative_qty, scale);
                 }
             }
             _ => {}
@@ -1233,10 +1237,6 @@ impl Actor {
                     }
                 }
                 self.deliver(account, PrivateOrdersEvent::Unit(decoded));
-            }
-            (Some(Frame::Covered(covered)), _) => {
-                s.cursor = covered.cursor.clone();
-                s.retries = 0;
             }
             // A resumed subscription on a quiet account delivers no data, only this.
             (Some(Frame::Ready(_)), _) => {

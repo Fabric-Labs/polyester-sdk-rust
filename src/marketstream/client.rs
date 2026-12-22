@@ -21,9 +21,10 @@ use super::codec::{self, Msg, WireLevel};
 use super::sbe;
 use super::trades::Tracker;
 use super::{
-    BestBidOffer, DepthSnapshot, DepthUpdate, Event, FeedState, Level, MarketStatus, PATH, Pong,
-    Renumbered, Side, Stream, StreamError, SubscribeResponse, SubscribeResult, Topic, TopicResult,
-    Trade, Trades, TradesBackfill, TradesGap, TradesThrough,
+    AuctionIndicative, AuctionPhase, BestBidOffer, DepthSnapshot, DepthUpdate, Event, FeedState,
+    Level, MarketStatus, PATH, Pong, Renumbered, Side, Stream, StreamError, SubscribeResponse,
+    SubscribeResult, Topic, TopicResult, Trade, TradeType, Trades, TradesBackfill, TradesGap,
+    TradesThrough,
 };
 use crate::errors::{Error, Result};
 use crate::realtime::{ReconnectBackoff, lock_unpoisoned, read_unpoisoned, write_unpoisoned};
@@ -1374,6 +1375,53 @@ pub(crate) fn handle(shared: &Arc<Shared>, frame: &[u8]) -> Result<()> {
             request_id,
             results,
         } => on_subscribe_response(shared, request_id, results),
+        Msg::AuctionIndicative {
+            symbol_id,
+            epoch,
+            update_id,
+            phase,
+            deadline_ns,
+            price,
+            executable,
+            imbalance,
+            imbalance_side,
+        } => {
+            let template = sbe::auction_indicative_codec::SBE_TEMPLATE_ID;
+            if price < 0 || deadline_ns < 0 {
+                return Err(StreamError::frame(
+                    template,
+                    "auction estimate with a negative price or deadline",
+                ));
+            }
+            let pairs = shared.pairs();
+            shared.emit(Event::AuctionIndicative(AuctionIndicative {
+                symbol_id,
+                symbol: pairs.symbol(symbol_id),
+                book_epoch: epoch,
+                update_id,
+                phase: match phase {
+                    sbe::auction_phase::AuctionPhase::COLLECTING => AuctionPhase::Collecting,
+                    sbe::auction_phase::AuctionPhase::EXTENDED => AuctionPhase::Extended,
+                    sbe::auction_phase::AuctionPhase::CLOSED => AuctionPhase::Closed,
+                    _ => AuctionPhase::Unknown,
+                },
+                deadline_ts_ns: (deadline_ns != 0).then_some(deadline_ns),
+                price: (price != 0)
+                    .then(|| crate::types::Price::from_ticks(price, None))
+                    .transpose()
+                    .map_err(|e| StreamError::frame(template, e.to_string()))?,
+                executable_qty_scaled: executable,
+                imbalance_qty_scaled: imbalance,
+                base_quantity_scale: pairs.base_quantity_scale(symbol_id),
+                imbalance_side: match imbalance_side {
+                    sbe::side::Side::BUY => Side::Buy,
+                    sbe::side::Side::SELL => Side::Sell,
+                    sbe::side::Side::NONE => Side::None,
+                    _ => Side::Unknown,
+                },
+            }));
+            Ok(())
+        }
         Msg::Pong {
             request_id,
             send_ns,
@@ -1430,14 +1478,14 @@ pub(crate) fn handle(shared: &Arc<Shared>, frame: &[u8]) -> Result<()> {
         Msg::TradesSkipped {
             symbol_id,
             epoch,
-            first,
+            after,
             last,
             ..
         } => {
             let gaps = with_tracker(
                 shared,
                 symbol_id,
-                |t| t.skipped(epoch, first, last).map(|g| (Vec::new(), g)),
+                |t| t.skipped(epoch, after, last).map(|g| (Vec::new(), g)),
                 sbe::trades_skipped_codec::SBE_TEMPLATE_ID,
             )?;
             if let Some((_, gaps)) = gaps {
@@ -1472,16 +1520,24 @@ pub(crate) fn handle(shared: &Arc<Shared>, frame: &[u8]) -> Result<()> {
             let mut trades = Vec::with_capacity(fresh.len());
             for f in fresh {
                 let level = shared.level(symbol_id, f.price, f.qty)?;
-                let taker_side = match f.side {
+                let aggressor_side = match f.side {
                     sbe::side::Side::BUY => Side::Buy,
                     sbe::side::Side::SELL => Side::Sell,
+                    sbe::side::Side::NONE => Side::None,
                     _ => Side::Unknown,
                 };
+                let trade_type = match f.trade_type {
+                    sbe::trade_type::TradeType::CONTINUOUS => TradeType::Continuous,
+                    sbe::trade_type::TradeType::AUCTION => TradeType::Auction,
+                    _ => TradeType::Unknown,
+                };
                 trades.push(Trade {
-                    trade_id: f.trade_id,
+                    first_trade_id: f.first,
+                    last_trade_id: f.last,
                     price: level.price,
                     qty: level.qty,
-                    taker_side,
+                    aggressor_side,
+                    trade_type,
                     transact_ts_ns: transact_ns,
                 });
             }

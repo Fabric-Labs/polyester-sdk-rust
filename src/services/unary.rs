@@ -93,6 +93,11 @@ pub(crate) const TRIGGER_READ_RETRY: UnavailableRetry = UnavailableRetry {
 /// on `unavailable` while history catches up: the trigger reads' backoff.
 pub(crate) const ORDER_LIST_READ_RETRY: UnavailableRetry = TRIGGER_READ_RETRY;
 
+/// A trades read back from a known trade (`GetTrades` with
+/// `through_trade_id`), which the contract says to retry with backoff while
+/// that trade is newer than the trades available: the trigger reads' backoff.
+pub(crate) const TRADES_THROUGH_READ_RETRY: UnavailableRetry = TRIGGER_READ_RETRY;
+
 impl UnavailableRetry {
     pub(crate) fn next_delay(&self, delay: Duration) -> Duration {
         delay.saturating_mul(2).min(self.max_delay)
@@ -142,6 +147,36 @@ pub(crate) fn retry_wait(err: &ConnectError, fallback: Duration) -> Duration {
     match Factory::map_error(err.clone()).retry_after() {
         Some(seconds) => super::retry_clock::retry_after_wait(seconds).max(fallback),
         None => fallback,
+    }
+}
+
+/// [`await_public`] for a read without side effects: Connect `unavailable`
+/// or deadlines are retried with the same request under `policy`, as
+/// [`await_auth_retrying_unavailable`] retries a signed one.
+pub(crate) async fn await_public_retrying_unavailable<M, R, Fut>(
+    request: M,
+    policy: UnavailableRetry,
+    call: impl Fn(M) -> Fut,
+) -> Result<UnaryResponse<R>>
+where
+    M: Clone,
+    Fut: Future<Output = std::result::Result<UnaryResponse<R>, ConnectError>>,
+{
+    let start = super::retry_clock::start();
+    let mut delay = policy.first_delay;
+    loop {
+        match tolerant_json(call(request.clone())).await {
+            Ok(resp) => return Ok(resp),
+            Err(err) if is_real_unavailability(&err) => {
+                let wait = retry_wait(&err, delay);
+                if start.elapsed() + wait > policy.budget {
+                    return Err(Factory::map_error(err));
+                }
+                super::retry_clock::sleep(wait).await;
+                delay = policy.next_delay(delay);
+            }
+            Err(err) => return Err(Factory::map_error(err)),
+        }
     }
 }
 

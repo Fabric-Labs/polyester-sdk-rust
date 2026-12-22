@@ -686,8 +686,10 @@ pub trait OrdersService: Send + Sync + 'static {
     /// Arms or disables automatic cancel-all if heartbeat is not refreshed before expiry.
     /// When the switch fires, it follows the same cancellation rules as
     /// CancelAllOrders for the same symbol and side scope. Without
-    /// `include_triggers`, it selects orders. Closing those orders can end
-    /// ladders, standalone OCOs and attached legs. Armed standalone stops and
+    /// `include_triggers`, it selects orders and ends the matching order lists
+    /// that have not placed their pending member: a list whose working order it
+    /// selects, and a list whose working order already filled. Closing those
+    /// orders can end ladders, standalone OCOs and attached legs. Armed standalone stops and
     /// running TWAPs and POVs can still place orders after expiry. Set
     /// `include_triggers` to also stop matching triggers directly.
     ///

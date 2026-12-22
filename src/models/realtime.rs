@@ -96,6 +96,9 @@ pub struct OrdersUnit {
 ///
 /// Event kinds this SDK does not know yet are skipped.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// An order event outweighs an outcome, but boxing it would change how callers
+// match it; units carry a handful of events.
+#[allow(clippy::large_enum_variant)]
 pub enum OrderUnitEvent {
     Order(OrderStreamEvent),
     Outcome(OrderCommandOutcome),
@@ -124,6 +127,13 @@ pub struct OrderStreamEvent {
     pub replacement_order_id: Option<String>,
     /// The execution for a `filled` event.
     pub fill: Option<OrderFill>,
+    /// The order's original side, `buy` or `sell`, also on an auction fill;
+    /// `""` when unset, or `UNKNOWN(<number>)`.
+    pub side: String,
+    /// The base quantity executed across the order's replace lineage after
+    /// this event; `None` when the event does not carry it. Its scale is set
+    /// as `fill`'s quantity's is.
+    pub cumulative_qty: Option<crate::types::Quantity>,
 }
 
 /// One execution of an order.
@@ -132,7 +142,8 @@ pub struct OrderFill {
     /// The user trade's `match_id`.
     pub match_id: String,
     pub ordinal: u32,
-    /// `maker`, `taker`, or `UNKNOWN(<number>)`.
+    /// `maker`, `taker`, `auction` (a call auction fill: neither order took
+    /// liquidity), or `UNKNOWN(<number>)`.
     pub role: String,
     /// Filled base quantity. The wire does not carry its scale: with the
     /// catalogs loaded, `orders().subscribe` sets the pair's base quantity

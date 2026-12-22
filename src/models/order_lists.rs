@@ -382,4 +382,8 @@ pub struct CancelOrderListResult {
     pub updated_ts_ns: u64,
     /// The caller's original idempotency key.
     pub client_list_id: String,
+    /// What the cancel would do, when it was sent as a dry run; `None`
+    /// otherwise. A dry run changes nothing, and the fields but
+    /// `order_list_id` are then empty.
+    pub dry_run_result: Option<crate::models::DryRunResult>,
 }

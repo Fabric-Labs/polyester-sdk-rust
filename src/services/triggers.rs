@@ -7,7 +7,7 @@ use super::unary;
 use super::violation_text;
 use crate::codecs::decode::{
     attach_trigger_scale, batch_cancel_triggers_from_proto, cancel_all_triggers_from_proto,
-    cancel_oco_from_proto, create_oco_from_proto, get_trigger_from_proto,
+    cancel_oco_from_proto, create_oco_from_proto, get_trigger_from_proto, require_dry_run,
     trigger_events_list_from_proto, trigger_mutation_from_cancel, trigger_mutation_from_create,
     trigger_mutation_from_modify, trigger_mutation_from_pause, trigger_mutation_from_resume,
     triggers_list_from_proto,
@@ -18,7 +18,7 @@ use crate::models::SubAccountScope;
 use crate::models::{
     BatchCancelTriggersResult, CancelAllTriggersOpts, CancelAllTriggersResult, CancelOcoResult,
     CreateOcoParams, CreateOcoResult, CreateOrderType, CreateSide, CreateTimeInForce,
-    CreateTriggerParams, CreateTriggerType, FeeAsset, LadderSizeDistribution,
+    CreateTriggerParams, CreateTriggerType, DryRunResult, FeeAsset, LadderSizeDistribution,
     ListTriggerEventsOpts, ListTriggersOpts, ModifyTriggerParams, OcoLegParams,
     ResumeTriggerParams, Trigger, TriggerEvent, TriggerEventsList, TriggerMutationResult,
     TriggersList,
@@ -66,6 +66,10 @@ const TWAP_SLICE_INTERVAL_MS_MIN: i64 = 100;
 /// A test pins them to the generated field docs.
 const TWAP_SLICE_SIZE_VARIANCE_BPS_MIN: i32 = 0;
 const TWAP_SLICE_SIZE_VARIANCE_BPS_MAX: i32 = 2_000;
+/// Most slices a TWAP may plan: its duration divided by its slice interval,
+/// rounded up, as `TwapTrigger.slice_interval_ms` states. A test pins it to
+/// the generated field docs.
+const TWAP_SLICES_MAX: i64 = 1_000_000;
 /// Ladder level counts the contract takes: `LadderTrigger` creates 2 to 100
 /// orders, a range's `levels` or its custom prices. A test pins them to the
 /// generated message docs.
@@ -290,7 +294,10 @@ fn mark_source_refusal() -> Error {
 /// check refuses them, the duration first: a missing or short duration with
 /// `ERROR_CODE_TWAP_DURATION_INVALID`, a missing, short or overlong interval
 /// with `ERROR_CODE_TWAP_INTERVAL_INVALID`, then a slice size variance
-/// outside 0 to 2000 with `ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`.
+/// outside 0 to 2000 with `ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID`, and last
+/// a TWAP that would plan more than 1,000,000 slices with
+/// `ERROR_CODE_TWAP_INTERVAL_INVALID`, as the exchange refuses it after the
+/// shape check.
 fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
     let duration_ms = params.twap_duration_ms.ok_or_else(|| {
         field_refusal(
@@ -341,6 +348,18 @@ fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
             format!(
                 "twap_slice_size_variance_bps {variance} is outside \
                  {TWAP_SLICE_SIZE_VARIANCE_BPS_MIN}..{TWAP_SLICE_SIZE_VARIANCE_BPS_MAX}"
+            ),
+        ));
+    }
+    // Both are positive here; (d - 1) / i + 1 is d / i rounded up, without
+    // overflow.
+    let slices = (duration_ms - 1) / slice_interval_ms + 1;
+    if slices > TWAP_SLICES_MAX {
+        return Err(field_refusal(
+            codes::TWAP_INTERVAL_INVALID,
+            format!(
+                "twap_slice_interval_ms {slice_interval_ms} plans {slices} slices over \
+                 twap_duration_ms {duration_ms}; a TWAP plans at most 1,000,000 slices"
             ),
         ));
     }
@@ -2432,6 +2451,36 @@ impl TriggersService {
         trigger_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<TriggerMutationResult> {
+        self.cancel_by_id_as(trigger_id, subaccount_id, false).await
+    }
+
+    /// What [`Self::cancel_by_id`] would do now, without changing anything:
+    /// the same cancel sent as a dry run (`dry_run`). The returned
+    /// [`DryRunResult`] says whether a submit would be admitted (a refusal it
+    /// would get is in `rejection`, with the same code), the trigger and the
+    /// orders it would end (up to 100, a ladder's levels) and what it would
+    /// release. Nothing is canceled or released. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    /// To dry run a [`CancelTriggerRequest`] as built, set its `dry_run` and
+    /// send it with [`Self::cancel`].
+    pub async fn preview_cancel_by_id(
+        &self,
+        trigger_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<DryRunResult> {
+        let result = self
+            .cancel_by_id_as(trigger_id, subaccount_id, true)
+            .await?;
+        require_dry_run("CancelTrigger", result.dry_run_result)
+    }
+
+    async fn cancel_by_id_as(
+        &self,
+        trigger_id: &str,
+        subaccount_id: SubAccountScope,
+        dry_run: bool,
+    ) -> Result<TriggerMutationResult> {
         self.cancel_scoped(CancelTriggerRequest {
             trigger_id: write_trigger_id(
                 f::cancel_trigger_request::TRIGGER_ID,
@@ -2440,6 +2489,7 @@ impl TriggersService {
                 "trigger_id",
             )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            dry_run,
             ..Default::default()
         })
         .await
@@ -2506,6 +2556,35 @@ impl TriggersService {
         order_list_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<CancelOcoResult> {
+        self.cancel_oco_by_id_as(order_list_id, subaccount_id, false)
+            .await
+    }
+
+    /// What [`Self::cancel_oco_by_id`] would do now, without changing
+    /// anything: the same cancel sent as a dry run (`dry_run`). The returned
+    /// [`DryRunResult`] says whether a submit would be admitted (a refusal it
+    /// would get is in `rejection`, with the same code), the legs and orders
+    /// it would end and what it would release. Nothing is canceled or
+    /// released. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    pub async fn preview_cancel_oco_by_id(
+        &self,
+        order_list_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<DryRunResult> {
+        let result = self
+            .cancel_oco_by_id_as(order_list_id, subaccount_id, true)
+            .await?;
+        require_dry_run("CancelOco", result.dry_run_result)
+    }
+
+    async fn cancel_oco_by_id_as(
+        &self,
+        order_list_id: &str,
+        subaccount_id: SubAccountScope,
+        dry_run: bool,
+    ) -> Result<CancelOcoResult> {
         let order_list_id = write_trigger_id(
             f::cancel_oco_request::ORDER_LIST_ID,
             order_list_id,
@@ -2515,6 +2594,7 @@ impl TriggersService {
         self.cancel_oco_scoped(CancelOcoRequest {
             order_list_id,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            dry_run,
             ..Default::default()
         })
         .await
@@ -2639,6 +2719,33 @@ impl TriggersService {
         trigger_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<TriggerMutationResult> {
+        self.pause_by_id_as(trigger_id, subaccount_id, false).await
+    }
+
+    /// What [`Self::pause_by_id`] would do now, without changing anything:
+    /// the same pause sent as a dry run (`dry_run`). The returned
+    /// [`DryRunResult`] says whether a submit would be admitted (a refusal it
+    /// would get is in `rejection`, with the same code) and the triggers it
+    /// would pause. Nothing is paused. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    /// To dry run a [`PauseTriggerRequest`] as built, set its `dry_run` and
+    /// send it with [`Self::pause`].
+    pub async fn preview_pause_by_id(
+        &self,
+        trigger_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<DryRunResult> {
+        let result = self.pause_by_id_as(trigger_id, subaccount_id, true).await?;
+        require_dry_run("PauseTrigger", result.dry_run_result)
+    }
+
+    async fn pause_by_id_as(
+        &self,
+        trigger_id: &str,
+        subaccount_id: SubAccountScope,
+        dry_run: bool,
+    ) -> Result<TriggerMutationResult> {
         self.pause_scoped(PauseTriggerRequest {
             trigger_id: write_trigger_id(
                 f::pause_trigger_request::TRIGGER_ID,
@@ -2647,6 +2754,7 @@ impl TriggersService {
                 "trigger_id",
             )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            dry_run,
             ..Default::default()
         })
         .await
@@ -2718,6 +2826,28 @@ impl TriggersService {
     /// A trigger that has already ended is refused as for
     /// [`Self::resume_by_id`].
     pub async fn resume_with(&self, params: ResumeTriggerParams) -> Result<TriggerMutationResult> {
+        self.send_resume_with(params, false).await
+    }
+
+    /// What [`Self::resume_with`] with `params` would do now, without
+    /// changing anything: the same resume sent as a dry run (`dry_run`). The
+    /// returned [`DryRunResult`] says whether a submit would be admitted (a
+    /// refusal it would get is in `rejection`, with the same code) and the
+    /// triggers it would resume. Nothing is resumed. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    /// To dry run a [`ResumeTriggerRequest`] as built, set its `dry_run` and
+    /// send it with [`Self::resume`].
+    pub async fn preview_resume_with(&self, params: ResumeTriggerParams) -> Result<DryRunResult> {
+        let result = self.send_resume_with(params, true).await?;
+        require_dry_run("ResumeTrigger", result.dry_run_result)
+    }
+
+    async fn send_resume_with(
+        &self,
+        params: ResumeTriggerParams,
+        dry_run: bool,
+    ) -> Result<TriggerMutationResult> {
         // A blank symbol is refused before any wait, as for every market filter.
         crate::catalogs::Manager::check_optional_symbol(params.symbol.as_deref())?;
         if params.symbol.is_some() {
@@ -2751,6 +2881,7 @@ impl TriggersService {
                     .unwrap_or_default(),
                 // The handler's check, after the request's own fields.
                 subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
+                dry_run,
                 ..Default::default()
             })
         })();
@@ -2771,6 +2902,27 @@ impl TriggersService {
     /// [`Self::get_by_id`] for how it ended. `TRIGGER_NOT_FOUND` also names an
     /// ID that is none of the account's triggers.
     pub async fn modify(&self, params: ModifyTriggerParams) -> Result<TriggerMutationResult> {
+        self.send_modify(params, false).await
+    }
+
+    /// What [`Self::modify`] with `params` would do now, without changing
+    /// anything: the same modification sent as a dry run (`dry_run`). The
+    /// returned [`DryRunResult`] says whether a submit would be admitted (a
+    /// refusal it would get is in `rejection`, with the same code), the
+    /// triggers and orders it would change and what it would reserve and
+    /// release. Nothing changes. It is charged to the account's trading read budget, not its order budget,
+    /// and needs only the key's spot read permission. Only a failure of the
+    /// dry run itself is an error.
+    pub async fn preview_modify(&self, params: ModifyTriggerParams) -> Result<DryRunResult> {
+        let result = self.send_modify(params, true).await?;
+        require_dry_run("ModifyTrigger", result.dry_run_result)
+    }
+
+    async fn send_modify(
+        &self,
+        params: ModifyTriggerParams,
+        dry_run: bool,
+    ) -> Result<TriggerMutationResult> {
         // A symbol is resolved through the catalogs; a symbol ID needs them to
         // check a price bound to a market.
         let bound_price = [&params.trigger_price, &params.activation_price]
@@ -2789,7 +2941,8 @@ impl TriggersService {
         {
             return Err(account.take_refusal().unwrap_or(err));
         }
-        let req = self.encode_modify_params(&params)?;
+        let mut req = self.encode_modify_params(&params)?;
+        req.dry_run = dry_run;
         let client = self.client();
         let resp = unary::await_auth(
             &self.ctx.factory,
@@ -4230,8 +4383,10 @@ mod tests {
         );
         let interval = format!(
             "/// Interval between slices in milliseconds, at least {TWAP_SLICE_INTERVAL_MS_MIN} \
-             and at most\n    /// duration_ms.\n"
+             and at most\n    /// duration_ms. duration_ms divided by it, rounded up, must be at most\n    \
+             /// 1,000,000 slices.\n"
         );
+        assert_eq!(TWAP_SLICES_MAX, 1_000_000);
         assert!(
             docs.contains(&interval),
             "slice interval docs changed: {interval}"
@@ -4633,6 +4788,48 @@ mod tests {
         );
     }
 
+    /// A TWAP that would plan more than 1,000,000 slices (its duration
+    /// divided by its interval, rounded up) is refused before sending with
+    /// `ERROR_CODE_TWAP_INTERVAL_INVALID`, as the exchange refuses it; one of
+    /// exactly 1,000,000 is sent. The variance is checked first, as the
+    /// server's shape check comes first.
+    #[test]
+    fn twap_refuses_more_than_a_million_slices() {
+        let client = client();
+        for (duration, interval) in [(100_000_000, 100), (999_999_999, 1_000)] {
+            let mut params = twap_create(CreateOrderType::Market);
+            params.twap_duration_ms = Some(duration);
+            params.twap_slice_interval_ms = Some(interval);
+            assert!(
+                client.triggers.encode_create_params(&params).is_ok(),
+                "{duration}/{interval} plans at most 1,000,000 slices"
+            );
+        }
+        for (duration, interval) in [(100_000_001, 100), (1_000_000_001, 1_000), (i64::MAX, 100)] {
+            let mut params = twap_create(CreateOrderType::Market);
+            params.twap_duration_ms = Some(duration);
+            params.twap_slice_interval_ms = Some(interval);
+            expect_refusal(
+                &client,
+                &params,
+                "ERROR_CODE_TWAP_INTERVAL_INVALID",
+                "1,000,000 slices",
+                &format!("{duration}/{interval}"),
+            );
+        }
+        let mut params = twap_create(CreateOrderType::Market);
+        params.twap_duration_ms = Some(100_000_001);
+        params.twap_slice_interval_ms = Some(100);
+        params.twap_slice_size_variance_bps = Some(2_001);
+        expect_refusal(
+            &client,
+            &params,
+            "ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID",
+            "twap_slice_size_variance_bps",
+            "variance first",
+        );
+    }
+
     /// A TWAP duration or slice interval the contract refuses is refused
     /// before sending: duration at least 1000, slice interval at least 100
     /// and no longer than the duration.
@@ -4672,7 +4869,8 @@ mod tests {
             (60_000, 1_000),
             (1_000, 100),
             (1_000, 1_000),
-            (i64::MAX, 100),
+            (100_000_000, 100),
+            (i64::MAX, i64::MAX / 1_000_000 + 1),
             (i64::MAX, i64::MAX),
         ] {
             let mut params = twap_create(CreateOrderType::Market);

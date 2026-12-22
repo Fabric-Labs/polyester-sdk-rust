@@ -119,7 +119,10 @@ pub struct Config {
     /// this long, the account's open orders are cancelled with
     /// [`super::CancelReason::CancelOnDisconnect`]. `None` opts out. Default:
     /// 15 seconds. Every upgrade, reconnects included, opts in until
-    /// [`TradeSender::disable_cancel_on_disconnect`] is called.
+    /// [`TradeSender::disable_cancel_on_disconnect`] is called. The API key
+    /// must allow every pair to opt in: a key limited to some pairs has its
+    /// upgrade refused with [`Error::ApiKeyRejected`] (HTTP 403,
+    /// `API_KEY_CANCEL_ON_DISCONNECT_DENY`), which is not retryable.
     pub cancel_on_disconnect: Option<Duration>,
     /// Holds back every order placement whose deadline is not inside the
     /// armed cancel-all-after timer ([`NotSent::NotArmed`]). `None` turns the

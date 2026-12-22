@@ -626,7 +626,7 @@ async fn a_replacement_subscription_is_not_live_on_its_predecessors_state() {
                 match e {
                     Event::TradesGap(g) => panic!("gap {g:?} across the resubscription"),
                     Event::Trades(t) => {
-                        delivered = t.trades[0].trade_id == sim.trade[&topic.symbol_id]
+                        delivered = t.trades[0].last_trade_id == sim.trade[&topic.symbol_id]
                     }
                     _ => {}
                 }

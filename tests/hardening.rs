@@ -52,6 +52,8 @@ mod contract_page_limits;
 mod contract_request_ranges;
 #[path = "daily_claims/mod.rs"]
 mod daily_claims;
+#[path = "dry_run_wrappers/mod.rs"]
+mod dry_run_wrappers;
 #[path = "endpoint_url_redaction/mod.rs"]
 mod endpoint_url_redaction;
 #[path = "enum_input_validation/mod.rs"]
@@ -1288,7 +1290,8 @@ async fn l2_rest_and_realtime_market_trades_attach_catalog_scale_metadata() {
     {
         let proto_trade = ProtoMarketTrade {
             symbol_id,
-            match_id: 7,
+            first_trade_id: 7,
+            last_trade_id: 7,
             qty_scaled: 1_000_000,
             price_ticks: 1_000_000,
             ..Default::default()
@@ -4465,9 +4468,10 @@ async fn l2_batched_publications_deliver_every_event_in_order() {
 
     let trades = MarketTradeBatch {
         events: (1..=3)
-            .map(|match_id| MarketTrade {
+            .map(|trade_id| MarketTrade {
                 symbol_id: 1,
-                match_id,
+                first_trade_id: trade_id,
+                last_trade_id: trade_id,
                 qty_scaled: 1,
                 price_ticks: 1,
                 ..Default::default()
@@ -4492,12 +4496,12 @@ async fn l2_batched_publications_deliver_every_event_in_order() {
         .subscribe_trades("BTC-USDT")
         .await
         .unwrap();
-    let got: Vec<String> = recv_n(&mut sub, 3)
+    let got: Vec<u64> = recv_n(&mut sub, 3)
         .await
         .into_iter()
-        .map(|t| t.match_id)
+        .map(|t| t.last_trade_id)
         .collect();
-    assert_eq!(got, ["1", "2", "3"]);
+    assert_eq!(got, [1, 2, 3]);
     sub.close();
 
     let fills = UserTradeBatch {
@@ -6472,6 +6476,8 @@ async fn l2_rest_order_unavailable_classification() {
         ("SERVICE_UNAVAILABLE", 503),
         ("ACCOUNT_SHARD_UNAVAILABLE", 503),
         ("CAPITAL_VIEW_UNAVAILABLE", 503),
+        ("INDEX_PRICE_STALE", 503),
+        ("LENDING_POOL_UNAVAILABLE", 503),
         ("CHAIN_METADATA_UNAVAILABLE", 503),
         ("DESTINATION_VALIDATION_UNAVAILABLE", 503),
         ("FEE_UNAVAILABLE", 503),
@@ -6487,12 +6493,12 @@ async fn l2_rest_order_unavailable_classification() {
         // later, except the generic orders UNAVAILABLE (an unknown outcome)
         // and a route that is not configured (final). A code the orders
         // service does not define, such as a withdraw code, proves nothing at
-        // a 5xx, and a 502 reads as it always did: an unknown outcome.
+        // a 5xx, and a 502 reads as it always did: an unknown outcome. The
+        // orders service defines CAPITAL_VIEW_UNAVAILABLE (360) too.
         let foreign = matches!(
             code,
             "SERVICE_UNAVAILABLE"
                 | "ACCOUNT_SHARD_UNAVAILABLE"
-                | "CAPITAL_VIEW_UNAVAILABLE"
                 | "CHAIN_METADATA_UNAVAILABLE"
                 | "DESTINATION_VALIDATION_UNAVAILABLE"
                 | "FEE_UNAVAILABLE"
@@ -8175,26 +8181,127 @@ async fn l2_admission_error_classification() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The margin order codes 347 to 350 are final refusals, never retried.
-/// Margin trading is not available yet: an order that sets `allow_borrow` is
-/// refused with `ERROR_CODE_ROLE_MARGIN_TRADE_DENY` (347),
-/// `ERROR_CODE_API_KEY_MARGIN_TRADE_DENY` (348) or
-/// `ERROR_CODE_POLICY_MARGIN_TRADE_DENY` (349), answered permission denied
-/// (REST 403), or `ERROR_CODE_BORROW_NOT_AVAILABLE` (350), answered failed
-/// precondition (REST 400). Each reads by its name over ConnectRPC and REST,
-/// as a refusal that changed nothing: sending the same order again fails the
-/// same way.
+/// The orders codes of the 0.94.13 contract read by their name over
+/// ConnectRPC and REST, each as a refusal that changed nothing, retryable as
+/// the contract says. The margin codes answer an order that sets
+/// `allow_borrow`: 347 to 350, 352, 353 and 355 answer the same until
+/// something else changes; 351 (no borrow capacity free right now) passes on
+/// a later retry; 356, 357 and 360 are `unavailable` and pass shortly; 359
+/// answers the same while the account is being liquidated. A
+/// cancel-all-after arm over the per-account key limit (342, HTTP 429) is
+/// not retried by backoff: room comes only from another key's disarm.
 #[tokio::test]
-async fn margin_codes_are_final_refusals() {
+async fn margin_and_new_order_codes_read_as_the_contract_says() {
     use base64::Engine;
     use buffa::{Enumeration, Message};
     use polyester::proto::orders::v1::{ErrorCode, ErrorDetail};
     let mut failures = Vec::new();
-    for (number, name, connect_code, status) in [
-        (347, "ROLE_MARGIN_TRADE_DENY", "permission_denied", 403),
-        (348, "API_KEY_MARGIN_TRADE_DENY", "permission_denied", 403),
-        (349, "POLICY_MARGIN_TRADE_DENY", "permission_denied", 403),
-        (350, "BORROW_NOT_AVAILABLE", "failed_precondition", 400),
+    for (number, name, connect_code, status, retryable) in [
+        (
+            99,
+            "INDEX_PRICE_UNAVAILABLE",
+            "invalid_argument",
+            400,
+            false,
+        ),
+        (100, "TRIGGER_STOPPING", "failed_precondition", 400, false),
+        (
+            342,
+            "CANCEL_ALL_AFTER_KEY_LIMIT_REACHED",
+            "resource_exhausted",
+            429,
+            false,
+        ),
+        (
+            347,
+            "ROLE_MARGIN_TRADE_DENY",
+            "permission_denied",
+            403,
+            false,
+        ),
+        (
+            348,
+            "API_KEY_MARGIN_TRADE_DENY",
+            "permission_denied",
+            403,
+            false,
+        ),
+        (
+            349,
+            "POLICY_MARGIN_TRADE_DENY",
+            "permission_denied",
+            403,
+            false,
+        ),
+        (
+            350,
+            "ASSET_NOT_BORROWABLE",
+            "failed_precondition",
+            400,
+            false,
+        ),
+        (
+            351,
+            "BORROW_CAPACITY_UNAVAILABLE",
+            "failed_precondition",
+            400,
+            true,
+        ),
+        (
+            352,
+            "ACCOUNT_MARGIN_NOT_ENABLED",
+            "failed_precondition",
+            400,
+            false,
+        ),
+        (
+            353,
+            "ACCOUNT_DEBT_LIMIT_REACHED",
+            "failed_precondition",
+            400,
+            false,
+        ),
+        (
+            354,
+            "API_KEY_CANCEL_ON_DISCONNECT_DENY",
+            "permission_denied",
+            403,
+            false,
+        ),
+        (
+            355,
+            "INSUFFICIENT_MARGIN",
+            "failed_precondition",
+            400,
+            false,
+        ),
+        (356, "INDEX_PRICE_STALE", "unavailable", 503, true),
+        (357, "LENDING_POOL_UNAVAILABLE", "unavailable", 503, true),
+        (
+            359,
+            "ACCOUNT_LIQUIDATING",
+            "failed_precondition",
+            400,
+            false,
+        ),
+        (360, "CAPITAL_VIEW_UNAVAILABLE", "unavailable", 503, true),
+        // The retryable four are retryable whatever status carries them.
+        (351, "BORROW_CAPACITY_UNAVAILABLE", "unavailable", 503, true),
+        (356, "INDEX_PRICE_STALE", "failed_precondition", 400, true),
+        (
+            357,
+            "LENDING_POOL_UNAVAILABLE",
+            "failed_precondition",
+            400,
+            true,
+        ),
+        (
+            360,
+            "CAPITAL_VIEW_UNAVAILABLE",
+            "failed_precondition",
+            400,
+            true,
+        ),
     ] {
         let full = format!("ERROR_CODE_{name}");
         let code = ErrorCode::from_proto_name(&full).expect("a generated code");
@@ -8204,7 +8311,7 @@ async fn margin_codes_are_final_refusals() {
                 (
                     status,
                     "application/problem+json",
-                    json!({"code": name, "status": status, "detail": "margin trading is not available yet"}),
+                    json!({"code": name, "status": status, "detail": "refused"}),
                 )
             } else {
                 let detail = ErrorDetail {
@@ -8216,7 +8323,7 @@ async fn margin_codes_are_final_refusals() {
                     "application/json",
                     json!({
                         "code": connect_code,
-                        "message": "margin trading is not available yet",
+                        "message": "refused",
                         "details": [{"type": "orders.v1.ErrorDetail", "value": base64::engine::general_purpose::STANDARD.encode(detail.encode_to_vec())}],
                     }),
                 )
@@ -8225,17 +8332,20 @@ async fn margin_codes_are_final_refusals() {
             let http =
                 MockHttpServer::spawn(move |_| json_body(http_status, content_type, &body)).await;
             let err = orders_read_error(&http).await;
-            let actual = match &err {
-                Error::Api { code, .. } | Error::PermissionDenied { code, .. } => {
-                    Some(code.as_str())
-                }
-                _ => None,
-            };
-            if actual != Some(full.as_str()) {
-                failures.push(format!("{full}/{shape} code={actual:?}: {err:?}"));
+            // Each variant carries the code by its full name.
+            if !format!("{err:?}").contains(&format!("\"{full}\"")) {
+                failures.push(format!("{full}/{shape} does not name its code: {err:?}"));
             }
-            if err.is_retryable() || err.mutation_outcome_unknown() {
-                failures.push(format!("{full}/{shape} is not final: {err:?}"));
+            if err.mutation_outcome_unknown() {
+                failures.push(format!(
+                    "{full}/{shape} reads as an unknown outcome: {err:?}"
+                ));
+            }
+            if err.is_retryable() != retryable {
+                failures.push(format!(
+                    "{full}/{shape} retryable {}, want {retryable}: {err:?}",
+                    err.is_retryable()
+                ));
             }
         }
     }
@@ -11917,4 +12027,28 @@ async fn l2_rest_code_the_auth_service_also_names_stays_as_sent() {
         "{err:?}"
     );
     assert_eq!(err.auth_code(), Some(AuthErrorCode::AUTH_INVALID_REQUEST));
+}
+
+/// The strategies contract names a bot order refused because a bot's orders
+/// cannot be dry runs (`DRY_RUN_UNAVAILABLE`, 48) and a bot paused because
+/// its markets are closed to bots (`MARKET_CLOSED`, 9). Both decode by name,
+/// as JSON spells them, and by number.
+#[cfg(feature = "strategies")]
+#[test]
+fn bot_refusal_code_and_pause_reason_decode_by_name() {
+    use buffa::Enumeration;
+    use polyester::proto::strategies::v1::BotRefusalCode;
+    use polyester::proto::strategies::v1::bot::PauseReason;
+
+    let refusal = BotRefusalCode::from_proto_name("DRY_RUN_UNAVAILABLE").expect("named");
+    assert_eq!(refusal.to_i32(), 48);
+    assert_eq!(BotRefusalCode::from_i32(48), Some(refusal));
+    let json: BotRefusalCode = serde_json::from_value(json!("DRY_RUN_UNAVAILABLE")).unwrap();
+    assert_eq!(json, refusal);
+
+    let pause = PauseReason::from_proto_name("MARKET_CLOSED").expect("named");
+    assert_eq!(pause.to_i32(), 9);
+    assert_eq!(PauseReason::from_i32(9), Some(pause));
+    let json: PauseReason = serde_json::from_value(json!("MARKET_CLOSED")).unwrap();
+    assert_eq!(json, pause);
 }

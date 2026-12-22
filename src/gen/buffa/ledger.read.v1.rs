@@ -2313,8 +2313,8 @@ pub struct BalanceSeries {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub account_code: ::buffa::EnumValue<super::super::v1::AccountCode>,
-    /// Exact balance at each point at fixed 18-decimal ledger scale. Values align
-    /// 1:1 with implicit timestamps.
+    /// Exact balance at each point's timestamp at fixed 18-decimal ledger scale.
+    /// Values align 1:1 with implicit timestamps.
     ///
     /// Field 4: `balance`
     #[serde(
@@ -2507,7 +2507,10 @@ pub struct GetBalanceHistoryResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub bucket: ::buffa::alloc::string::String,
-    /// First point timestamp in seconds since epoch (UTC).
+    /// First point timestamp in seconds since epoch (UTC): the start of the
+    /// returned window, later than the requested range when earlier history is
+    /// unavailable. The first point is the value at that time, before any change
+    /// in the window.
     ///
     /// Field 3: `start_ts_sec`
     #[serde(
@@ -2517,7 +2520,9 @@ pub struct GetBalanceHistoryResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub start_ts_sec: u32,
-    /// Last point timestamp in seconds since epoch (UTC).
+    /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+    /// read, a few seconds before the request. The last point is the value at
+    /// that time.
     ///
     /// Field 4: `end_ts_sec`
     #[serde(
@@ -2527,7 +2532,10 @@ pub struct GetBalanceHistoryResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub end_ts_sec: u32,
-    /// Number of aligned points in each returned series.
+    /// Number of points in each returned series. Each point is the value at its
+    /// timestamp, including every change at that instant. Point i is at
+    /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+    /// follow the point before it by less than one bucket.
     ///
     /// Field 5: `points`
     #[serde(
@@ -3503,8 +3511,8 @@ pub const __GET_EQUITY_HISTORY_SERIES_REQUEST_JSON_ANY: ::buffa::type_registry::
 #[derive(::serde::Serialize)]
 #[serde(default)]
 pub struct EquitySeries {
-    /// Equity in quote currency (USDT) scaled by 1e4 (4 decimals).
-    /// Values align 1:1 with timestamps.
+    /// Equity in quote currency (USDT) at each point's timestamp, scaled by 1e4
+    /// (4 decimals). Values align 1:1 with timestamps.
     ///
     /// Field 2: `equity_q`
     #[serde(
@@ -3946,7 +3954,10 @@ pub struct GetEquityHistorySeriesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub bucket: ::buffa::alloc::string::String,
-    /// First point timestamp in seconds since epoch (UTC).
+    /// First point timestamp in seconds since epoch (UTC): the start of the
+    /// returned window, later than the requested range when earlier history is
+    /// unavailable. The first point is the value at that time, before any change
+    /// in the window.
     ///
     /// Field 3: `start_ts_sec`
     #[serde(
@@ -3956,7 +3967,9 @@ pub struct GetEquityHistorySeriesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub start_ts_sec: u32,
-    /// Last point timestamp in seconds since epoch (UTC).
+    /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+    /// read, a few seconds before the request. The last point is the value at
+    /// that time.
     ///
     /// Field 4: `end_ts_sec`
     #[serde(
@@ -3976,7 +3989,10 @@ pub struct GetEquityHistorySeriesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub quote_asset: ::buffa::alloc::string::String,
-    /// Number of aligned points in each returned series.
+    /// Number of points in each returned series. Each point is the value at its
+    /// timestamp, including every change at that instant. Point i is at
+    /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+    /// follow the point before it by less than one bucket.
     ///
     /// Field 7: `points`
     #[serde(
@@ -4439,7 +4455,10 @@ pub struct GetPortfolioEquityHistorySeriesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub bucket: ::buffa::alloc::string::String,
-    /// First point timestamp in seconds since epoch (UTC).
+    /// First point timestamp in seconds since epoch (UTC): the start of the
+    /// returned window, later than the requested range when earlier history is
+    /// unavailable. The first point is the value at that time, before any change
+    /// in the window.
     ///
     /// Field 3: `start_ts_sec`
     #[serde(
@@ -4449,7 +4468,9 @@ pub struct GetPortfolioEquityHistorySeriesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub start_ts_sec: u32,
-    /// Last point timestamp in seconds since epoch (UTC).
+    /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+    /// read, a few seconds before the request. The last point is the value at
+    /// that time.
     ///
     /// Field 4: `end_ts_sec`
     #[serde(
@@ -4469,7 +4490,10 @@ pub struct GetPortfolioEquityHistorySeriesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub quote_asset: ::buffa::alloc::string::String,
-    /// Number of aligned points in each returned series.
+    /// Number of points in each returned series. Each point is the value at its
+    /// timestamp, including every change at that instant. Point i is at
+    /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+    /// follow the point before it by less than one bucket.
     ///
     /// Field 6: `points`
     #[serde(
@@ -7896,7 +7920,8 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// liquidity. Each row is a settled fill as in GetUserTrades, selected
 /// by execution time. trade_id is match_id within the symbol. Identify a
 /// fill across files by (symbol_id, trade_id, order_id). Liquidity is
-/// maker or taker. The integrator fee is separate from the trading fee.
+/// maker, taker or auction. Each auction row keeps its own trade ID and
+/// side. The integrator fee is separate from the trading fee.
 ///
 /// An ACCOUNT_STATEMENT row is the effect of one entry on one account bucket
 /// in one asset. An entry is one ledger operation, such as a trade with its
@@ -13295,8 +13320,8 @@ pub mod __buffa {
             pub account_code: ::buffa::EnumValue<
                 super::super::super::super::v1::AccountCode,
             >,
-            /// Exact balance at each point at fixed 18-decimal ledger scale. Values align
-            /// 1:1 with implicit timestamps.
+            /// Exact balance at each point's timestamp at fixed 18-decimal ledger scale.
+            /// Values align 1:1 with implicit timestamps.
             ///
             /// Field 4: `balance`
             pub balance: ::buffa::RepeatedView<
@@ -13614,8 +13639,8 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::super::super::v1::AccountCode> {
                 self.0.reborrow().account_code
             }
-            /// Exact balance at each point at fixed 18-decimal ledger scale. Values align
-            /// 1:1 with implicit timestamps.
+            /// Exact balance at each point's timestamp at fixed 18-decimal ledger scale.
+            /// Values align 1:1 with implicit timestamps.
             ///
             /// Field 4: `balance`
             #[must_use]
@@ -13671,15 +13696,23 @@ pub mod __buffa {
             ///
             /// Field 2: `bucket`
             pub bucket: &'a str,
-            /// First point timestamp in seconds since epoch (UTC).
+            /// First point timestamp in seconds since epoch (UTC): the start of the
+            /// returned window, later than the requested range when earlier history is
+            /// unavailable. The first point is the value at that time, before any change
+            /// in the window.
             ///
             /// Field 3: `start_ts_sec`
             pub start_ts_sec: u32,
-            /// Last point timestamp in seconds since epoch (UTC).
+            /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+            /// read, a few seconds before the request. The last point is the value at
+            /// that time.
             ///
             /// Field 4: `end_ts_sec`
             pub end_ts_sec: u32,
-            /// Number of aligned points in each returned series.
+            /// Number of points in each returned series. Each point is the value at its
+            /// timestamp, including every change at that instant. Point i is at
+            /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+            /// follow the point before it by less than one bucket.
             ///
             /// Field 5: `points`
             pub points: u32,
@@ -14059,21 +14092,29 @@ pub mod __buffa {
             pub fn bucket(&self) -> &'_ str {
                 self.0.reborrow().bucket
             }
-            /// First point timestamp in seconds since epoch (UTC).
+            /// First point timestamp in seconds since epoch (UTC): the start of the
+            /// returned window, later than the requested range when earlier history is
+            /// unavailable. The first point is the value at that time, before any change
+            /// in the window.
             ///
             /// Field 3: `start_ts_sec`
             #[must_use]
             pub fn start_ts_sec(&self) -> u32 {
                 self.0.reborrow().start_ts_sec
             }
-            /// Last point timestamp in seconds since epoch (UTC).
+            /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+            /// read, a few seconds before the request. The last point is the value at
+            /// that time.
             ///
             /// Field 4: `end_ts_sec`
             #[must_use]
             pub fn end_ts_sec(&self) -> u32 {
                 self.0.reborrow().end_ts_sec
             }
-            /// Number of aligned points in each returned series.
+            /// Number of points in each returned series. Each point is the value at its
+            /// timestamp, including every change at that instant. Point i is at
+            /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+            /// follow the point before it by less than one bucket.
             ///
             /// Field 5: `points`
             #[must_use]
@@ -15490,8 +15531,8 @@ pub mod __buffa {
         /// REST renders decimal strings from these values.
         #[derive(Clone, Debug, Default)]
         pub struct EquitySeriesView<'a> {
-            /// Equity in quote currency (USDT) scaled by 1e4 (4 decimals).
-            /// Values align 1:1 with timestamps.
+            /// Equity in quote currency (USDT) at each point's timestamp, scaled by 1e4
+            /// (4 decimals). Values align 1:1 with timestamps.
             ///
             /// Field 2: `equity_q`
             pub equity_q: ::buffa::RepeatedView<'a, i64>,
@@ -15969,8 +16010,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Equity in quote currency (USDT) scaled by 1e4 (4 decimals).
-            /// Values align 1:1 with timestamps.
+            /// Equity in quote currency (USDT) at each point's timestamp, scaled by 1e4
+            /// (4 decimals). Values align 1:1 with timestamps.
             ///
             /// Field 2: `equity_q`
             #[must_use]
@@ -16028,11 +16069,16 @@ pub mod __buffa {
             ///
             /// Field 2: `bucket`
             pub bucket: &'a str,
-            /// First point timestamp in seconds since epoch (UTC).
+            /// First point timestamp in seconds since epoch (UTC): the start of the
+            /// returned window, later than the requested range when earlier history is
+            /// unavailable. The first point is the value at that time, before any change
+            /// in the window.
             ///
             /// Field 3: `start_ts_sec`
             pub start_ts_sec: u32,
-            /// Last point timestamp in seconds since epoch (UTC).
+            /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+            /// read, a few seconds before the request. The last point is the value at
+            /// that time.
             ///
             /// Field 4: `end_ts_sec`
             pub end_ts_sec: u32,
@@ -16040,7 +16086,10 @@ pub mod __buffa {
             ///
             /// Field 6: `quote_asset`
             pub quote_asset: &'a str,
-            /// Number of aligned points in each returned series.
+            /// Number of points in each returned series. Each point is the value at its
+            /// timestamp, including every change at that instant. Point i is at
+            /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+            /// follow the point before it by less than one bucket.
             ///
             /// Field 7: `points`
             pub points: u32,
@@ -16499,14 +16548,19 @@ pub mod __buffa {
             pub fn bucket(&self) -> &'_ str {
                 self.0.reborrow().bucket
             }
-            /// First point timestamp in seconds since epoch (UTC).
+            /// First point timestamp in seconds since epoch (UTC): the start of the
+            /// returned window, later than the requested range when earlier history is
+            /// unavailable. The first point is the value at that time, before any change
+            /// in the window.
             ///
             /// Field 3: `start_ts_sec`
             #[must_use]
             pub fn start_ts_sec(&self) -> u32 {
                 self.0.reborrow().start_ts_sec
             }
-            /// Last point timestamp in seconds since epoch (UTC).
+            /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+            /// read, a few seconds before the request. The last point is the value at
+            /// that time.
             ///
             /// Field 4: `end_ts_sec`
             #[must_use]
@@ -16520,7 +16574,10 @@ pub mod __buffa {
             pub fn quote_asset(&self) -> &'_ str {
                 self.0.reborrow().quote_asset
             }
-            /// Number of aligned points in each returned series.
+            /// Number of points in each returned series. Each point is the value at its
+            /// timestamp, including every change at that instant. Point i is at
+            /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+            /// follow the point before it by less than one bucket.
             ///
             /// Field 7: `points`
             #[must_use]
@@ -16888,11 +16945,16 @@ pub mod __buffa {
             ///
             /// Field 2: `bucket`
             pub bucket: &'a str,
-            /// First point timestamp in seconds since epoch (UTC).
+            /// First point timestamp in seconds since epoch (UTC): the start of the
+            /// returned window, later than the requested range when earlier history is
+            /// unavailable. The first point is the value at that time, before any change
+            /// in the window.
             ///
             /// Field 3: `start_ts_sec`
             pub start_ts_sec: u32,
-            /// Last point timestamp in seconds since epoch (UTC).
+            /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+            /// read, a few seconds before the request. The last point is the value at
+            /// that time.
             ///
             /// Field 4: `end_ts_sec`
             pub end_ts_sec: u32,
@@ -16900,7 +16962,10 @@ pub mod __buffa {
             ///
             /// Field 5: `quote_asset`
             pub quote_asset: &'a str,
-            /// Number of aligned points in each returned series.
+            /// Number of points in each returned series. Each point is the value at its
+            /// timestamp, including every change at that instant. Point i is at
+            /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+            /// follow the point before it by less than one bucket.
             ///
             /// Field 6: `points`
             pub points: u32,
@@ -17367,14 +17432,19 @@ pub mod __buffa {
             pub fn bucket(&self) -> &'_ str {
                 self.0.reborrow().bucket
             }
-            /// First point timestamp in seconds since epoch (UTC).
+            /// First point timestamp in seconds since epoch (UTC): the start of the
+            /// returned window, later than the requested range when earlier history is
+            /// unavailable. The first point is the value at that time, before any change
+            /// in the window.
             ///
             /// Field 3: `start_ts_sec`
             #[must_use]
             pub fn start_ts_sec(&self) -> u32 {
                 self.0.reborrow().start_ts_sec
             }
-            /// Last point timestamp in seconds since epoch (UTC).
+            /// Last point timestamp in seconds since epoch (UTC): the data cutoff of the
+            /// read, a few seconds before the request. The last point is the value at
+            /// that time.
             ///
             /// Field 4: `end_ts_sec`
             #[must_use]
@@ -17388,7 +17458,10 @@ pub mod __buffa {
             pub fn quote_asset(&self) -> &'_ str {
                 self.0.reborrow().quote_asset
             }
-            /// Number of aligned points in each returned series.
+            /// Number of points in each returned series. Each point is the value at its
+            /// timestamp, including every change at that instant. Point i is at
+            /// start_ts_sec + i * bucket, except the last, which is at end_ts_sec and can
+            /// follow the point before it by less than one bucket.
             ///
             /// Field 6: `points`
             #[must_use]
@@ -21764,7 +21837,8 @@ pub mod __buffa {
         /// liquidity. Each row is a settled fill as in GetUserTrades, selected
         /// by execution time. trade_id is match_id within the symbol. Identify a
         /// fill across files by (symbol_id, trade_id, order_id). Liquidity is
-        /// maker or taker. The integrator fee is separate from the trading fee.
+        /// maker, taker or auction. Each auction row keeps its own trade ID and
+        /// side. The integrator fee is separate from the trading fee.
         ///
         /// An ACCOUNT_STATEMENT row is the effect of one entry on one account bucket
         /// in one asset. An entry is one ledger operation, such as a trade with its

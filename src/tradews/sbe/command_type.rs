@@ -16,6 +16,13 @@ pub enum CommandType {
     CREATE_ORDER_LIST = 0xd_u8,
     CANCEL_ORDER_LIST = 0xe_u8,
     CREATE_ORDER_LIST_OCO = 0xf_u8,
+    CREATE_TRIGGER = 0x10_u8,
+    CANCEL_TRIGGER = 0x11_u8,
+    BATCH_CANCEL_TRIGGERS = 0x12_u8,
+    PAUSE_TRIGGER = 0x13_u8,
+    RESUME_TRIGGER = 0x14_u8,
+    MODIFY_TRIGGER = 0x15_u8,
+    CANCEL_ALL_TRIGGERS = 0x16_u8,
     #[default]
     NullVal = 0xff_u8,
 }
@@ -38,6 +45,13 @@ impl From<u8> for CommandType {
             0xd_u8 => Self::CREATE_ORDER_LIST,
             0xe_u8 => Self::CANCEL_ORDER_LIST,
             0xf_u8 => Self::CREATE_ORDER_LIST_OCO,
+            0x10_u8 => Self::CREATE_TRIGGER,
+            0x11_u8 => Self::CANCEL_TRIGGER,
+            0x12_u8 => Self::BATCH_CANCEL_TRIGGERS,
+            0x13_u8 => Self::PAUSE_TRIGGER,
+            0x14_u8 => Self::RESUME_TRIGGER,
+            0x15_u8 => Self::MODIFY_TRIGGER,
+            0x16_u8 => Self::CANCEL_ALL_TRIGGERS,
             _ => Self::NullVal,
         }
     }
@@ -61,6 +75,13 @@ impl From<CommandType> for u8 {
             CommandType::CREATE_ORDER_LIST => 0xd_u8,
             CommandType::CANCEL_ORDER_LIST => 0xe_u8,
             CommandType::CREATE_ORDER_LIST_OCO => 0xf_u8,
+            CommandType::CREATE_TRIGGER => 0x10_u8,
+            CommandType::CANCEL_TRIGGER => 0x11_u8,
+            CommandType::BATCH_CANCEL_TRIGGERS => 0x12_u8,
+            CommandType::PAUSE_TRIGGER => 0x13_u8,
+            CommandType::RESUME_TRIGGER => 0x14_u8,
+            CommandType::MODIFY_TRIGGER => 0x15_u8,
+            CommandType::CANCEL_ALL_TRIGGERS => 0x16_u8,
             CommandType::NullVal => 0xff_u8,
         }
     }
@@ -86,6 +107,13 @@ impl core::str::FromStr for CommandType {
             "CREATE_ORDER_LIST" => Ok(Self::CREATE_ORDER_LIST),
             "CANCEL_ORDER_LIST" => Ok(Self::CANCEL_ORDER_LIST),
             "CREATE_ORDER_LIST_OCO" => Ok(Self::CREATE_ORDER_LIST_OCO),
+            "CREATE_TRIGGER" => Ok(Self::CREATE_TRIGGER),
+            "CANCEL_TRIGGER" => Ok(Self::CANCEL_TRIGGER),
+            "BATCH_CANCEL_TRIGGERS" => Ok(Self::BATCH_CANCEL_TRIGGERS),
+            "PAUSE_TRIGGER" => Ok(Self::PAUSE_TRIGGER),
+            "RESUME_TRIGGER" => Ok(Self::RESUME_TRIGGER),
+            "MODIFY_TRIGGER" => Ok(Self::MODIFY_TRIGGER),
+            "CANCEL_ALL_TRIGGERS" => Ok(Self::CANCEL_ALL_TRIGGERS),
             _ => Ok(Self::NullVal),
         }
     }
@@ -109,6 +137,13 @@ impl core::fmt::Display for CommandType {
             Self::CREATE_ORDER_LIST => write!(f, "CREATE_ORDER_LIST"),
             Self::CANCEL_ORDER_LIST => write!(f, "CANCEL_ORDER_LIST"),
             Self::CREATE_ORDER_LIST_OCO => write!(f, "CREATE_ORDER_LIST_OCO"),
+            Self::CREATE_TRIGGER => write!(f, "CREATE_TRIGGER"),
+            Self::CANCEL_TRIGGER => write!(f, "CANCEL_TRIGGER"),
+            Self::BATCH_CANCEL_TRIGGERS => write!(f, "BATCH_CANCEL_TRIGGERS"),
+            Self::PAUSE_TRIGGER => write!(f, "PAUSE_TRIGGER"),
+            Self::RESUME_TRIGGER => write!(f, "RESUME_TRIGGER"),
+            Self::MODIFY_TRIGGER => write!(f, "MODIFY_TRIGGER"),
+            Self::CANCEL_ALL_TRIGGERS => write!(f, "CANCEL_ALL_TRIGGERS"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }

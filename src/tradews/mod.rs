@@ -336,9 +336,9 @@ impl CancelAllAfterOptions {
 /// its own. An order's own mistake is not refused before sending: the server
 /// rejects only that order, with its code in the acknowledgement, and admits
 /// the others. That covers a symbol ID of 0, a price or quantity that is not
-/// positive, a client order ID that breaks its rule or starts with `trg:`,
-/// and a client order ID repeated within the batch or still retained by the
-/// account ([`RejectCode::CONFLICT_DUPLICATE_CLIENT_ORDER_ID`]), as the
+/// positive, a client order ID that breaks its rule or starts with `trg:` or
+/// `liq:`, and a client order ID repeated within the batch or still retained
+/// by the account ([`RejectCode::CONFLICT_DUPLICATE_CLIENT_ORDER_ID`]), as the
 /// Orders API's `orders.batch_create` sends them. The batch is refused
 /// before sending only for its own rules (a correlation ID of 0, no orders
 /// or more than [`MAX_BATCH_CREATE`]) or an order it cannot put on the wire
@@ -534,6 +534,34 @@ impl RejectCode {
     /// ([`BatchReplaceItemReject`]). Nothing changed: send a new batch with
     /// the current quote.
     pub const MODIFY_APPLY_EXPIRED: Self = Self(319);
+    /// No borrow capacity is free for the order right now: the asset's
+    /// lending pool has none to lend, or lending from it is paused
+    /// (semantic version 5.10.0). Answered only for an order that sets
+    /// `allowBorrow` and that the free balance does not cover. Nothing was
+    /// placed: a definite refusal, retryable. A later retry can pass.
+    pub const BORROW_CAPACITY_UNAVAILABLE: Self = Self(351);
+    /// The account has borrowed, and a price needed to check its margin is
+    /// not available or not current right now (semantic version 5.10.0).
+    /// Nothing was placed and nothing changed: a definite refusal,
+    /// retryable. Retry shortly.
+    pub const INDEX_PRICE_STALE: Self = Self(356);
+    /// The account has borrowed or lends in a lending pool whose state
+    /// cannot be read right now, so its margin cannot be checked (semantic
+    /// version 5.10.0). Nothing was placed and nothing changed: a definite
+    /// refusal, retryable. Retry shortly.
+    pub const LENDING_POOL_UNAVAILABLE: Self = Self(357);
+    /// The account is being liquidated, so it takes no new order and no
+    /// change to an order until the liquidation has ended, whichever side
+    /// the order is on (semantic version 5.10.0). Nothing was placed and
+    /// nothing changed; cancels still work. A definite refusal, not
+    /// retryable: the same command answers the same while the liquidation
+    /// runs.
+    pub const ACCOUNT_LIQUIDATING: Self = Self(359);
+    /// The account has borrowed and the order adds risk, but the account's
+    /// balance cannot be confirmed right now, so its margin cannot be
+    /// checked (semantic version 5.10.0). Nothing was placed and nothing
+    /// changed: a definite refusal, retryable. Retry shortly.
+    pub const CAPITAL_VIEW_UNAVAILABLE: Self = Self(360);
     pub const SEQUENCE_OUT_OF_ORDER: Self = Self(1001);
 
     pub const fn from_raw(raw: u16) -> Self {
@@ -803,6 +831,22 @@ pub enum FeeAsset {
     Unknown(u8),
 }
 
+/// How an execution's order took part in the match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Liquidity {
+    /// The order rested on the book and provided liquidity.
+    Maker,
+    /// The order took liquidity.
+    Taker,
+    /// An auction fill: every match of the uncross executed at one price, and
+    /// the order was neither maker nor taker. Both sides pay their maker rate,
+    /// with no rebate.
+    Auction,
+    /// A role this client does not know.
+    Unknown(u8),
+}
+
 /// One execution of one of the account's orders. The same execution may
 /// arrive first unsettled and later settled: identify it by `symbol_id`,
 /// `match_id` and `order_id`, and keep its settled copy even when an
@@ -815,8 +859,9 @@ pub struct Execution {
     pub match_seq: u64,
     pub order_id: u64,
     pub side: Option<Side>,
-    /// The order provided liquidity.
-    pub maker: bool,
+    /// How the order took part in the match: maker, taker or auction. An
+    /// auction fill is neither maker nor taker.
+    pub liquidity: Liquidity,
     /// The asset `fee` and `integrator_fee` are in.
     pub fee_asset: FeeAsset,
     pub settled: bool,
@@ -1395,6 +1440,10 @@ impl TradeError {
                         RejectCode::CELL_BOOK_FULL,
                         RejectCode::CELL_BACKLOGGED,
                         RejectCode::SHARD_BACKLOGGED,
+                        RejectCode::BORROW_CAPACITY_UNAVAILABLE,
+                        RejectCode::INDEX_PRICE_STALE,
+                        RejectCode::LENDING_POOL_UNAVAILABLE,
+                        RejectCode::CAPITAL_VIEW_UNAVAILABLE,
                     ]
                     .contains(&reject.code)
             }
@@ -1426,8 +1475,9 @@ pub(crate) fn client_order_id(id: &str) -> Result<&str> {
 /// it: 1 to 36 of `A-Z a-z 0-9 . _ : / -`, as given, never trimmed; empty is
 /// no ID, sent as the schema's empty `clientOrderId`, and a whitespace-only
 /// one is refused as an [`crate::Error::Validation`]. One that breaks the rule, a
-/// padded one included, or starts with `trg:`, reserved for the orders a
-/// trigger places, is refused as the Orders API's create refuses it, with
+/// padded one included, or starts with `trg:` or `liq:`, reserved for the
+/// orders a trigger places and those the exchange places to liquidate an
+/// account, is refused as the Orders API's create refuses it, with
 /// `ERROR_CODE_INVALID_CLIENT_ORDER_ID`.
 pub(crate) fn new_client_order_id(id: &str) -> Result<&str> {
     Ok(crate::services::correlation_id::new_order_client_order_id_if_any(id)?.unwrap_or_default())

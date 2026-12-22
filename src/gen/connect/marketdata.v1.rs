@@ -58,6 +58,14 @@ pub type OwnedGetPriceBandRequestView = ::buffa::view::OwnedView<
 pub type OwnedGetPriceBandResponseView = ::buffa::view::OwnedView<
     crate::proto::marketdata::v1::__buffa::view::GetPriceBandResponseView<'static>,
 >;
+///Shorthand for `OwnedView<GetAuctionRequestView<'static>>`.
+pub type OwnedGetAuctionRequestView = ::buffa::view::OwnedView<
+    crate::proto::marketdata::v1::__buffa::view::GetAuctionRequestView<'static>,
+>;
+///Shorthand for `OwnedView<GetAuctionResponseView<'static>>`.
+pub type OwnedGetAuctionResponseView = ::buffa::view::OwnedView<
+    crate::proto::marketdata::v1::__buffa::view::GetAuctionResponseView<'static>,
+>;
 impl ::connectrpc::Encodable<crate::proto::marketdata::v1::ListAssetInfoResponse>
 for crate::proto::marketdata::v1::__buffa::view::ListAssetInfoResponseView<'_> {
     fn encode(
@@ -200,6 +208,26 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::marketdata::v1::GetAuctionResponse>
+for crate::proto::marketdata::v1::__buffa::view::GetAuctionResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::marketdata::v1::GetAuctionResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::marketdata::v1::__buffa::view::GetAuctionResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 /// Full service name for this service.
 pub const MARKET_DATA_SERVICE_SERVICE_NAME: &str = "marketdata.v1.MarketDataService";
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `ListAssetInfo` RPC.
@@ -262,6 +290,15 @@ pub const MARKET_DATA_SERVICE_GET_SPOT_CONFIG_SPEC: ::connectrpc::Spec = ::conne
 /// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
 pub const MARKET_DATA_SERVICE_GET_PRICE_BAND_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/marketdata.v1.MarketDataService/GetPriceBand",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetAuction` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const MARKET_DATA_SERVICE_GET_AUCTION_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/marketdata.v1.MarketDataService/GetAuction",
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
@@ -345,6 +382,8 @@ pub trait MarketDataService: Send + Sync + 'static {
     /// inclusive time-range, and opaque keyset pagination filters. With
     /// after_trade_id, it walks the symbol's trades by trade identifier,
     /// oldest first and gap-free, to backfill trades missed on a live stream.
+    /// With through_trade_id, it returns the newest trades at or before one
+    /// trade identifier, newest first and gap-free.
     /// A bad page_token fails with invalid_argument (PAGE_TOKEN_INVALID).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -500,6 +539,42 @@ pub trait MarketDataService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::marketdata::v1::GetPriceBandResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// Retrieve a spot pair's live call auction state: its phase, when it
+    /// closes, and the indicative price and quantities it would match at now.
+    /// Never cached. A call auction in progress is returned only when it was
+    /// confirmed current within the last 5 seconds. A pair with no call auction
+    /// in progress answers CLOSED, but only while its price band is current, as
+    /// GetPriceBand would return it. Otherwise the call fails with unavailable,
+    /// and its error code tells a state that went stale (AUCTION_STALE) from one
+    /// that is not known (AUCTION_UNKNOWN): never read either as CLOSED. Retry
+    /// after a second. A call auction whose close time or last confirmation is
+    /// more than 5 seconds old, its end not confirmed, is stale
+    /// (AUCTION_STALE), and the auction streams send UNKNOWN once. Once both are
+    /// more than 60 seconds old, the call auction is no longer on record and the
+    /// pair answers as one with no call auction in progress. An unknown
+    /// symbol_id fails with not_found (UNKNOWN_SYMBOL).
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_auction<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::marketdata::v1::GetAuctionRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::marketdata::v1::GetAuctionResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -738,6 +813,35 @@ impl<S: MarketDataService> MarketDataServiceExt for S {
                 },
             )
             .with_spec(MARKET_DATA_SERVICE_GET_PRICE_BAND_SPEC)
+            .route_view(
+                MARKET_DATA_SERVICE_SERVICE_NAME,
+                "GetAuction",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::marketdata::v1::__buffa::view::GetAuctionRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::marketdata::v1::GetAuctionRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_auction(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::marketdata::v1::GetAuctionResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(MARKET_DATA_SERVICE_GET_AUCTION_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -832,6 +936,12 @@ impl<T: MarketDataService> ::connectrpc::Dispatcher for MarketDataServiceServer<
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(MARKET_DATA_SERVICE_GET_PRICE_BAND_SPEC),
+                )
+            }
+            "GetAuction" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(MARKET_DATA_SERVICE_GET_AUCTION_SPEC),
                 )
             }
             _ => None,
@@ -993,6 +1103,27 @@ impl<T: MarketDataService> ::connectrpc::Dispatcher for MarketDataServiceServer<
                         .await?
                         .encode::<
                             crate::proto::marketdata::v1::GetPriceBandResponse,
+                        >(format)
+                })
+            }
+            "GetAuction" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::marketdata::v1::GetAuctionRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::marketdata::v1::__buffa::view::GetAuctionRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::marketdata::v1::GetAuctionRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_auction(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::marketdata::v1::GetAuctionResponse,
                         >(format)
                 })
             }
@@ -1408,6 +1539,51 @@ where
                 &self.config,
                 MARKET_DATA_SERVICE_SERVICE_NAME,
                 "GetPriceBand",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetAuction RPC. Sends a request to /marketdata.v1.MarketDataService/GetAuction.
+    pub async fn get_auction(
+        &self,
+        request: crate::proto::marketdata::v1::GetAuctionRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::marketdata::v1::__buffa::view::GetAuctionResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_auction_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetAuction RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_auction_with_options(
+        &self,
+        request: crate::proto::marketdata::v1::GetAuctionRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::marketdata::v1::__buffa::view::GetAuctionResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                MARKET_DATA_SERVICE_SERVICE_NAME,
+                "GetAuction",
                 request,
                 options,
             )

@@ -651,6 +651,10 @@ pub struct TriggerMutationResult {
     /// contract's `ts_ns`, or `ts` when only that is sent; 0 when neither is,
     /// and for a create.
     pub ts_ns: u64,
+    /// What the request would do, when it was sent with `dry_run`; `None`
+    /// otherwise. A dry run changes nothing: its other outcome fields are
+    /// then empty, and `status` reads `dry_run` where the call reports one.
+    pub dry_run_result: Option<crate::models::DryRunResult>,
 }
 
 /// An OCO's creation: its quantity is reserved and both legs are created.
@@ -677,11 +681,16 @@ pub struct CreateOcoResult {
 pub struct CancelOcoResult {
     /// Public ID of the canceled OCO.
     pub order_list_id: String,
-    /// Both legs' status after the cancel, which is always `canceled`.
+    /// Both legs' status after the cancel, which is always `canceled`, or
+    /// `dry_run` for a dry run.
     pub status: String,
     /// When the cancel was answered, in nanoseconds since the Unix epoch:
     /// `ts_ns`, or `ts` when only that is sent; 0 when neither is.
     pub ts_ns: u64,
+    /// What the request would do, when it was sent with `dry_run`; `None`
+    /// otherwise. A dry run changes nothing: its other outcome fields are
+    /// then empty, and `status` reads `dry_run` where the call reports one.
+    pub dry_run_result: Option<crate::models::DryRunResult>,
 }
 
 /// The outcome of one trigger of a batch cancel.
@@ -815,7 +824,7 @@ pub struct TriggerEvent {
     /// Proto `terminal_reason.failure_reason`. Empty when unset or unspecified.
     pub failure_reason: String,
     /// Why the fire attempt of a `fire_refused` event was refused while the
-    /// trigger stayed live, as a failure reason label (`rate_limited`,
+    /// trigger stayed live, as a failure reason label (`rate_limit_exceeded`,
     /// `account_repairing`, `market_halted`, `min_notional`, ...), or
     /// `UNKNOWN_TRIGGER_FAILURE_REASON(<n>)` for a reason this SDK does not
     /// know. Empty on every other event type.

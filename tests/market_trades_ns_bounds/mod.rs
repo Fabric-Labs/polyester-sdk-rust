@@ -2,8 +2,11 @@
 //! `end_ts_ns`. A trade's `ts_ns` (13:39:53.193339465Z) cannot be sent through
 //! the seconds fields `start` / `end` without losing its sub-second digits;
 //! the nanosecond fields map to the request's inclusive `start_time` /
-//! `end_time` Timestamps exactly. Each request is decoded by a local server;
-//! nothing is live.
+//! `end_time` Timestamps exactly. A read back from a known trade
+//! (`through_trade_id`) is sent with its page token, refused with a time
+//! bound or `after_trade_id`, and retried with backoff while the trade is
+//! newer than the trades available. Each request is decoded by a local
+//! server; nothing is live.
 
 use super::hardening_support::{MockHttpServer, connect_proto_ok};
 use buffa::Message as _;
@@ -252,4 +255,157 @@ async fn invalid_bounds_are_refused_before_the_catalog_is_awaited() {
         assert!(matches!(err, Error::Validation(_)), "{case}: {err:?}");
         assert_eq!(*trades.lock().unwrap(), 0, "{case}: GetTrades sent");
     }
+}
+
+/// `through_trade_id` is sent as given, 0 (an empty page) included, with the
+/// page token that continues it.
+#[tokio::test]
+async fn through_trade_id_is_sent_with_its_page_token() {
+    for (through, token) in [(0, None), (101, None), (101, Some("next"))] {
+        let req = sent_for(GetTradesOpts {
+            through_trade_id: Some(through),
+            page_token: token.map(str::to_owned),
+            ..opts()
+        })
+        .await;
+        assert_eq!(req.through_trade_id, Some(through));
+        assert_eq!(req.page_token, token.unwrap_or_default());
+        assert_eq!(req.after_trade_id, None);
+    }
+    assert_eq!(sent_for(opts()).await.through_trade_id, None);
+}
+
+/// `through_trade_id` cannot be combined with `after_trade_id` or a time
+/// bound: refused before anything is sent.
+#[tokio::test]
+async fn through_trade_id_with_a_cursor_or_a_time_bound_is_refused() {
+    let through = || GetTradesOpts {
+        through_trade_id: Some(101),
+        ..opts()
+    };
+    for (case, opts) in [
+        (
+            "after_trade_id",
+            GetTradesOpts {
+                after_trade_id: Some(0),
+                ..through()
+            },
+        ),
+        (
+            "start",
+            GetTradesOpts {
+                start: Some(1_796_045_000),
+                ..through()
+            },
+        ),
+        (
+            "end_ts_ns",
+            GetTradesOpts {
+                end_ts_ns: Some(TRADE_TS_NS),
+                ..through()
+            },
+        ),
+    ] {
+        let (client, _http, sent) = client().await;
+        let err = client.market_data.get_trades_with(opts).await.unwrap_err();
+        assert!(matches!(err, Error::Validation(_)), "{case}: {err:?}");
+        assert!(
+            err.to_string().contains("through_trade_id"),
+            "{case}: {err}"
+        );
+        assert!(sent.lock().unwrap().is_empty(), "{case}: sent");
+    }
+}
+
+/// A trade id newer than the trades available yet is answered `unavailable`;
+/// the contract says to retry with backoff, so the SDK sends the same request
+/// again, over ConnectRPC and REST alike.
+#[tokio::test]
+async fn through_trade_id_newer_than_the_trades_available_is_retried() {
+    use super::hardening_support::{HttpScript, on_backoff_clock};
+    let unavailable = |rest: bool| {
+        let body: &[u8] = if rest {
+            br#"{"status":503,"code":"UNAVAILABLE","detail":"The service is temporarily unavailable."}"#
+        } else {
+            br#"{"code":"unavailable","message":"UNAVAILABLE"}"#
+        };
+        HttpScript::Raw {
+            status: 503,
+            headers: vec![
+                (
+                    "Content-Type".into(),
+                    if rest {
+                        "application/problem+json"
+                    } else {
+                        "application/json"
+                    }
+                    .into(),
+                ),
+                ("Content-Length".into(), body.len().to_string()),
+            ],
+            body: body.to_vec(),
+        }
+    };
+    on_backoff_clock(async {
+        for rest in [false, true] {
+            for (through, answers_before_ok) in [(Some(101), 2), (Some(101), usize::MAX), (None, 1)]
+            {
+                let sent: Sent = Arc::new(Mutex::new(Vec::new()));
+                let seen = sent.clone();
+                let http = MockHttpServer::spawn(move |req| {
+                    let mut seen = seen.lock().unwrap();
+                    seen.push(GetTradesRequest::decode_from_slice(&req.body).unwrap());
+                    if seen.len() <= answers_before_ok {
+                        return unavailable(rest);
+                    }
+                    connect_proto_ok(&GetTradesResponse::default())
+                })
+                .await;
+                let client = Client::new(Config {
+                    api_url: Some(http.base_url()),
+                    hydrate_catalogs: false,
+                    ..Default::default()
+                })
+                .expect("client");
+                client
+                    .catalogs
+                    .hydrate_spot_config_json(json!({
+                        "pairs": [{"symbol": "BTC-USDT", "symbol_id": 1, "base_quantity_scale": 8}]
+                    }))
+                    .expect("catalog");
+                let case = format!("rest {rest}, through {through:?}, {answers_before_ok}");
+                let got = client
+                    .market_data
+                    .get_trades_with(GetTradesOpts {
+                        through_trade_id: through,
+                        ..opts()
+                    })
+                    .await;
+                let sent = sent.lock().unwrap();
+                match (through, answers_before_ok) {
+                    (Some(_), 2) => {
+                        got.unwrap_or_else(|err| panic!("{case}: {err:?}"));
+                        assert_eq!(sent.len(), 3, "{case}");
+                    }
+                    (Some(_), _) => {
+                        // Still unavailable once the backoff budget is spent:
+                        // the read answers its error.
+                        let err = got.unwrap_err();
+                        assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+                        assert!(sent.len() > 2, "{case}: {} attempts", sent.len());
+                    }
+                    (None, _) => {
+                        // Without it no retry is promised: the error returns.
+                        assert!(got.is_err(), "{case}");
+                        assert_eq!(sent.len(), 1, "{case}");
+                    }
+                }
+                assert!(
+                    sent.iter().all(|r| *r == sent[0]),
+                    "{case}: the same request"
+                );
+            }
+        }
+    })
+    .await;
 }

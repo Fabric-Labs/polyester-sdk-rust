@@ -82,11 +82,15 @@ fn trades_after(symbol_id: u32, after: u64, page: u64) -> GetTradesResponse {
         trades: (after + 1..=last)
             .map(|id| MarketTrade {
                 symbol_id,
-                match_id: id,
+                first_trade_id: id,
+                last_trade_id: id,
                 price_ticks: 65_000_000_000_000,
                 qty_scaled: 1_500,
                 ts_ns: 1_700_000_000_000_000_000,
-                is_buy: true,
+                aggressor_side: crate::proto::marketdata::v1::market_trade::AggressorSide::BUY
+                    .into(),
+                trade_type: crate::proto::marketdata::v1::market_trade::TradeType::CONTINUOUS
+                    .into(),
                 ..Default::default()
             })
             .collect(),
@@ -276,7 +280,7 @@ async fn trades_with_gap(stream: &mut MarketStream, conn: &mut ServerConn, symbo
         conn.send(&[
             respond(&m, Wire::OK),
             trades_through(symbol_id, 1, 100),
-            trades_skipped(symbol_id, 1, 101, 104),
+            trades_skipped(symbol_id, 1, 100, 104),
             trades(symbol_id, 1, 9, &[fill(105)]),
         ]);
     });
@@ -311,7 +315,10 @@ async fn recovered_trades_use_the_scale_of_the_renumbered_pair() {
     assert_eq!(live.trades[0].qty.scale(), Some(4));
     let recovered = backfill(&mut stream).await.trades.expect("recovered");
     assert_eq!(
-        recovered.iter().map(|t| t.trade_id).collect::<Vec<_>>(),
+        recovered
+            .iter()
+            .map(|t| t.last_trade_id)
+            .collect::<Vec<_>>(),
         [101, 102, 103, 104]
     );
     assert!(
@@ -440,7 +447,10 @@ async fn a_recovery_is_not_changed_by_another_streams_reload() {
         .trades
         .expect("A's connection is current");
     assert_eq!(
-        recovered.iter().map(|t| t.trade_id).collect::<Vec<_>>(),
+        recovered
+            .iter()
+            .map(|t| t.last_trade_id)
+            .collect::<Vec<_>>(),
         [101, 102, 103, 104]
     );
     assert!(

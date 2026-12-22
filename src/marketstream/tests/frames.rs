@@ -2,9 +2,9 @@
 
 use crate::marketstream::codec::{Fill, WireLevel};
 use crate::marketstream::sbe::{
-    self, Encoder, WriteBuf, best_bid_offer_codec, depth_snapshot_codec, depth_update_codec,
-    market_status_codec, message_header_codec, pong_codec, subscribe_response_codec, trades_codec,
-    trades_skipped_codec, trades_through_codec,
+    self, Encoder, WriteBuf, auction_indicative_codec, best_bid_offer_codec, depth_snapshot_codec,
+    depth_update_codec, market_status_codec, message_header_codec, pong_codec,
+    subscribe_response_codec, trades_codec, trades_skipped_codec, trades_through_codec,
 };
 use crate::marketstream::{FeedState, Stream};
 
@@ -14,12 +14,26 @@ pub fn buf() -> Vec<u8> {
     vec![0u8; 1 << 16]
 }
 
+/// A continuous trade print of one trade ID, bought.
 pub fn fill(id: u64) -> Fill {
     Fill {
-        trade_id: id,
+        first: id,
+        last: id,
         price: 65_000_000_000_000,
         qty: 1_500,
         side: sbe::side::Side::BUY,
+        trade_type: sbe::trade_type::TradeType::CONTINUOUS,
+    }
+}
+
+/// An auction print of the trade IDs `first..=last`, with no aggressor.
+pub fn auction(first: u64, last: u64) -> Fill {
+    Fill {
+        first,
+        last,
+        side: sbe::side::Side::NONE,
+        trade_type: sbe::trade_type::TradeType::AUCTION,
+        ..fill(last)
     }
 }
 
@@ -42,12 +56,57 @@ pub fn trades(symbol: u32, epoch: u64, update_id: u64, fills: &[Fill]) -> Vec<u8
     let mut g = m.entries_encoder(fills.len() as u16, Default::default());
     for f in fills {
         g.advance().unwrap();
-        g.trade_id(f.trade_id);
+        g.last_trade_id(f.last);
         g.price_ticks(f.price);
         g.qty_scaled(f.qty);
-        g.taker_side(f.side);
+        g.aggressor_side(f.side);
+        g.first_trade_id(f.first);
+        g.trade_type(f.trade_type);
     }
     let len = g.parent().unwrap().get_limit();
+    b.truncate(len);
+    b
+}
+
+/// An auction estimate at `price` ticks (0: none clears), executable and
+/// imbalance quantities as 128-bit scaled values.
+#[allow(clippy::too_many_arguments)]
+pub fn auction_indicative(
+    symbol: u32,
+    epoch: u64,
+    update_id: u64,
+    phase: sbe::auction_phase::AuctionPhase,
+    price: i64,
+    executable: u128,
+    imbalance: u128,
+    side: sbe::side::Side,
+) -> Vec<u8> {
+    let mut b = buf();
+    let mut m = auction_indicative_codec::AuctionIndicativeEncoder::default()
+        .wrap(WriteBuf::new(&mut b), HEADER)
+        .header(0)
+        .parent()
+        .unwrap();
+    m.symbol_id(symbol);
+    m.book_epoch(epoch);
+    m.update_id(update_id);
+    m.phase(phase);
+    m.deadline_ns(if phase == sbe::auction_phase::AuctionPhase::CLOSED {
+        0
+    } else {
+        1_700_000_000_000_000_000
+    });
+    m.price_ticks(price);
+    let mut q = m.executable_qty_scaled_encoder();
+    q.hi((executable >> 64) as u64);
+    q.lo(executable as u64);
+    let m = q.parent().unwrap();
+    let mut q = m.imbalance_qty_scaled_encoder();
+    q.hi((imbalance >> 64) as u64);
+    q.lo(imbalance as u64);
+    let mut m = q.parent().unwrap();
+    m.imbalance_side(side);
+    let len = m.get_limit();
     b.truncate(len);
     b
 }
@@ -68,7 +127,9 @@ pub fn trades_through(symbol: u32, epoch: u64, last: u64) -> Vec<u8> {
     b
 }
 
-pub fn trades_skipped(symbol: u32, epoch: u64, first: u64, last: u64) -> Vec<u8> {
+/// Trades skipped after `after`, exclusive, through `last`; 0 is the rest of
+/// the epoch.
+pub fn trades_skipped(symbol: u32, epoch: u64, after: u64, last: u64) -> Vec<u8> {
     let mut b = buf();
     let mut m = trades_skipped_codec::TradesSkippedEncoder::default()
         .wrap(WriteBuf::new(&mut b), HEADER)
@@ -77,7 +138,7 @@ pub fn trades_skipped(symbol: u32, epoch: u64, first: u64, last: u64) -> Vec<u8>
         .unwrap();
     m.symbol_id(symbol);
     m.book_epoch(epoch);
-    m.first_trade_id(first);
+    m.after_trade_id(after);
     m.last_trade_id(last);
     m.send_ts_ns(1);
     let len = m.get_limit();

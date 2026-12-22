@@ -140,7 +140,7 @@ pub mod encoder {
             self.get_buf_mut().put_u64_at(offset, value);
         }
 
-        /// GROUP ENCODER (id=6, description='Trades in ascending tradeId order')
+        /// GROUP ENCODER (id=6, description='Trades in ascending lastTradeId order')
         #[inline]
         pub fn entries_encoder(
             self,
@@ -214,7 +214,7 @@ pub mod encoder {
 
         #[inline]
         pub fn block_length() -> u16 {
-            25
+            34
         }
 
         #[inline]
@@ -239,7 +239,7 @@ pub mod encoder {
             }
         }
 
-        /// primitive field 'tradeId'
+        /// primitive field 'lastTradeId'
         /// - min value: 0
         /// - max value: -2
         /// - null value: 0xffffffffffffffff_u64
@@ -249,7 +249,7 @@ pub mod encoder {
         /// - encodedLength: 8
         /// - version: 0
         #[inline]
-        pub fn trade_id(&mut self, value: u64) {
+        pub fn last_trade_id(&mut self, value: u64) {
             let offset = self.offset;
             self.get_buf_mut().put_u64_at(offset, value);
         }
@@ -286,8 +286,30 @@ pub mod encoder {
 
         /// REQUIRED enum
         #[inline]
-        pub fn taker_side(&mut self, value: side::Side) {
+        pub fn aggressor_side(&mut self, value: side::Side) {
             let offset = self.offset + 24;
+            self.get_buf_mut().put_u8_at(offset, value as u8)
+        }
+
+        /// primitive field 'firstTradeId'
+        /// - min value: 0
+        /// - max value: -2
+        /// - null value: 0xffffffffffffffff_u64
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 25
+        /// - encodedLength: 8
+        /// - version: 0
+        #[inline]
+        pub fn first_trade_id(&mut self, value: u64) {
+            let offset = self.offset + 25;
+            self.get_buf_mut().put_u64_at(offset, value);
+        }
+
+        /// REQUIRED enum
+        #[inline]
+        pub fn trade_type(&mut self, value: trade_type::TradeType) {
+            let offset = self.offset + 33;
             self.get_buf_mut().put_u8_at(offset, value as u8)
         }
     }
@@ -399,7 +421,7 @@ pub mod decoder {
             self.get_buf().get_u64_at(self.offset + 28)
         }
 
-        /// GROUP DECODER (id=6, description='Trades in ascending tradeId order')
+        /// GROUP DECODER (id=6, description='Trades in ascending lastTradeId order')
         #[inline]
         pub fn entries_decoder(self) -> EntriesDecoder<Self> {
             EntriesDecoder::default().wrap(self)
@@ -470,7 +492,7 @@ pub mod decoder {
             self
         }
 
-        /// group token - Token{signal=BEGIN_GROUP, name='entries', referencedName='null', description='Trades in ascending tradeId order', packageName='null', id=6, version=0, deprecated=0, encodedLength=25, offset=36, componentTokenCount=21, encoding=Encoding{presence=REQUIRED, primitiveType=null, byteOrder=LITTLE_ENDIAN, minValue=null, maxValue=null, nullValue=null, constValue=null, characterEncoding='null', epoch='null', timeUnit=null, semanticType='null'}}
+        /// group token - Token{signal=BEGIN_GROUP, name='entries', referencedName='null', description='Trades in ascending lastTradeId order', packageName='null', id=6, version=0, deprecated=0, encodedLength=34, offset=36, componentTokenCount=31, encoding=Encoding{presence=REQUIRED, primitiveType=null, byteOrder=LITTLE_ENDIAN, minValue=null, maxValue=null, nullValue=null, constValue=null, characterEncoding='null', epoch='null', timeUnit=null, semanticType='null'}}
         #[inline]
         pub fn parent(&mut self) -> SbeResult<P> {
             self.parent.take().ok_or(SbeErr::ParentNotSet)
@@ -504,7 +526,7 @@ pub mod decoder {
 
         /// primitive field - 'REQUIRED'
         #[inline]
-        pub fn trade_id(&self) -> u64 {
+        pub fn last_trade_id(&self) -> u64 {
             self.get_buf().get_u64_at(self.offset)
         }
 
@@ -522,8 +544,20 @@ pub mod decoder {
 
         /// REQUIRED enum
         #[inline]
-        pub fn taker_side(&self) -> side::Side {
+        pub fn aggressor_side(&self) -> side::Side {
             self.get_buf().get_u8_at(self.offset + 24).into()
+        }
+
+        /// primitive field - 'REQUIRED'
+        #[inline]
+        pub fn first_trade_id(&self) -> u64 {
+            self.get_buf().get_u64_at(self.offset + 25)
+        }
+
+        /// REQUIRED enum
+        #[inline]
+        pub fn trade_type(&self) -> trade_type::TradeType {
+            self.get_buf().get_u8_at(self.offset + 33).into()
         }
     }
 } // end decoder

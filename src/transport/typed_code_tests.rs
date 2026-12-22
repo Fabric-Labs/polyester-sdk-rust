@@ -412,7 +412,7 @@ fn rest_5xx_code_the_paths_service_does_not_define_is_unknown() {
         (CREATE_ORDER, "CONFLICT"),
         (CREATE_TRIGGER, "CONFLICT"),
         (CREATE_ORDER, "ACCOUNT_SHARD_UNAVAILABLE"),
-        (CREATE_TRIGGER, "CAPITAL_VIEW_UNAVAILABLE"),
+        (CREATE_TRIGGER, "WALLET_RESOLUTION_UNAVAILABLE"),
         (WITHDRAW, "QUOTE_UNAVAILABLE"),
         (WITHDRAW, "ADDRESS_UNAVAILABLE"),
         (TRANSFER, "QUOTE_UNAVAILABLE"),
@@ -1080,6 +1080,14 @@ fn every_code_under_aborted_and_at_409() {
                             "ACCOUNT_REPAIRING"
                                 | "REQUEST_DEADLINE_EXCEEDED"
                                 | "REQUEST_TIMESTAMP_AHEAD"
+                                // Retryable whatever status carries them, as
+                                // the orders codes only: withdraw's and
+                                // internal transfers' CAPITAL_VIEW_UNAVAILABLE
+                                // under `aborted` is not.
+                                | "BORROW_CAPACITY_UNAVAILABLE"
+                                | "INDEX_PRICE_STALE"
+                                | "LENDING_POOL_UNAVAILABLE"
+                                | "CAPITAL_VIEW_UNAVAILABLE"
                         ))
                     || (package == "transfer.v1" && name == "DUST_BUSY")
                     || (package == "claims.v1"

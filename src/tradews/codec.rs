@@ -22,9 +22,10 @@ use super::{
     BatchCancelAck, BatchCancelOrders, BatchCreateAck, BatchCreateOrders, BatchItem,
     BatchReplaceAck, BatchReplaceItemReject, BatchReplaceOrders, BatchStatus, CancelAllAck,
     CancelAllAfterOptions, CancelAllListing, CancelAllOrders, CancelReason, CancelledOrder,
-    Deadline, Execution, FeeAsset, MarketResync, ModifyBehavior, ModifyOrder, OcoAck, OcoCommand,
-    OrderAck, OrderRef, OrderStatus, OrderUpdate, PostOnlyOrder, RejectCode, ReplaceAction,
-    ReplaceItemResult, ResyncReason, Side, TimerAck, TradeError, WorkingReason, from_unix_ns,
+    Deadline, Execution, FeeAsset, Liquidity, MarketResync, ModifyBehavior, ModifyOrder, OcoAck,
+    OcoCommand, OrderAck, OrderRef, OrderStatus, OrderUpdate, PostOnlyOrder, RejectCode,
+    ReplaceAction, ReplaceItemResult, ResyncReason, Side, TimerAck, TradeError, WorkingReason,
+    from_unix_ns,
 };
 use crate::codecs::decode::decode_asset_amount_u128;
 use crate::codecs::scalars::LEDGER_SCALE;
@@ -66,6 +67,7 @@ pub(crate) const ORDER_STATUS: usize = 16;
 pub(crate) const ORDER_REJECT_REASON: usize = 58;
 pub(crate) const ORDER_CANCEL_REASON: usize = 60;
 pub(crate) const ORDER_WORKING_REASON: usize = 85;
+pub(crate) const EXECUTION_LIQUIDITY_ROLE: usize = 29;
 pub(crate) const EXECUTION_FEE_ASSET: usize = 30;
 pub(crate) const EXECUTION_FEE_AMOUNT: usize = 72;
 pub(crate) const EXECUTION_INTEGRATOR_FEE_AMOUNT: usize = 88;
@@ -847,7 +849,14 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
                     side::Side::SELL => Some(Side::Sell),
                     side::Side::NullVal => None,
                 },
-                maker: d.liquidity_role() == liquidity_role::LiquidityRole::MAKER,
+                liquidity: match d.liquidity_role() {
+                    liquidity_role::LiquidityRole::MAKER => Liquidity::Maker,
+                    liquidity_role::LiquidityRole::TAKER => Liquidity::Taker,
+                    liquidity_role::LiquidityRole::AUCTION => Liquidity::Auction,
+                    liquidity_role::LiquidityRole::NullVal => {
+                        Liquidity::Unknown(raw_u8(EXECUTION_LIQUIDITY_ROLE))
+                    }
+                },
                 fee_asset: match fee {
                     1 => FeeAsset::Quote,
                     2 => FeeAsset::Base,

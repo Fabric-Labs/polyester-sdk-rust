@@ -17,24 +17,26 @@ use crate::models::{
     BatchCreateOrdersResult, BatchCreateResultItem, BatchReplaceAdmissionItem,
     BatchReplaceOrdersResult, BatchReplaceStatusItem, BatchReplaceStatusResult,
     CancelAllAfterResult, CancelAllOrdersResult, CancelledOrder, CreateOrderType,
-    DeadManSwitchScope, GetOrderResult, MaxSlippage, ModifyOrderResult, ModifyOrderResultPhase,
-    ModifyOrderResultStatus, Order, OrderErrorDetail, OrderFeeTotal, OrderFieldViolation,
-    OrderLineage, OrderListMembership, OrderMutationResult, OrderOrigin, OrderTransfer, OrdersList,
-    PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade,
-    UserTradesList,
+    DeadManSwitchScope, DryRunHold, DryRunOrderEffect, DryRunResult, DryRunTriggerEffect,
+    DryRunUnplacedLeg, GetOrderResult, MarketCheck, MaxSlippage, ModifyOrderResult,
+    ModifyOrderResultPhase, ModifyOrderResultStatus, Order, OrderErrorDetail, OrderFeeTotal,
+    OrderFieldViolation, OrderLineage, OrderListMembership, OrderMutationResult, OrderOrigin,
+    OrderTransfer, OrdersList, PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop,
+    TriggerPriceSourceKind, UserTrade, UserTradesList,
 };
 use crate::proto::orders::v1::{
     AttachedRisk as ProtoAttachedRisk, AttachedRiskLegState as ProtoAttachedRiskLegState,
     BatchCancelOrdersResponse, BatchCreateOrdersResponse, BatchReplaceAdmissionStatus,
     BatchReplaceItemAdmissionStatus, BatchReplaceOrdersResponse, BatchReplacePhase,
     CancelAllAfterResponse, CancelAllOrdersResponse, CancelOrderResponse, CreateOrderResponse,
-    ErrorDetail, GetBatchReplaceStatusResponse, GetOpenOrdersResponse, GetOrderHistoryResponse,
-    GetOrderResponse, GetUserTradesResponse, ModifyOrderResponse, Order as ProtoOrder,
-    OrderLineage as ProtoOrderLineage, OrderListMembership as ProtoOrderListMembership,
-    OrderOrigin as ProtoOrderOrigin, OrderTransfer as ProtoOrderTransfer, PreviewOrderResponse,
-    RiskExecution, TrailingStopPolicy, TriggerPriceSource, UserTrade as ProtoUserTrade,
-    batch_cancel_result_item, batch_create_result_item, cancel_all_after_response,
-    cancel_all_orders_response, cancel_order_response, risk_execution, trailing_stop_policy,
+    DryRunResult as ProtoDryRunResult, ErrorDetail, GetBatchReplaceStatusResponse,
+    GetOpenOrdersResponse, GetOrderHistoryResponse, GetOrderResponse, GetUserTradesResponse,
+    ModifyOrderResponse, Order as ProtoOrder, OrderLineage as ProtoOrderLineage,
+    OrderListMembership as ProtoOrderListMembership, OrderOrigin as ProtoOrderOrigin,
+    OrderTransfer as ProtoOrderTransfer, PreviewOrderResponse, RiskExecution, TrailingStopPolicy,
+    TriggerPriceSource, UserTrade as ProtoUserTrade, batch_cancel_result_item,
+    batch_create_result_item, cancel_all_after_response, cancel_all_orders_response,
+    cancel_order_response, fill::Role as FillRole, risk_execution, trailing_stop_policy,
 };
 use crate::proto::polyester::r#type::v1::U128;
 use crate::public_id::{self as pid, IdKind, fields::orders_v1 as f};
@@ -518,7 +520,13 @@ pub fn user_trade_from_proto(msg: &ProtoUserTrade) -> Result<UserTrade> {
         },
         order_id: pid::text(f::user_trade::ORDER_ID, msg.order_id),
         side: enum_value_side(msg.side).to_owned(),
-        is_maker: msg.is_maker,
+        liquidity: match msg.liquidity.as_known() {
+            Some(FillRole::ROLE_UNSPECIFIED) => String::new(),
+            Some(FillRole::MAKER) => "maker".to_owned(),
+            Some(FillRole::TAKER) => "taker".to_owned(),
+            Some(FillRole::AUCTION) => "auction".to_owned(),
+            None => format!("UNKNOWN({})", msg.liquidity.to_i32()),
+        },
         price: decode_price_ticks(msg.price_ticks, None),
         qty: decode_qty_scaled(
             msg.qty_scaled,
@@ -622,7 +630,19 @@ pub fn order_mutation_from_create(msg: &CreateOrderResponse) -> Result<OrderMuta
     Ok(result)
 }
 
+/// A cancel's answer. A dry run's carries its [`DryRunResult`] and status
+/// `dry_run`, with no submission status.
 pub fn order_mutation_from_cancel(msg: &CancelOrderResponse) -> Result<OrderMutationResult> {
+    if let Some(dry_run) = optional_dry_run("CancelOrder", &msg.dry_run_result)? {
+        let mut result = order_mutation(
+            "dry_run",
+            f::cancel_order_response::ORDER_ID,
+            msg.order_id,
+            "",
+        );
+        result.dry_run_result = Some(dry_run);
+        return Ok(result);
+    }
     let status = cancel_order_status_name(&msg.status)
         .ok_or_else(|| Error::response_contract("CancelOrder", "missing order_id or status"))?;
     if msg.order_id == 0 {
@@ -665,6 +685,7 @@ fn order_mutation(
         take_profit_trigger_id: None,
         stop_loss_trigger_id: None,
         trailing_stop_trigger_id: None,
+        dry_run_result: None,
     }
 }
 
@@ -699,6 +720,118 @@ fn order_error_detail_from_proto(msg: &ErrorDetail, symbol: Option<String>) -> O
             .price_band_limit_ticks
             .and_then(|ticks| decode_price_ticks_allow_zero(ticks, symbol)),
     }
+}
+
+/// A dry run's answer ([`DryRunResult`]), for `operation`: an enum value
+/// reads as its name in lowercase, `""` when unset, and
+/// `UNKNOWN(<number>)` for one this SDK does not know. An answer without
+/// its evaluation time is refused with [`Error::ResponseContract`].
+pub fn dry_run_result_from_proto(operation: &str, msg: &ProtoDryRunResult) -> Result<DryRunResult> {
+    let evaluated_at = msg.evaluated_at.as_option().ok_or_else(|| {
+        Error::response_contract(operation, "dry run result is missing evaluated_at")
+    })?;
+    Ok(DryRunResult {
+        admissible: msg.admissible,
+        rejection: msg
+            .rejection
+            .as_option()
+            .map(|detail| order_error_detail_from_proto(detail, None)),
+        evaluated_at_ms: timestamp_ms(evaluated_at),
+        holds: msg
+            .holds
+            .iter()
+            .map(|hold| DryRunHold {
+                asset_id: hold.asset_id,
+                reserve: hold.reserve.clone(),
+                fee_reserve: hold.fee_reserve.clone(),
+                release: hold.release.clone(),
+                fee_release: hold.fee_release.clone(),
+            })
+            .collect(),
+        orders: msg
+            .orders
+            .iter()
+            .map(|order| DryRunOrderEffect {
+                order_id: pid::text(f::dry_run_order_effect::ORDER_ID, order.order_id),
+                effect: dry_run_label(order.effect),
+            })
+            .collect(),
+        triggers: msg
+            .triggers
+            .iter()
+            .map(|trigger| DryRunTriggerEffect {
+                trigger_id: pid::text(f::dry_run_trigger_effect::TRIGGER_ID, trigger.trigger_id),
+                effect: dry_run_label(trigger.effect),
+                leg: dry_run_label(trigger.leg),
+                if_unfilled: trigger.if_unfilled,
+                pause_kept: trigger.pause_kept,
+                replaces_trigger_id: pid::text(
+                    f::dry_run_trigger_effect::REPLACES_TRIGGER_ID,
+                    trigger.replaces_trigger_id,
+                ),
+            })
+            .collect(),
+        ended_order_list_ids: msg
+            .ended_order_list_ids
+            .iter()
+            .map(|id| pid::text(f::dry_run_result::ENDED_ORDER_LIST_IDS, *id))
+            .collect(),
+        unplaced_legs: msg
+            .unplaced_legs
+            .iter()
+            .map(|leg| DryRunUnplacedLeg {
+                leg: dry_run_label(leg.leg),
+                code: order_error_code(leg.code),
+            })
+            .collect(),
+        market_checks: msg
+            .market_checks
+            .iter()
+            .map(|check| MarketCheck {
+                kind: dry_run_label(check.kind),
+                result: dry_run_label(check.result),
+                price: check
+                    .price_ticks
+                    .and_then(|ticks| decode_price_ticks_allow_zero(ticks, None)),
+                observed_at_ms: check.observed_at.as_option().map(timestamp_ms),
+            })
+            .collect(),
+        replays_earlier_request: msg.replays_earlier_request,
+        modify_action: modify_action_name(msg.modify_action),
+    })
+}
+
+/// A dry run's enum value: its name in lowercase, `""` when unset (0), and
+/// `UNKNOWN(<number>)` for one this SDK does not know.
+fn dry_run_label<E: Enumeration>(value: buffa::EnumValue<E>) -> String {
+    if value.to_i32() == 0 {
+        return String::new();
+    }
+    value
+        .as_known()
+        .map(|known| known.proto_name().to_ascii_lowercase())
+        .unwrap_or_else(|| format!("UNKNOWN({})", value.to_i32()))
+}
+
+/// The dry run's answer of a request sent with `dry_run`, refused with
+/// [`Error::ResponseContract`] when the server answered without it.
+pub(crate) fn require_dry_run(
+    operation: &str,
+    result: Option<DryRunResult>,
+) -> Result<DryRunResult> {
+    result.ok_or_else(|| {
+        Error::response_contract(operation, "a dry run was answered without its result")
+    })
+}
+
+/// The dry run an answer carries, decoded for `operation`; `None` without one.
+pub(crate) fn optional_dry_run(
+    operation: &str,
+    msg: &buffa::MessageField<ProtoDryRunResult>,
+) -> Result<Option<DryRunResult>> {
+    msg.as_option()
+        .map(|result| dry_run_result_from_proto(operation, result))
+        .transpose()
 }
 
 /// Decode an admission-oriented preview response.
@@ -744,7 +877,14 @@ pub fn preview_order_from_proto(
     })
 }
 
+/// A modify's answer. A dry run's carries its [`DryRunResult`], and its
+/// other outcome fields are empty.
 pub fn modify_order_from_proto(msg: &ModifyOrderResponse) -> Result<ModifyOrderResult> {
+    if let Some(dry_run) = optional_dry_run("ModifyOrder", &msg.dry_run_result)? {
+        let mut result = modify_order_answer_as_sent(msg);
+        result.dry_run_result = Some(dry_run);
+        return Ok(result);
+    }
     let action_taken = modify_action_name(msg.action_taken);
     if action_taken.is_empty() || msg.old_order_id == 0 || msg.final_order_id == 0 {
         return Err(Error::response_contract(
@@ -770,6 +910,7 @@ pub fn modify_order_from_proto(msg: &ModifyOrderResponse) -> Result<ModifyOrderR
             msg.trailing_stop_trigger_id,
         ),
         ts_ns: paired_ts_ns(msg.ts_ns, msg.ts.as_option()),
+        dry_run_result: None,
     })
 }
 
@@ -874,6 +1015,7 @@ fn modify_order_answer_as_sent(msg: &ModifyOrderResponse) -> ModifyOrderResult {
             msg.trailing_stop_trigger_id,
         ),
         ts_ns: paired_ts_ns(msg.ts_ns, msg.ts.as_option()),
+        dry_run_result: None,
     }
 }
 
@@ -1432,6 +1574,29 @@ pub fn cancel_all_after_from_proto(msg: &CancelAllAfterResponse) -> Result<Cance
 
 #[cfg(test)]
 mod tests {
+    /// A user trade's liquidity has three values, auction included, and no
+    /// maker flag: an auction fill is neither maker nor taker.
+    #[test]
+    fn a_user_trade_reads_its_liquidity() {
+        use crate::proto::orders::v1::{UserTrade as ProtoUserTrade, fill::Role};
+        for (role, want) in [
+            (Role::MAKER.into(), "maker".to_owned()),
+            (Role::TAKER.into(), "taker".to_owned()),
+            (Role::AUCTION.into(), "auction".to_owned()),
+            (Role::ROLE_UNSPECIFIED.into(), String::new()),
+            (buffa::EnumValue::Unknown(9), "UNKNOWN(9)".to_owned()),
+        ] {
+            let trade = super::user_trade_from_proto(&ProtoUserTrade {
+                symbol_id: 1,
+                match_id: 5,
+                liquidity: role,
+                ..Default::default()
+            })
+            .unwrap();
+            assert_eq!(trade.liquidity, want);
+        }
+    }
+
     use super::*;
     use crate::proto::orders::v1::{
         GetOpenOrdersResponse, GetOrderHistoryResponse, GetOrderResponse, OrderStatus, OrderType,

@@ -2,7 +2,10 @@
 //! the `derive_marketstream_fixtures` test: every identifier, price, quantity
 //! and time is rewritten, and the frames are re-encoded with the generated
 //! codecs. `testdata/marketstream/fixtures/index.tsv` lists them by group; a
-//! row with no file is a message not yet captured.
+//! row with no file is a message not yet captured. They were derived at
+//! schema version 0 and transcoded to version 1: each `Trades` entry became a
+//! one-ID continuous print, and `TradesSkipped`'s first skipped ID the
+//! exclusive `afterTradeId` before it.
 
 use std::sync::Arc;
 
@@ -84,6 +87,7 @@ fn kind(msg: &Msg) -> &'static str {
         Msg::MarketStatus { .. } => "MarketStatus",
         Msg::SubscribeResponse { .. } => "SubscribeResponse",
         Msg::Pong { .. } => "Pong",
+        Msg::AuctionIndicative { .. } => "AuctionIndicative",
     }
 }
 
@@ -448,7 +452,7 @@ async fn fixture_trades_skipped_after_the_baseline() {
     replay(&stream, &skipped);
     let Msg::TradesSkipped {
         symbol_id,
-        first,
+        after,
         last,
         ..
     } = decode(skipped[1])
@@ -468,7 +472,8 @@ async fn fixture_trades_skipped_after_the_baseline() {
         .collect();
     let want = TradesGap {
         symbol_id,
-        after_trade_id: first - 1,
+        // The gap starts at the server's exclusive cursor, unchanged.
+        after_trade_id: after,
         through_trade_id: last.expect("a bounded range"),
         tail_epoch: 0,
         cause: GapCause::Skipped,

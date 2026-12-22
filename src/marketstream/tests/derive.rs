@@ -50,10 +50,12 @@ struct Level {
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Fill {
-    id: u64,
+    first: u64,
+    last: u64,
     price: i64,
     qty: i64,
     side: u8,
+    trade_type: u8,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -159,19 +161,22 @@ fn decode(b: &[u8]) -> M {
             let mut g = d.entries_decoder();
             while g.advance().unwrap().is_some() {
                 m.fills.push(Fill {
-                    id: g.trade_id(),
+                    first: g.first_trade_id(),
+                    last: g.last_trade_id(),
                     price: g.price_ticks(),
                     qty: g.qty_scaled(),
-                    side: g.taker_side().into(),
+                    side: g.aggressor_side().into(),
+                    trade_type: g.trade_type().into(),
                 });
             }
         }
         trades_skipped_codec::SBE_TEMPLATE_ID => {
             let d = trades_skipped_codec::TradesSkippedDecoder::default().header(h, 0);
+            // `first` holds the exclusive afterTradeId.
             (m.symbol, m.epoch, m.first, m.last, m.send) = (
                 d.symbol_id(),
                 d.book_epoch(),
-                d.first_trade_id(),
+                d.after_trade_id(),
                 d.last_trade_id().unwrap_or(0),
                 d.send_ts_ns(),
             );
@@ -321,10 +326,12 @@ fn encode(m: &M) -> Vec<u8> {
             let mut g = x.entries_encoder(m.fills.len() as u16, Default::default());
             for f in &m.fills {
                 g.advance().unwrap();
-                g.trade_id(f.id);
+                g.last_trade_id(f.last);
                 g.price_ticks(f.price);
                 g.qty_scaled(f.qty);
-                g.taker_side(f.side.into());
+                g.aggressor_side(f.side.into());
+                g.first_trade_id(f.first);
+                g.trade_type(f.trade_type.into());
             }
             g.parent().unwrap().get_limit()
         }
@@ -336,7 +343,7 @@ fn encode(m: &M) -> Vec<u8> {
                 .unwrap();
             x.symbol_id(m.symbol);
             x.book_epoch(m.epoch);
-            x.first_trade_id(m.first);
+            x.after_trade_id(m.first);
             x.last_trade_id(m.last);
             x.send_ts_ns(m.send);
             x.get_limit()
@@ -573,7 +580,9 @@ impl Rewrite {
             (m.first, m.last) = (self.update(m.first), self.update(m.last));
         }
         if m.template == trades_skipped_codec::SBE_TEMPLATE_ID {
-            (m.first, m.last) = (Self::trade(m.first), Self::trade(m.last));
+            // afterTradeId is a position, an epoch's base (0 for epoch 1)
+            // included, never a null; lastTradeId 0 is the rest of the epoch.
+            (m.first, m.last) = (m.first + TRADE_OFFSET, Self::trade(m.last));
         }
         if m.template == trades_through_codec::SBE_TEMPLATE_ID {
             // A frontier moves with the trades it accounts for, an epoch's
@@ -586,10 +595,12 @@ impl Rewrite {
             .fills
             .iter()
             .map(|f| Fill {
-                id: Self::trade(f.id),
+                first: Self::trade(f.first),
+                last: Self::trade(f.last),
                 price: self.price(f.price),
                 qty: qty(f.qty),
                 side: f.side,
+                trade_type: f.trade_type,
             })
             .collect();
         if m.template == best_bid_offer_codec::SBE_TEMPLATE_ID {

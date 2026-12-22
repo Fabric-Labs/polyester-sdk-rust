@@ -95,7 +95,7 @@ pub mod encoder {
             self.get_buf_mut().put_u64_at(offset, value);
         }
 
-        /// primitive field 'firstTradeId'
+        /// primitive field 'afterTradeId'
         /// - min value: 0
         /// - max value: -2
         /// - null value: 0xffffffffffffffff_u64
@@ -105,7 +105,7 @@ pub mod encoder {
         /// - encodedLength: 8
         /// - version: 0
         #[inline]
-        pub fn first_trade_id(&mut self, value: u64) {
+        pub fn after_trade_id(&mut self, value: u64) {
             let offset = self.offset + 12;
             self.get_buf_mut().put_u64_at(offset, value);
         }
@@ -232,7 +232,7 @@ pub mod decoder {
 
         /// primitive field - 'REQUIRED'
         #[inline]
-        pub fn first_trade_id(&self) -> u64 {
+        pub fn after_trade_id(&self) -> u64 {
             self.get_buf().get_u64_at(self.offset + 12)
         }
 

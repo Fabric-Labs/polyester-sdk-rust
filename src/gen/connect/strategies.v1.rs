@@ -1894,7 +1894,7 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// runtime catalog is available, and the markets open to bots.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, or RUNTIME_VERSION_UNSUPPORTED.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
+    /// - UNAVAILABLE: the service isn't ready yet; retry.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -1920,7 +1920,7 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// ListStrategyTemplates lists the bot templates: starting points with a
     /// manifest and code.
     /// Errors:
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
+    /// - UNAVAILABLE: the service isn't ready yet; retry.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -1951,10 +1951,11 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// no revision until its first SaveDraftVersion. An account has at most
     /// 100 strategies.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request, or MANIFEST_TOO_LARGE for a
-    /// template.
-    /// - NOT_FOUND: TEMPLATE_NOT_FOUND, or VERSION_NOT_FOUND, for another
-    /// account's version as for an unknown or expired one.
+    /// - INVALID_ARGUMENT: malformed request.
+    /// - NOT_FOUND: TEMPLATE_NOT_FOUND; VERSION_NOT_FOUND, for another
+    /// account's version as for an unknown or expired one; or
+    /// STRATEGY_NOT_FOUND when the new strategy was deleted before it was
+    /// read back.
     /// - FAILED_PRECONDITION: STRATEGY_CAP_REACHED; strategy_cap gives the cap.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original strategy stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
@@ -2352,7 +2353,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// example's error says to run the examples again. The next call runs them
     /// again and counts toward the per-minute limit.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request.
+    /// - INVALID_ARGUMENT: malformed request, or
+    /// RUNTIME_VERSION_UNSUPPORTED for a version of a runtime no longer offered.
     /// - NOT_FOUND: VERSION_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID, also when a market of the
     /// version isn't listed on the exchange.
@@ -2394,13 +2396,14 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// bot's family of versions.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, FUNDING_INVALID,
-    /// FUNDING_BELOW_SPEND or WINDOW_TOO_LONG.
+    /// FUNDING_BELOW_SPEND, WINDOW_TOO_LONG, or
+    /// RUNTIME_VERSION_UNSUPPORTED for a version of a runtime no longer offered.
     /// - NOT_FOUND: VERSION_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID, WINDOW_HAS_NO_DATA or
     /// NOT_BACKTESTABLE.
     /// - RESOURCE_EXHAUSTED: BACKTEST_LIMIT_REACHED, for the daily limit retry
     /// after retry_after, for the limit on backtests at once retry when one
-    /// finishes; or INDICATOR_SETTINGS_LIMIT_REACHED.
+    /// finishes.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original backtest stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
@@ -2499,7 +2502,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// settings: what a user approves when deploying it with them, and the
     /// backtest a proposal of those settings attaches.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request or SETTINGS_INVALID.
+    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, or
+    /// RUNTIME_VERSION_UNSUPPORTED for a version of a runtime no longer offered.
     /// - NOT_FOUND: VERSION_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
@@ -2541,14 +2545,14 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// finished backtest is not required yet. A proposal expires 24 hours after
     /// it is recorded.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, FUNDING_INVALID
-    /// or FUNDING_BELOW_SPEND.
+    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, FUNDING_INVALID,
+    /// FUNDING_BELOW_SPEND, or
+    /// RUNTIME_VERSION_UNSUPPORTED for a version of a runtime no longer offered.
     /// - NOT_FOUND: STRATEGY_NOT_FOUND, for another account's strategy as for
     /// an unknown one; REVISION_NOT_FOUND; or FUNDING_SUBACCOUNT_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID, SCENARIOS_FAILING,
     /// MARKET_NOT_ALLOWED, INSUFFICIENT_FUNDS, FUNDING_SOURCE_IS_BOT or
-    /// BOT_CAP_REACHED. BACKTEST_MISSING is not returned yet.
-    /// - RESOURCE_EXHAUSTED: INDICATOR_SETTINGS_LIMIT_REACHED.
+    /// BOT_CAP_REACHED.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original proposal stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
@@ -2596,7 +2600,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// authorization: request a challenge with CreateSubaccountChallenge, have
     /// the user sign it, and pass it as subaccount_authorization.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request.
+    /// - INVALID_ARGUMENT: malformed request, or
+    /// RUNTIME_VERSION_UNSUPPORTED for a version of a runtime no longer offered.
     /// - NOT_FOUND: PROPOSAL_NOT_FOUND, for another account's proposal as for
     /// an unknown one.
     /// - FAILED_PRECONDITION: PROPOSAL_EXPIRED, BOT_CAP_REACHED, or
@@ -3030,6 +3035,7 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: neither or both of return_id and bot_id are set.
     /// - NOT_FOUND: the caller has no such return, or no return of the bot.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
     /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
     /// - UNAUTHENTICATED: missing or invalid credentials.
@@ -3138,6 +3144,7 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: neither or both of change_id and bot_id are set.
     /// - NOT_FOUND: the caller has no such change, or no change of the bot.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
     /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
     /// - UNAUTHENTICATED: missing or invalid credentials.
@@ -3168,6 +3175,7 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: a malformed request or page token.
     /// - NOT_FOUND: BOT_NOT_FOUND when the caller has no such bot.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
     /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
     /// - UNAUTHENTICATED: missing or invalid credentials.
@@ -3287,6 +3295,10 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// running, a pause not yet reported to the service included;
     /// BOT_ALREADY_STOPPING while it is being stopped; BOT_NOT_RUNNING once it
     /// has stopped. Each answers before the pause is compared.
+    /// MARKET_NOT_ALLOWED, with markets, when a market the bot trades is no
+    /// longer open to bots, so funds it acquires there could not be returned.
+    /// Nothing is recorded, and the bot stays PAUSED in the same pause. Resume
+    /// it once the market is open again.
     /// - ABORTED: BOT_PAUSE_ID_MISMATCH when the bot is paused, but not in the
     /// pause expected_pause_id names. Read the bot again and resume it with
     /// its current pause_id.
@@ -3332,7 +3344,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// results. An account has at most 20 public listings and publishes at
     /// most 20 times per UTC day. Publishing shows the author by username.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request.
+    /// - INVALID_ARGUMENT: malformed request, or
+    /// RUNTIME_VERSION_UNSUPPORTED for a version of a runtime no longer offered.
     /// - NOT_FOUND: STRATEGY_NOT_FOUND, for another account's strategy as for
     /// an unknown one; VERSION_NOT_FOUND when no revision of the strategy
     /// saved the version.
@@ -3484,7 +3497,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: LISTING_NOT_FOUND, for an unpublished listing as for an
-    /// unknown one.
+    /// unknown one; or STRATEGY_NOT_FOUND when the new strategy was deleted
+    /// before it was read back.
     /// - FAILED_PRECONDITION: STRATEGY_CAP_REACHED; strategy_cap gives the cap.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original strategy stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
@@ -3587,7 +3601,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// the film a version saved from it unchanged has, or why there is none.
     /// Public: it needs no sign-in. The answer is never cached by shared caches.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request.
+    /// - INVALID_ARGUMENT: malformed request, or SETTINGS_INVALID for settings
+    /// the template's settings form refuses.
     /// - NOT_FOUND: TEMPLATE_NOT_FOUND.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     ///

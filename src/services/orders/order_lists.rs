@@ -6,13 +6,14 @@ use super::OrdersService;
 use crate::catalogs::Market;
 use crate::codecs::decode::{
     attach_order_list_scale, cancel_order_list_from_proto, create_order_list_from_proto,
-    get_order_list_from_proto, order_lists_page_from_proto, require_echoed_id,
+    get_order_list_from_proto, order_lists_page_from_proto, require_dry_run, require_echoed_id,
 };
 use crate::errors::{Error, Result};
 use crate::models::{
-    CancelOrderListResult, CreateOrderListParams, CreateOrderListResult, CreateSide, FeeAsset,
-    ListOrderListsOpts, ORDER_LIST_PHASE_VALUES, OrderList, OrderListKey, OrderListLimitParams,
-    OrderListOcoParams, OrderListsPage, OrderSelfTradePrevention, RiskLeg, SubAccountScope,
+    CancelOrderListResult, CreateOrderListParams, CreateOrderListResult, CreateSide, DryRunResult,
+    FeeAsset, ListOrderListsOpts, ORDER_LIST_PHASE_VALUES, OrderList, OrderListKey,
+    OrderListLimitParams, OrderListOcoParams, OrderListsPage, OrderSelfTradePrevention, RiskLeg,
+    SubAccountScope,
 };
 use crate::proto::orders::v1::{
     CancelOrderListRequest, CreateOrderListRequest, FeeAsset as ProtoFeeAsset, GetOrderListRequest,
@@ -373,11 +374,40 @@ impl OrdersService {
         order_list_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<CancelOrderListResult> {
+        self.send_cancel_order_list(order_list_id, subaccount_id, false)
+            .await
+    }
+
+    /// What [`Self::cancel_order_list`] would do now, without changing
+    /// anything: the same cancel sent as a dry run (`dry_run`). The returned
+    /// [`DryRunResult`] says whether a submit would be admitted (a refusal it
+    /// would get is in `rejection`, with the same code), the orders and
+    /// triggers it would end and what it would release. Nothing is canceled
+    /// or released. It is charged to the account's trading read budget. Only
+    /// a failure of the dry run itself is an error.
+    pub async fn preview_cancel_order_list(
+        &self,
+        order_list_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<DryRunResult> {
+        let result = self
+            .send_cancel_order_list(order_list_id, subaccount_id, true)
+            .await?;
+        require_dry_run("CancelOrderList", result.dry_run_result)
+    }
+
+    async fn send_cancel_order_list(
+        &self,
+        order_list_id: &str,
+        subaccount_id: SubAccountScope,
+        dry_run: bool,
+    ) -> Result<CancelOrderListResult> {
         let order_list_id =
             order_list_id_input(f::cancel_order_list_request::ORDER_LIST_ID, order_list_id)?;
         let req = CancelOrderListRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
             order_list_id,
+            dry_run,
             ..Default::default()
         };
         let client = self.write_client();

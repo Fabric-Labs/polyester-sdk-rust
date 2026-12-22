@@ -69,6 +69,15 @@ pub struct GetTradesOpts {
     /// [`MarketTradesResult::next_after_trade_id`]. Cannot be combined with
     /// a time bound or `page_token`.
     pub after_trade_id: Option<u64>,
+    /// Read back from a known trade: return the symbol's newest prints whose
+    /// [`MarketTrade::first_trade_id`] is at or below this (a print that
+    /// covers it included), newest first and gap-free, up to `limit`. Pass 0 for an empty page; continue with the response's
+    /// [`MarketTradesResult::next_page_token`] as `page_token` and the same
+    /// `through_trade_id`. A value newer than the trades available yet is
+    /// answered `unavailable`, which this read retries with backoff for
+    /// about 2 s before returning the error. Cannot be combined with
+    /// `after_trade_id` or a time bound.
+    pub through_trade_id: Option<u64>,
 }
 
 /// Spot pair catalog payload (Go `SpotConfig` raw-map escape hatch) with its
@@ -265,14 +274,30 @@ pub struct IndexPriceCandlesResult {
     pub next_page_token: String,
 }
 
+/// One public trade print. A print covers the trade IDs `first_trade_id`
+/// through `last_trade_id`, both inclusive: one ID for a continuous trade,
+/// every match of a call auction for an auction print. Prints are contiguous
+/// per pair (a print's `first_trade_id` is the previous print's
+/// `last_trade_id` + 1) and never cross a book epoch. `last_trade_id`
+/// identifies the print: a print read again with the same `last_trade_id`
+/// replaces the earlier copy, and the trade cursors (`after_trade_id`,
+/// `next_after_trade_id`, `complete_through_trade_id`) fall only on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarketTrade {
     pub symbol_id: u32,
-    pub match_id: String,
+    /// The print's first trade ID, inclusive.
+    pub first_trade_id: u64,
+    /// The print's last trade ID, inclusive; it identifies the print.
+    pub last_trade_id: u64,
     pub price: Option<Price>,
+    /// The print's total quantity.
     pub qty: Option<Quantity>,
     pub ts_ns: String,
-    pub side: String,
+    /// The side that took liquidity: `buy` or `sell` for a continuous trade,
+    /// `none` for an auction print, `""` when unset, or `UNKNOWN(<number>)`.
+    pub aggressor_side: String,
+    /// `continuous`, `auction`, `""` when unset, or `UNKNOWN(<number>)`.
+    pub trade_type: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

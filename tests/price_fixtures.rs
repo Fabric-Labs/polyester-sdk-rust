@@ -493,7 +493,8 @@ async fn user_and_public_trade_prices_decode_from_q9() {
         "/marketdata.v1.MarketDataService/GetTrades" => connect_proto_ok(&GetTradesResponse {
             trades: vec![MarketTrade {
                 symbol_id: 1,
-                match_id: 78,
+                first_trade_id: 78,
+                last_trade_id: 78,
                 price_ticks: BTC_83589_TICKS,
                 qty_scaled: 1_000_000,
                 ts_ns: 1_700_000_000_000_000_000,
