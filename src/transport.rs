@@ -1125,6 +1125,15 @@ fn classify_failed_response_inner(
         if matches!(status.as_u16(), 502 | 503) && code == code.to_ascii_uppercase() {
             return read("server", crate::errors::path_code_name(path, &code));
         }
+        // 6a. At 401 or 403, an orders or triggers code the contract says to
+        //     retry whatever its status: a refusal that changed nothing, not
+        //     a refused credential or operation.
+        if orders_call
+            && matches!(status.as_u16(), 401 | 403)
+            && crate::errors::retryable_refusal_order_code(&order_name)
+        {
+            return read("api", order_name);
+        }
         // 7. A timestamp skew, a locked owner role, a session required.
         if code == crate::errors::auth_codes::TIMESTAMP_SKEW
             || code == format!("AUTH_{}", crate::errors::auth_codes::TIMESTAMP_SKEW)

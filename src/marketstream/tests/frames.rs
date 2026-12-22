@@ -81,6 +81,29 @@ pub fn auction_indicative(
     imbalance: u128,
     side: sbe::side::Side,
 ) -> Vec<u8> {
+    let deadline = if phase == sbe::auction_phase::AuctionPhase::CLOSED {
+        0
+    } else {
+        1_700_000_000_000_000_000
+    };
+    auction_indicative_until(
+        symbol, epoch, update_id, phase, deadline, price, executable, imbalance, side,
+    )
+}
+
+/// [`auction_indicative`] with the call's scheduled close at `deadline` ns.
+#[allow(clippy::too_many_arguments)]
+pub fn auction_indicative_until(
+    symbol: u32,
+    epoch: u64,
+    update_id: u64,
+    phase: sbe::auction_phase::AuctionPhase,
+    deadline: i64,
+    price: i64,
+    executable: u128,
+    imbalance: u128,
+    side: sbe::side::Side,
+) -> Vec<u8> {
     let mut b = buf();
     let mut m = auction_indicative_codec::AuctionIndicativeEncoder::default()
         .wrap(WriteBuf::new(&mut b), HEADER)
@@ -91,11 +114,7 @@ pub fn auction_indicative(
     m.book_epoch(epoch);
     m.update_id(update_id);
     m.phase(phase);
-    m.deadline_ns(if phase == sbe::auction_phase::AuctionPhase::CLOSED {
-        0
-    } else {
-        1_700_000_000_000_000_000
-    });
+    m.deadline_ns(deadline);
     m.price_ticks(price);
     let mut q = m.executable_qty_scaled_encoder();
     q.hi((executable >> 64) as u64);

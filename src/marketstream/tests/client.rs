@@ -1050,6 +1050,81 @@ async fn an_auction_estimate_is_delivered_as_an_advisory() {
     );
 }
 
+/// An auction estimate with a negative price or deadline breaks its
+/// contract: it is skipped, and the connection, the best bid and offer, the
+/// depth and the trades carry on, as does the next valid estimate.
+#[tokio::test]
+async fn a_malformed_auction_estimate_is_skipped_and_the_streams_carry_on() {
+    use crate::marketstream::sbe::{auction_phase::AuctionPhase as Phase, side::Side as WireSide};
+    let mut server = FakeServer::start().await;
+    let mut stream = dial(&server, |_| {}).await;
+    let mut conn = server.accept().await;
+    let topics = [
+        t(7, Stream::Trades),
+        t(7, Stream::Bbo),
+        t(7, Stream::Depth20),
+    ];
+    answered(&mut conn, stream.subscribe(&topics), |m| {
+        vec![
+            respond(m, Wire::OK),
+            trades_through(7, 1, 100),
+            auction_indicative(7, 1, 500, Phase::COLLECTING, -1, 0, 0, WireSide::NONE),
+            bbo(7, 1, 501, (64_999_500_000_000, 2_000), (NO_PRICE, 0)),
+            auction_indicative_until(
+                7,
+                1,
+                502,
+                Phase::COLLECTING,
+                -1,
+                65_000_000_000_000,
+                0,
+                0,
+                WireSide::NONE,
+            ),
+            depth_snapshot(
+                7,
+                Stream::Depth20,
+                1,
+                503,
+                &[lv(64_999_500_000_000, 2_000)],
+                &[],
+            ),
+            trades(7, 1, 504, &[fill(101)]),
+            auction_indicative(
+                7,
+                1,
+                505,
+                Phase::COLLECTING,
+                65_000_000_000_000,
+                4_000,
+                0,
+                WireSide::NONE,
+            ),
+        ]
+    })
+    .await;
+    let mut estimates = Vec::new();
+    let (mut bbo_seen, mut depth_seen, mut trades_seen) = (false, false, false);
+    expect(&mut stream, |e| {
+        match e {
+            Event::Disconnected { .. } => panic!("a malformed estimate dropped the connection"),
+            Event::BestBidOffer(_) => bbo_seen = true,
+            Event::DepthSnapshot(_) => depth_seen = true,
+            Event::Trades(_) => trades_seen = true,
+            Event::AuctionIndicative(a) => {
+                estimates.push(a.update_id);
+                return Some(());
+            }
+            _ => {}
+        }
+        None
+    })
+    .await;
+    assert_eq!(estimates, [505], "only the valid estimate is delivered");
+    assert!(bbo_seen && depth_seen && trades_seen);
+    assert!(stream.err().is_none(), "{:?}", stream.err());
+}
+
 #[tokio::test]
 async fn trade_gaps_are_backfilled() {
     let mut server = FakeServer::start().await;

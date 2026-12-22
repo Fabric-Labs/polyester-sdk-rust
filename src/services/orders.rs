@@ -2487,7 +2487,7 @@ impl OrdersService {
     /// side or execution, a base fee asset on a sell, a GTD expiry missing or
     /// out of range, a peg the order cannot take, a slippage cap out of
     /// range, an attached risk the API refuses, a client order ID the API
-    /// refuses (its format, its length, the reserved `trg:` prefix), or one
+    /// refuses (its format, its length, the reserved `trg:` or `liq:` prefix), or one
     /// an earlier item uses. Its result carries the API's code and, when it
     /// names a field, the violation (`order.<field>`).
     ///
