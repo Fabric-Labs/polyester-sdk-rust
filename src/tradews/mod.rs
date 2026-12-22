@@ -534,12 +534,53 @@ impl RejectCode {
     /// ([`BatchReplaceItemReject`]). Nothing changed: send a new batch with
     /// the current quote.
     pub const MODIFY_APPLY_EXPIRED: Self = Self(319);
+    /// The role on the account does not hold the margin trading permission,
+    /// so the order, which sets `allowBorrow`, was not placed, even if the
+    /// balance covers it. A definite refusal, not retryable: the same order
+    /// answers the same until the role is granted the permission.
+    pub const ROLE_MARGIN_TRADE_DENY: Self = Self(347);
+    /// The API key's policy does not hold the margin trading permission,
+    /// which the role does, so the order, which sets `allowBorrow`, was not
+    /// placed. A definite refusal, not retryable: the same order answers the
+    /// same until the key's policy holds the permission.
+    pub const API_KEY_MARGIN_TRADE_DENY: Self = Self(348);
+    /// The sub-account's policy does not hold the margin trading permission,
+    /// which the role and the API key's policy do, so the order, which sets
+    /// `allowBorrow`, was not placed. A definite refusal, not retryable: the
+    /// same order answers the same until the sub-account's policy holds the
+    /// permission.
+    pub const POLICY_MARGIN_TRADE_DENY: Self = Self(349);
+    /// The asset the order would pay with is not offered for borrowing, and
+    /// the free balance does not cover the order. The order was not placed,
+    /// and it is never placed as a cash order instead. A definite refusal,
+    /// not retryable: the same order answers the same until the asset is
+    /// offered for borrowing. Answered only for an order that sets
+    /// `allowBorrow`.
+    pub const ASSET_NOT_BORROWABLE: Self = Self(350);
     /// No borrow capacity is free for the order right now: the asset's
     /// lending pool has none to lend, or lending from it is paused
     /// (semantic version 5.10.0). Answered only for an order that sets
     /// `allowBorrow` and that the free balance does not cover. Nothing was
     /// placed: a definite refusal, retryable. A later retry can pass.
     pub const BORROW_CAPACITY_UNAVAILABLE: Self = Self(351);
+    /// Margin is not enabled for the account, and the free balance does not
+    /// cover the order. The order was not placed. A definite refusal, not
+    /// retryable: the same order answers the same until margin is enabled
+    /// for the account. Answered only for an order that sets `allowBorrow`.
+    pub const ACCOUNT_MARGIN_NOT_ENABLED: Self = Self(352);
+    /// The order would take the account's debt past its limit, counting what
+    /// it already owes and what its open orders may still borrow. The order
+    /// was not placed. A definite refusal, not retryable: the same order
+    /// answers the same until the account repays, its open orders that may
+    /// borrow end, or the order is made smaller. Answered only for an order
+    /// that sets `allowBorrow`.
+    pub const ACCOUNT_DEBT_LIMIT_REACHED: Self = Self(353);
+    /// The account has borrowed, and the order, which adds risk, would leave
+    /// its collateral below the initial margin its debt needs. The order was
+    /// not placed and nothing changed. A definite refusal, not retryable: a
+    /// smaller order, a repayment, more collateral or a price move lets a
+    /// later order pass.
+    pub const INSUFFICIENT_MARGIN: Self = Self(355);
     /// The account has borrowed, and a price needed to check its margin is
     /// not available or not current right now (semantic version 5.10.0).
     /// Nothing was placed and nothing changed: a definite refusal,

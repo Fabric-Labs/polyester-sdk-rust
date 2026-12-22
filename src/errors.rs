@@ -3413,6 +3413,20 @@ fn retryable_order_code(code: &str) -> bool {
     )
 }
 
+/// The orders codes the contract says to retry from the orders or triggers
+/// service under any status but `unavailable` (which reads them by the
+/// unavailable set): `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED`,
+/// `REQUEST_TIMESTAMP_AHEAD` and the four of [`retryable_order_code`]. None
+/// of them is a permission refusal, at ConnectRPC `permission_denied` or at
+/// HTTP 401 or 403.
+pub(crate) fn retryable_refusal_order_code(code: &str) -> bool {
+    retryable_order_code(code)
+        || matches!(
+            code.trim_start_matches("ERROR_CODE_"),
+            "ACCOUNT_REPAIRING" | "REQUEST_DEADLINE_EXCEEDED" | "REQUEST_TIMESTAMP_AHEAD"
+        )
+}
+
 /// The orders codes never retried by backoff whatever their status or hint:
 /// `CANCEL_ALL_AFTER_KEY_LIMIT_REACHED` (HTTP 429) clears only when another
 /// key disarms its timer or the timer fires.
@@ -4239,11 +4253,10 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             // or ERROR_CODE_SUBACCOUNT_READ_FORBIDDEN) keeps its code, named as
             // every order path and the REST problem of the same refusal name it:
             // the credentials were accepted, the operation is not allowed.
+            // A code the contract says to retry is no permission refusal.
             if err.code == ErrorCode::PermissionDenied
                 && order_code_name(order_detail.code).is_some()
-                && code != order_codes::ACCOUNT_REPAIRING
-                && code != order_codes::REQUEST_DEADLINE_EXCEEDED
-                && code != order_codes::REQUEST_TIMESTAMP_AHEAD
+                && !retryable_refusal_order_code(&code)
             {
                 return Error::PermissionDenied {
                     message: if raw_message.is_empty() {

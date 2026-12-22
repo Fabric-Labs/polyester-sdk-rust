@@ -1321,3 +1321,58 @@ fn swap_internal_error_is_a_definite_failure() {
     assert!(!err.mutation_outcome_unknown(), "{err:?}");
     assert!(!err.is_retryable(), "{err:?}");
 }
+
+/// The orders codes 351, 356, 357 and 360, from the orders or triggers
+/// service, are retryable whatever status carries them: under every
+/// ConnectRPC code, `permission_denied` and `unauthenticated` included, and
+/// at every REST 4xx, 401 and 403 included. A 503 is a refusal to retry
+/// later; 500, 502 and 504 stay an unknown outcome, never retried, and 501 a
+/// route the server lacks. `ACCOUNT_REPAIRING`, `REQUEST_DEADLINE_EXCEEDED`
+/// and `REQUEST_TIMESTAMP_AHEAD` read the same at 401 and 403.
+#[test]
+fn any_status_order_codes_under_every_status() {
+    for code in [
+        "BORROW_CAPACITY_UNAVAILABLE",
+        "INDEX_PRICE_STALE",
+        "LENDING_POOL_UNAVAILABLE",
+        "CAPITAL_VIEW_UNAVAILABLE",
+    ] {
+        for connect in CONNECT_CODES {
+            let case = format!("{code} {connect:?}");
+            let err = connect_with(connect, &[orders(code)], false);
+            assert!(err.is_retryable(), "{case}: {err:?}");
+            assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
+        }
+        for status in REST_STATUSES {
+            for path in [CREATE_ORDER, CREATE_TRIGGER] {
+                let case = format!("{status} {path} {code}");
+                let err = rest(status, code, path);
+                let unknown = matches!(status, 500 | 502 | 504);
+                assert_eq!(err.mutation_outcome_unknown(), unknown, "{case}: {err:?}");
+                assert_eq!(
+                    err.is_retryable(),
+                    !unknown && status != 501,
+                    "{case}: {err:?}"
+                );
+            }
+        }
+    }
+    for code in [
+        "ACCOUNT_REPAIRING",
+        "REQUEST_DEADLINE_EXCEEDED",
+        "REQUEST_TIMESTAMP_AHEAD",
+    ] {
+        for status in [401, 403] {
+            for path in [CREATE_ORDER, CREATE_TRIGGER] {
+                let case = format!("{status} {path} {code}");
+                let err = rest(status, code, path);
+                assert!(err.is_retryable(), "{case}: {err:?}");
+                assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
+            }
+        }
+    }
+    // From another service, a code of the same name keeps that service's
+    // reading: a withdraw refusal at 403 is no retryable orders code.
+    let err = rest(403, "CAPITAL_VIEW_UNAVAILABLE", WITHDRAW);
+    assert!(!err.is_retryable(), "{err:?}");
+}

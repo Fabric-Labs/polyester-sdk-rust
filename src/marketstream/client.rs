@@ -1386,13 +1386,18 @@ pub(crate) fn handle(shared: &Arc<Shared>, frame: &[u8]) -> Result<()> {
             imbalance,
             imbalance_side,
         } => {
-            let template = sbe::auction_indicative_codec::SBE_TEMPLATE_ID;
+            // An advisory estimate that breaks its contract is skipped: no
+            // book or trade state rests on it, so the connection and the
+            // other streams carry on.
             if price < 0 || deadline_ns < 0 {
-                return Err(StreamError::frame(
-                    template,
-                    "auction estimate with a negative price or deadline",
-                ));
+                return Ok(());
             }
+            let Ok(price) = (price != 0)
+                .then(|| crate::types::Price::from_ticks(price, None))
+                .transpose()
+            else {
+                return Ok(());
+            };
             let pairs = shared.pairs();
             shared.emit(Event::AuctionIndicative(AuctionIndicative {
                 symbol_id,
@@ -1406,10 +1411,7 @@ pub(crate) fn handle(shared: &Arc<Shared>, frame: &[u8]) -> Result<()> {
                     _ => AuctionPhase::Unknown,
                 },
                 deadline_ts_ns: (deadline_ns != 0).then_some(deadline_ns),
-                price: (price != 0)
-                    .then(|| crate::types::Price::from_ticks(price, None))
-                    .transpose()
-                    .map_err(|e| StreamError::frame(template, e.to_string()))?,
+                price,
                 executable_qty_scaled: executable,
                 imbalance_qty_scaled: imbalance,
                 base_quantity_scale: pairs.base_quantity_scale(symbol_id),

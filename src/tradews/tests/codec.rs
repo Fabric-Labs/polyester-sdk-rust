@@ -1858,14 +1858,59 @@ fn margin_and_liquidation_refusals_are_named() {
         assert_eq!(reject.to_string(), name);
         assert!(!reject.outcome_unknown(), "{name}");
     }
-    for (code, raw) in [
-        (RejectCode::BORROW_CAPACITY_UNAVAILABLE, 351),
-        (RejectCode::INDEX_PRICE_STALE, 356),
-        (RejectCode::LENDING_POOL_UNAVAILABLE, 357),
-        (RejectCode::ACCOUNT_LIQUIDATING, 359),
-        (RejectCode::CAPITAL_VIEW_UNAVAILABLE, 360),
+    // Each has a constant of its name, so a match can name it.
+    for (code, raw, name) in [
+        (
+            RejectCode::ROLE_MARGIN_TRADE_DENY,
+            347,
+            "ROLE_MARGIN_TRADE_DENY",
+        ),
+        (
+            RejectCode::API_KEY_MARGIN_TRADE_DENY,
+            348,
+            "API_KEY_MARGIN_TRADE_DENY",
+        ),
+        (
+            RejectCode::POLICY_MARGIN_TRADE_DENY,
+            349,
+            "POLICY_MARGIN_TRADE_DENY",
+        ),
+        (
+            RejectCode::ASSET_NOT_BORROWABLE,
+            350,
+            "ASSET_NOT_BORROWABLE",
+        ),
+        (
+            RejectCode::BORROW_CAPACITY_UNAVAILABLE,
+            351,
+            "BORROW_CAPACITY_UNAVAILABLE",
+        ),
+        (
+            RejectCode::ACCOUNT_MARGIN_NOT_ENABLED,
+            352,
+            "ACCOUNT_MARGIN_NOT_ENABLED",
+        ),
+        (
+            RejectCode::ACCOUNT_DEBT_LIMIT_REACHED,
+            353,
+            "ACCOUNT_DEBT_LIMIT_REACHED",
+        ),
+        (RejectCode::INSUFFICIENT_MARGIN, 355, "INSUFFICIENT_MARGIN"),
+        (RejectCode::INDEX_PRICE_STALE, 356, "INDEX_PRICE_STALE"),
+        (
+            RejectCode::LENDING_POOL_UNAVAILABLE,
+            357,
+            "LENDING_POOL_UNAVAILABLE",
+        ),
+        (RejectCode::ACCOUNT_LIQUIDATING, 359, "ACCOUNT_LIQUIDATING"),
+        (
+            RejectCode::CAPITAL_VIEW_UNAVAILABLE,
+            360,
+            "CAPITAL_VIEW_UNAVAILABLE",
+        ),
     ] {
-        assert_eq!(code.raw(), raw);
+        assert_eq!(code.raw(), raw, "{name}");
+        assert_eq!(code.name().as_deref(), Some(name));
     }
     assert_eq!(RejectCode::from_raw(354).name(), None);
     assert_eq!(RejectCode::from_raw(358).name(), None);
