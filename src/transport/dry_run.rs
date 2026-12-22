@@ -185,12 +185,18 @@ impl Serializer for Probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::Credentials;
+    use crate::errors::Error;
     use crate::proto::auth::v1::UpdateApiKeyRequest;
     use crate::proto::orders::v1::{
         CancelAllOrdersRequest, CancelOrderRequest, CancelOrderResponse, DryRunResult,
         cancel_order_request,
     };
+    use crate::proto::triggers::v1::ModifyTriggerRequest;
+    use crate::transport::{Config, Factory, WireFormat};
+    use buffa::Message;
     use buffa_types::google::protobuf::FieldMask;
+    use connectrpc::client::UnaryResponse;
 
     #[test]
     fn only_a_true_dry_run_field_counts() {
@@ -274,5 +280,130 @@ mod tests {
         ] {
             assert_eq!(message(ErrorCode::InvalidArgument, other), other);
         }
+    }
+
+    /// A trigger modification that also has a field mask, which none of the
+    /// generated dry-run requests has: the mask's path has no JSON form.
+    #[derive(Clone, Default, PartialEq, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct MaskedModify {
+        update_mask: FieldMask,
+        dry_run: bool,
+        #[serde(skip)]
+        inner: ModifyTriggerRequest,
+    }
+
+    buffa::impl_default_instance!(MaskedModify);
+
+    impl Message for MaskedModify {
+        fn compute_size(&self, cache: &mut buffa::SizeCache) -> u32 {
+            self.inner.compute_size(cache)
+        }
+
+        fn write_to(&self, cache: &mut buffa::SizeCache, buf: &mut impl bytes::BufMut) {
+            self.inner.write_to(cache, buf);
+        }
+
+        fn merge_field(
+            &mut self,
+            tag: buffa::encoding::Tag,
+            buf: &mut impl bytes::Buf,
+            ctx: buffa::DecodeContext<'_>,
+        ) -> Result<(), buffa::DecodeError> {
+            self.inner.merge_field(tag, buf, ctx)
+        }
+
+        fn clear(&mut self) {
+            *self = Self::default();
+        }
+    }
+
+    fn masked_modify(dry_run: bool) -> MaskedModify {
+        MaskedModify {
+            update_mask: FieldMask {
+                paths: vec!["limit_24h".into()],
+                ..Default::default()
+            },
+            dry_run,
+            inner: ModifyTriggerRequest {
+                trigger_id: 9,
+                dry_run,
+                ..Default::default()
+            },
+        }
+    }
+
+    fn factory(wire_format: WireFormat) -> Factory {
+        let key = "0123456789abcdef".repeat(4);
+        let config = Config {
+            wire_format,
+            ..Default::default()
+        };
+        Factory::new(config, Some(Credentials::new("ak_test", &key).unwrap())).unwrap()
+    }
+
+    const MODIFY: &str = "/triggers.v1.TriggersService/ModifyTrigger";
+
+    /// A dry run JSON cannot represent is refused here, on either wire
+    /// format, and never handed to the client that would send it.
+    #[tokio::test]
+    async fn a_dry_run_json_cannot_write_is_refused_and_not_sent() {
+        for wire in [WireFormat::Binary, WireFormat::Json] {
+            let mut sent = false;
+            let err = crate::services::unary::await_auth(
+                &factory(wire),
+                MODIFY,
+                masked_modify(true),
+                |_, _| {
+                    sent = true;
+                    std::future::ready(Err::<UnaryResponse<()>, _>(ConnectError::internal("sent")))
+                },
+            )
+            .await
+            .map(|_| ())
+            .unwrap_err();
+            assert!(!sent, "{wire:?}: {err:?}");
+            assert!(matches!(err, Error::Validation(_)), "{wire:?}: {err:?}");
+            let message = err.to_string();
+            for part in ["dry run could not be sent safely", "nothing was sent"] {
+                assert!(message.contains(part), "{wire:?}: {message}");
+            }
+            assert!(!err.is_retryable(), "{wire:?}");
+            assert!(!err.mutation_outcome_unknown(), "{wire:?}");
+            assert!(err.answer().is_none(), "{wire:?}");
+        }
+    }
+
+    /// The same request without `dry_run` keeps the binary format.
+    #[test]
+    fn a_request_json_cannot_write_that_is_no_dry_run_stays_binary() {
+        let factory = factory(WireFormat::Binary);
+        let request = masked_modify(false);
+        assert_eq!(factory.wire_format_for(&request), WireFormat::Binary);
+        assert_eq!(
+            factory.request_body(&request).unwrap(),
+            request.encode_to_bytes()
+        );
+        assert!(factory.sign_options(MODIFY, &request).is_ok());
+    }
+
+    /// A `dry_run` whose value cannot be read counts as set, so it is never
+    /// sent in binary.
+    #[test]
+    fn an_unreadable_dry_run_counts_as_set() {
+        struct Unreadable;
+        impl Serialize for Unreadable {
+            fn serialize<S: Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(S::Error::custom("unreadable"))
+            }
+        }
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Request {
+            dry_run: Unreadable,
+        }
+        assert!(is_set(&Request {
+            dry_run: Unreadable
+        }));
     }
 }
