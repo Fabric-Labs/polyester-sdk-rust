@@ -161,7 +161,8 @@ type Sent = Arc<Mutex<Vec<(String, bool)>>>;
 
 /// A client whose server answers each of the eight calls with a dry run's
 /// answer when the request set `dry_run` (or with `with_result` false, an
-/// answer without its result), and records what it was sent.
+/// answer without its result) in the request's format, and records what it
+/// was sent.
 async fn client(with_result: bool) -> (Client, MockHttpServer, Sent) {
     client_on(with_result, WireFormat::Binary).await
 }
@@ -171,6 +172,8 @@ async fn client_on(with_result: bool, wire: WireFormat) -> (Client, MockHttpServ
     let sent: Sent = Arc::default();
     let record = sent.clone();
     let http = MockHttpServer::spawn(move |req| {
+        // The format the request came in, which its answer takes too.
+        let wire = req.wire_format();
         let dry = |dry_run: bool| -> buffa::MessageField<ProtoDryRunResult> {
             if dry_run && with_result {
                 proto_result().into()
@@ -293,7 +296,7 @@ async fn client_on(with_result: bool, wire: WireFormat) -> (Client, MockHttpServ
     (client, http, sent)
 }
 
-fn modify_order() -> ModifyOrderParams {
+pub(super) fn modify_order() -> ModifyOrderParams {
     ModifyOrderParams {
         symbol: "BTC-USDT".into(),
         key: OrderKey::OrderId(pid(IdKind::Order, 42)),
@@ -308,7 +311,7 @@ fn modify_order() -> ModifyOrderParams {
     }
 }
 
-fn cancel_order() -> CancelOrderParams {
+pub(super) fn cancel_order() -> CancelOrderParams {
     CancelOrderParams {
         key: OrderKey::OrderId(pid(IdKind::Order, 42)),
         symbol: None,
@@ -317,7 +320,7 @@ fn cancel_order() -> CancelOrderParams {
     }
 }
 
-fn modify_trigger() -> ModifyTriggerParams {
+pub(super) fn modify_trigger() -> ModifyTriggerParams {
     ModifyTriggerParams {
         trigger_id: pid(IdKind::Trigger, 9),
         subaccount_id: SubAccountScope::Default,
@@ -332,7 +335,7 @@ fn modify_trigger() -> ModifyTriggerParams {
     }
 }
 
-fn resume_trigger() -> ResumeTriggerParams {
+pub(super) fn resume_trigger() -> ResumeTriggerParams {
     ResumeTriggerParams {
         trigger_id: pid(IdKind::Trigger, 9),
         subaccount_id: SubAccountScope::Default,

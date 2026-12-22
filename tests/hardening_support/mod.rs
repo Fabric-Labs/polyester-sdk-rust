@@ -87,6 +87,26 @@ impl ParsedRequest {
         let name = name.to_ascii_lowercase();
         self.headers.iter().any(|(k, _)| *k == name)
     }
+
+    /// The format the request came in, by its content type: JSON for a dry
+    /// run, whatever the client's own format.
+    #[allow(dead_code)]
+    pub fn wire_format(&self) -> polyester::transport::WireFormat {
+        match self.header("content-type") {
+            Some("application/json") => polyester::transport::WireFormat::Json,
+            _ => polyester::transport::WireFormat::Binary,
+        }
+    }
+
+    /// The request's `name` header (any case), as sent.
+    #[allow(dead_code)]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let name = name.to_ascii_lowercase();
+        self.headers
+            .iter()
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v.as_str())
+    }
 }
 
 pub enum HttpScript {

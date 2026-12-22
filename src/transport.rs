@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(crate) mod dry_run;
 pub(crate) mod session_only;
 
 pub const DEFAULT_API_URL: &str = "https://api.devnet.polyester.com";
@@ -29,6 +30,15 @@ pub const DEFAULT_WS_URL: &str = "wss://api.devnet.polyester.com";
 pub const MAX_CONNECT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Wire encoding for Connect unary calls.
+///
+/// A dry run, a request with its `dry_run` field set to true, is always sent
+/// and answered as JSON, whatever the format configured here. A server older
+/// than the field drops it from a binary request and makes the change, where
+/// it refuses the JSON one: a final [`Error::Api`] (HTTP 400,
+/// `InvalidArgument`) whose message says that the dry run was not accepted and
+/// nothing was applied. A dry run that cannot be written as JSON is refused
+/// before sending, with [`Error::Validation`], and never sent in binary. Every
+/// other request keeps the configured format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WireFormat {
     #[default]
@@ -51,6 +61,8 @@ pub struct Config {
     pub api_url: String,
     pub ws_url: String,
     pub timeout: Duration,
+    /// The format of every request except a dry run, which is always sent as
+    /// JSON ([`WireFormat`]).
     pub wire_format: WireFormat,
     /// Allow non-loopback `http://` / `ws://` endpoints. Loopback plaintext
     /// stays allowed without this flag.
@@ -1663,6 +1675,41 @@ impl Factory {
         self.connect_config.clone()
     }
 
+    /// [`Self::connect_config`] in the format `request` is sent in: the client
+    /// of every call whose request has a `dry_run` field takes it. One that
+    /// did not would send a binary dry run under a signature over its JSON,
+    /// which the server refuses.
+    pub(crate) fn connect_config_for<M: Serialize>(&self, request: &M) -> ClientConfig {
+        match self.wire_format_for(request) {
+            WireFormat::Binary => self.connect_config().proto(),
+            WireFormat::Json => self.connect_config().json(),
+        }
+    }
+
+    /// The format `request` is sent in: JSON for a dry run, whatever
+    /// [`Config::wire_format`] says, and that format otherwise. See
+    /// [`WireFormat`].
+    pub fn wire_format_for<M: Serialize>(&self, request: &M) -> WireFormat {
+        match self.config.wire_format {
+            WireFormat::Binary if dry_run::is_set(request) => WireFormat::Json,
+            format => format,
+        }
+    }
+
+    /// The exact bytes Connect sends for `request`.
+    fn request_body<M: Message + Serialize>(&self, request: &M) -> Result<Bytes> {
+        match self.wire_format_for(request) {
+            WireFormat::Binary => Ok(request.encode_to_bytes()),
+            WireFormat::Json => connectrpc::JsonCodec::encode(request).map_err(|err| {
+                if dry_run::is_set(request) {
+                    dry_run::unsendable(&err)
+                } else {
+                    Self::map_error(err)
+                }
+            }),
+        }
+    }
+
     /// A transport like [`Self::transport`] with a connection pool of its
     /// own, so a read retried through it opens a new connection instead of
     /// queueing behind one that dropped or stalled.
@@ -1683,7 +1730,8 @@ impl Factory {
     }
 
     /// Build `CallOptions` with API-key signatures over the exact bytes that
-    /// Connect will send for the configured wire format.
+    /// Connect will send in the request's format, [`Self::wire_format_for`]:
+    /// a client that sends a dry run with these options must send it as JSON.
     pub fn sign_options<M: Message + Serialize>(
         &self,
         procedure: &str,
@@ -1691,10 +1739,7 @@ impl Factory {
     ) -> Result<CallOptions> {
         session_only::refuse_session_only(procedure)?;
         let creds = self.require_credentials()?;
-        let body = match self.config.wire_format {
-            WireFormat::Binary => request.encode_to_bytes(),
-            WireFormat::Json => connectrpc::JsonCodec::encode(request).map_err(Self::map_error)?,
-        };
+        let body = self.request_body(request)?;
         let sign_url = auth::request_url(&self.config.api_url, procedure);
         let headers = creds.sign_request_with_recv_window(
             "POST",
@@ -1727,10 +1772,7 @@ impl Factory {
         session_only::refuse_session_only(procedure)?;
         let deadline = tokio::time::Instant::now().checked_add(self.config.timeout);
         let creds = self.require_credentials()?;
-        let body = match self.config.wire_format {
-            WireFormat::Binary => request.encode_to_bytes(),
-            WireFormat::Json => connectrpc::JsonCodec::encode(request).map_err(Self::map_error)?,
-        };
+        let body = self.request_body(request)?;
         let sign_url = auth::request_url(&self.config.api_url, procedure);
         let Some(headers) = creds
             .sign_request_with_recv_window_before(

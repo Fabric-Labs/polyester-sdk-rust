@@ -3588,6 +3588,7 @@ fn retry_after_seconds(err: &ConnectError) -> Option<f64> {
 
 /// Map a ConnectRPC error into an SDK error.
 pub fn map_connect_error(err: ConnectError) -> Error {
+    let err = crate::transport::dry_run::explain_refusal(err);
     if err
         .details
         .iter()

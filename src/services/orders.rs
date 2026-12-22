@@ -589,6 +589,18 @@ impl OrdersService {
         )
     }
 
+    /// [`Self::write_client`] for `req`, which has a `dry_run` field: a dry run
+    /// is sent as JSON.
+    fn write_client_for<M: serde::Serialize>(
+        &self,
+        req: &M,
+    ) -> OrdersServiceClient<crate::transport::SharedTransport> {
+        OrdersServiceClient::new(
+            self.ctx.factory.transport(),
+            self.ctx.factory.connect_config_for(req),
+        )
+    }
+
     fn read_client(&self) -> OrdersReadServiceClient<crate::transport::SharedTransport> {
         OrdersReadServiceClient::new(
             self.ctx.factory.transport(),
@@ -3344,7 +3356,7 @@ impl OrdersService {
     /// it from a [`SubAccountScope`] first, so [`SubAccountScope::Main`] stays the main
     /// account.
     async fn cancel_scoped(&self, req: CancelOrderRequest) -> Result<OrderMutationResult> {
-        let client = self.write_client();
+        let client = self.write_client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/orders.v1.OrdersService/CancelOrder",
@@ -3549,7 +3561,7 @@ impl OrdersService {
         if let Some(side) = side {
             req.side = side.into();
         }
-        let client = self.write_client();
+        let client = self.write_client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/orders.v1.OrdersService/CancelAllOrders",
@@ -3642,7 +3654,7 @@ impl OrdersService {
         self.ctx.wait_for_catalogs().await?;
         let mut req = self.encode_modify_params(params)?;
         req.dry_run = dry_run;
-        let client = self.write_client();
+        let client = self.write_client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/orders.v1.OrdersService/ModifyOrder",

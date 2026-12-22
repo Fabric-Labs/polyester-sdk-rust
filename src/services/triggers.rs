@@ -719,6 +719,18 @@ impl TriggersService {
         )
     }
 
+    /// [`Self::client`] for `req`, which has a `dry_run` field: a dry run is
+    /// sent as JSON.
+    fn client_for<M: serde::Serialize>(
+        &self,
+        req: &M,
+    ) -> TriggersServiceClient<crate::transport::SharedTransport> {
+        TriggersServiceClient::new(
+            self.ctx.factory.transport(),
+            self.ctx.factory.connect_config_for(req),
+        )
+    }
+
     /// List triggers. `limit` is 1 to 1000, and 0 takes the default of 100;
     /// above 1000 is refused before sending.
     ///
@@ -2424,7 +2436,7 @@ impl TriggersService {
     /// it from a [`SubAccountScope`] first, so [`SubAccountScope::Main`] stays the main
     /// account.
     async fn cancel_scoped(&self, req: CancelTriggerRequest) -> Result<TriggerMutationResult> {
-        let client = self.client();
+        let client = self.client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/triggers.v1.TriggersService/CancelTrigger",
@@ -2534,7 +2546,7 @@ impl TriggersService {
     /// it from a [`SubAccountScope`] first, so [`SubAccountScope::Main`] stays the main
     /// account.
     async fn cancel_oco_scoped(&self, req: CancelOcoRequest) -> Result<CancelOcoResult> {
-        let client = self.client();
+        let client = self.client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/triggers.v1.TriggersService/CancelOco",
@@ -2668,7 +2680,7 @@ impl TriggersService {
             self.ctx.wait_for_catalogs().await?;
         }
         let req = self.encode_cancel_all(opts)?;
-        let client = self.client();
+        let client = self.client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/triggers.v1.TriggersService/CancelAllTriggers",
@@ -2692,7 +2704,7 @@ impl TriggersService {
     /// it from a [`SubAccountScope`] first, so [`SubAccountScope::Main`] stays the main
     /// account.
     async fn pause_scoped(&self, req: PauseTriggerRequest) -> Result<TriggerMutationResult> {
-        let client = self.client();
+        let client = self.client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/triggers.v1.TriggersService/PauseTrigger",
@@ -2772,7 +2784,7 @@ impl TriggersService {
     /// it from a [`SubAccountScope`] first, so [`SubAccountScope::Main`] stays the main
     /// account.
     async fn resume_scoped(&self, req: ResumeTriggerRequest) -> Result<TriggerMutationResult> {
-        let client = self.client();
+        let client = self.client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/triggers.v1.TriggersService/ResumeTrigger",
@@ -2943,7 +2955,7 @@ impl TriggersService {
         }
         let mut req = self.encode_modify_params(&params)?;
         req.dry_run = dry_run;
-        let client = self.client();
+        let client = self.client_for(&req);
         let resp = unary::await_auth(
             &self.ctx.factory,
             "/triggers.v1.TriggersService/ModifyTrigger",

@@ -410,7 +410,7 @@ impl OrdersService {
             dry_run,
             ..Default::default()
         };
-        let client = self.write_client();
+        let client = self.write_client_for(&req);
         let resp = unary::await_auth(&self.ctx.factory, CANCEL_ORDER_LIST, req, |req, opts| {
             client.cancel_order_list_with_options(req, opts)
         })

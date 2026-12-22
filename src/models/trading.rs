@@ -1426,6 +1426,9 @@ pub struct CancelAllOpts {
     pub symbols: Vec<String>,
     pub symbol_id: Option<u32>,
     pub symbol_ids: Vec<u32>,
+    /// Return the number of matching orders without canceling any.
+    /// A dry run is always sent as JSON, whatever the client's
+    /// [`crate::transport::WireFormat`].
     pub dry_run: bool,
     pub subaccount_id: SubAccountScope,
     pub side: Option<String>,
@@ -1824,6 +1827,13 @@ pub struct PreviewOrderResult {
 /// charged to the account's trading read budget, not its order budget. A
 /// refusal the submit would get is reported here, in `rejection`, with the
 /// same code; only a failure of the dry run itself is an error.
+///
+/// A dry run is always sent and answered as JSON, whatever the client's
+/// [`crate::transport::WireFormat`], because a server older than the request's
+/// `dry_run` field would drop it from a binary request and make the change.
+/// Such a server refuses the JSON request: a [`crate::Error::Api`] whose
+/// message says that nothing was applied, not retryable. As in any JSON
+/// answer, an enum value this SDK does not know reads as unset.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DryRunResult {
     /// Whether a submit at `evaluated_at_ms` would pass every check this

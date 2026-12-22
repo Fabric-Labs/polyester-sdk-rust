@@ -68,6 +68,8 @@ async fn server_with(wire: WireFormat, catalogs: Catalogs) -> Server {
             if path != CANCEL_ALL {
                 return HttpScript::NotFound;
             }
+            // A dry run comes in as JSON on either wire.
+            let wire = req.wire_format();
             let sent: CancelAllOrdersRequest = match wire {
                 WireFormat::Binary => {
                     CancelAllOrdersRequest::decode_from_slice(&req.body).expect("binary request")

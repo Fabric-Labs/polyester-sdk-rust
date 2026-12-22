@@ -83,6 +83,8 @@ pub struct Config {
     pub default_sub_account_id: Option<String>,
     pub default_account_id: Option<String>,
     pub timeout: Duration,
+    /// The format of every request except a dry run, which is always sent as
+    /// JSON ([`WireFormat`]).
     pub wire_format: WireFormat,
     pub hydrate_catalogs: bool,
     /// Allow non-loopback `http://` / `ws://` endpoints.
