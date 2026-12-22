@@ -433,6 +433,49 @@ mod tests {
         }
     }
 
+    /// A fill's role reads as the contract names it, `auction` included: an
+    /// auction fill is neither a maker's nor a taker's.
+    #[test]
+    fn an_order_events_fill_reads_its_role() {
+        use crate::proto::orders::v1::{Fill, fill};
+        use crate::proto::privatews::v1::{OrderEvent, UnitEvent, order_event};
+
+        for (role, label) in [
+            (fill::Role::MAKER, "maker"),
+            (fill::Role::TAKER, "taker"),
+            (fill::Role::AUCTION, "auction"),
+        ] {
+            let unit = ProtoUnit {
+                events: vec![UnitEvent {
+                    kind: Some(
+                        OrderEvent {
+                            order_id: 42,
+                            kind: order_event::Kind::FILLED.into(),
+                            fill: buffa::MessageField::some(Fill {
+                                match_id: 900,
+                                role: role.into(),
+                                qty_scaled: 5,
+                                price_ticks: 2_420_000_000_000,
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        }
+                        .into(),
+                    ),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            let decoded = orders_unit_from_proto(&unit).expect("decode");
+            match decoded.events.as_slice() {
+                [OrderUnitEvent::Order(event)] => {
+                    assert_eq!(event.fill.as_ref().map(|f| f.role.as_str()), Some(label));
+                }
+                other => panic!("want one order event, got {other:?}"),
+            }
+        }
+    }
+
     /// An update's timestamp is kept to the precision `SystemTime` holds when
     /// sent, and is `None` when the server sends none.
     #[test]
