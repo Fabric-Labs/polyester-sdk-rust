@@ -1376,3 +1376,67 @@ fn any_status_order_codes_under_every_status() {
     let err = rest(403, "CAPITAL_VIEW_UNAVAILABLE", WITHDRAW);
     assert!(!err.is_retryable(), "{err:?}");
 }
+
+/// The rate limiter could not decide: the contract says that proves neither
+/// that the write failed nor that it succeeded, on either transport.
+#[test]
+fn rate_limit_authority_failure_is_an_unknown_outcome() {
+    use crate::proto::polyester::ratelimit::v1::{FailureReason, RateLimitDetail};
+    let code = "RATE_LIMIT_AUTHORITY_UNAVAILABLE";
+    let typed = detail(
+        "polyester.ratelimit.v1.RateLimitDetail",
+        &RateLimitDetail {
+            reason: FailureReason::AUTHORITY_UNAVAILABLE.into(),
+            operation_id: "orders.create".into(),
+            ..Default::default()
+        },
+    );
+    for (case, err) in [
+        (
+            "rest",
+            rest_with(503, code, CREATE_ORDER, (false, false, true)),
+        ),
+        (
+            "connect",
+            connect_with(ErrorCode::Unavailable, &[typed], true),
+        ),
+    ] {
+        assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+        assert_eq!(
+            reading(&err),
+            (Some(code.to_owned()), true, false),
+            "{case}: {err:?}"
+        );
+        assert_eq!(err.retry_after(), Some(2.0), "{case}: {err:?}");
+        assert_eq!(err.answer().map(|a| a.status), Some(503), "{case}: {err:?}");
+    }
+}
+
+/// `ATTACHED_RISK_NOT_SUPPORTED` is the same not-implemented refusal on both
+/// transports, and keeps its code.
+#[test]
+fn unsupported_attached_risk_is_not_implemented() {
+    let connect = |code: &str| connect_with(ErrorCode::Unimplemented, &[orders(code)], false);
+    for (case, err) in [
+        (
+            "rest",
+            rest(501, "ATTACHED_RISK_NOT_SUPPORTED", CREATE_ORDER),
+        ),
+        ("connect", connect("ATTACHED_RISK_NOT_SUPPORTED")),
+    ] {
+        assert!(err.is_not_implemented(), "{case}: {err:?}");
+        assert_eq!(
+            err.auth_error_code(),
+            Some("ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED"),
+            "{case}: {err:?}"
+        );
+        assert!(
+            !err.mutation_outcome_unknown() && !err.is_retryable(),
+            "{case}: {err:?}"
+        );
+    }
+    // A code that says to retry keeps saying so whatever ConnectRPC code
+    // carries it.
+    let err = connect("ACCOUNT_REPAIRING");
+    assert!(err.is_retryable(), "{err:?}");
+}

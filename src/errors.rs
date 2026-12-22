@@ -32,7 +32,9 @@ use crate::proto::notifications::v1::{
 };
 use crate::proto::orders::v1::{ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail};
 use crate::proto::polyester::api::v1::{RequestErrorCode, RequestErrorDetail};
-use crate::proto::polyester::ratelimit::v1::RateLimitDetail as ProtoRateLimitDetail;
+use crate::proto::polyester::ratelimit::v1::{
+    FailureReason, RateLimitDetail as ProtoRateLimitDetail,
+};
 #[cfg(feature = "strategies")]
 use crate::proto::strategies::v1::{
     ErrorCode as StrategiesErrorCode, ErrorDetail as StrategiesErrorDetail,
@@ -410,12 +412,16 @@ pub enum Error {
         /// and the delay it asked for. See [`Error::answer`].
         answer: Option<Box<AnswerMeta>>,
     },
-    /// The server does not implement this call: Connect `unimplemented` or a
-    /// bare HTTP 501. A bare HTTP 404 is [`Error::RouteNotFound`] instead.
-    /// Not retryable.
+    /// The server does not implement this call or feature: Connect
+    /// `unimplemented`, or a contract code at HTTP 501. A bare HTTP 404 is
+    /// [`Error::RouteNotFound`] instead. Not retryable.
     #[error("not implemented: {message}")]
     NotImplemented {
         message: String,
+        /// The service's code, such as
+        /// `ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED`; `None` when the answer
+        /// named none.
+        code: Option<String>,
         /// The HTTP answer behind the error, when there was one: its status
         /// and the delay it asked for. See [`Error::answer`].
         answer: Option<Box<AnswerMeta>>,
@@ -842,6 +848,14 @@ pub mod problem_codes {
     /// in [`super::Error::http_problem`]; see
     /// [`super::Error::is_request_too_large`].
     pub const REQUEST_TOO_LARGE: &str = "REQUEST_TOO_LARGE";
+    /// The rate limiter could not decide (HTTP 503, or ConnectRPC
+    /// `unavailable` with a `RateLimitDetail` whose reason is
+    /// `AUTHORITY_UNAVAILABLE`). It proves neither that a write failed nor
+    /// that it succeeded: an [`super::Error::Server`] with this code, whose
+    /// [`super::Error::mutation_outcome_unknown`] is true. Keep the
+    /// idempotency key, wait [`super::Error::retry_after`] and reconcile
+    /// before sending a new request.
+    pub const RATE_LIMIT_AUTHORITY_UNAVAILABLE: &str = "RATE_LIMIT_AUTHORITY_UNAVAILABLE";
 }
 
 /// Stable orders.v1.ErrorDetail codes used for retry control flow.
@@ -1943,8 +1957,13 @@ impl Error {
                 procedure: text(procedure),
                 answer,
             },
-            Self::NotImplemented { message, answer } => Self::NotImplemented {
+            Self::NotImplemented {
+                message,
+                code,
+                answer,
+            } => Self::NotImplemented {
                 message: text(message),
+                code,
                 answer,
             },
             Self::TimestampSkew {
@@ -2124,7 +2143,9 @@ impl Error {
     ///   `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN` (HTTP
     ///   503 only); not
     ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
-    /// - rate refusals (replay capacity included) and timestamp skew;
+    /// - rate refusals (replay capacity included), but not a rate limiter that
+    ///   could not decide ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]),
+    ///   and timestamp skew;
     /// - orders `ERROR_CODE_ACCOUNT_REPAIRING`,
     ///   `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` and
     ///   `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, and internal transfer
@@ -2197,7 +2218,9 @@ impl Error {
     /// (a ConnectRPC error with a `null` detail included), deadlines, a 504
     /// (apart from the final order codes below), any HTTP error with no
     /// recognised code except a 401 or 403, a bare 404, and a code answered
-    /// `unavailable` or 503 whose own contract status is another. True for
+    /// `unavailable` or 503 whose own contract status is another. True for a
+    /// rate limiter that could not decide
+    /// ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]). True for
     /// an unrecognised code answered with a server failure: an enum number
     /// this SDK can't name under ConnectRPC `unavailable`, `internal`,
     /// `unknown`, `data_loss`, `canceled` or `deadline_exceeded`, or a REST
@@ -2347,14 +2370,15 @@ impl Error {
     }
 
     /// Structured error code: the auth.v1.AuthErrorDetail (or other service)
-    /// code of an [`Error::Api`], the code of an [`Error::ApiKeyRejected`],
-    /// `TIMESTAMP_SKEW` for [`Error::TimestampSkew`],
+    /// code of an [`Error::Api`] or [`Error::NotImplemented`], the code of an
+    /// [`Error::ApiKeyRejected`], `TIMESTAMP_SKEW` for [`Error::TimestampSkew`],
     /// `AUTH_SESSION_KIND_NOT_ALLOWED` for [`Error::SessionRequired`], and the
     /// auth code of an [`Error::RateLimit`], such as
     /// `AUTH_REPLAY_CAPACITY_EXHAUSTED`.
     pub fn auth_error_code(&self) -> Option<&str> {
         match self {
             Self::Api { code, .. } | Self::ApiKeyRejected { code, .. } => Some(code.as_str()),
+            Self::NotImplemented { code, .. } => code.as_deref(),
             Self::RateLimit {
                 code: Some(code), ..
             } if code.starts_with("AUTH_") => Some(code.as_str()),
@@ -3921,6 +3945,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
         } else {
             Error::NotImplemented {
                 message: fallback_message,
+                code: None,
                 answer: None,
             }
         };
@@ -4197,6 +4222,17 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             };
         }
         if let Some(rl) = decode_rate_limit_detail(detail) {
+            // The rate limiter could not decide, which proves nothing about
+            // the write: the same error as the REST problem.
+            if err.code == ErrorCode::Unavailable
+                && rl.reason.as_known() == Some(FailureReason::AUTHORITY_UNAVAILABLE)
+            {
+                return Error::Server {
+                    message: fallback_message,
+                    code: Some(problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE.to_owned()),
+                    answer: None,
+                };
+            }
             return rate_limit_error(
                 fallback_message.clone(),
                 Some(rate_limit_detail_from_proto_local(&rl)),
@@ -4275,6 +4311,18 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             }
             if is_auth_like_error_code(&code, err.code) {
                 return Error::auth(fallback_message.clone());
+            }
+            // The same error as the REST problem at HTTP 501
+            // (ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED).
+            if err.code == ErrorCode::Unimplemented
+                && order_detail.violations.is_empty()
+                && !retryable_refusal_order_code(&code)
+            {
+                return Error::NotImplemented {
+                    message: fallback_message,
+                    code: Some(code),
+                    answer: None,
+                };
             }
             let mut metadata = order_detail
                 .existing_order_id
@@ -4657,6 +4705,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
         ErrorCode::DeadlineExceeded => Error::transport(message),
         ErrorCode::Unimplemented => Error::NotImplemented {
             message,
+            code: surfaced_code,
             answer: None,
         },
         _ => Error::Api {
@@ -4702,6 +4751,7 @@ fn rest_reading_error(reading: &ErrorDetail, message: String) -> Error {
         },
         "not_implemented" => Error::NotImplemented {
             message,
+            code: Some(code),
             answer: None,
         },
         "contract" => Error::response_contract("error answer", message),
