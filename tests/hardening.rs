@@ -52,6 +52,8 @@ mod contract_page_limits;
 mod contract_request_ranges;
 #[path = "daily_claims/mod.rs"]
 mod daily_claims;
+#[path = "dry_run_wire_format/mod.rs"]
+mod dry_run_wire_format;
 #[path = "dry_run_wrappers/mod.rs"]
 mod dry_run_wrappers;
 #[path = "endpoint_url_redaction/mod.rs"]
