@@ -3120,7 +3120,10 @@ says to retry the code. An answer is read in one order, and the first step that 
    `UNDEFINED_EXAMPLE_CODE`. A version or ID mismatch is such a refusal: read the resource again,
    then decide. Authentication codes are answered for every service.
 6. A rate refusal (a backoff hint, a `RateLimitDetail`, a rate code) is a retryable
-   `Error::RateLimit`.
+   `Error::RateLimit`. A rate limiter that could not decide is no refusal but an unknown outcome:
+   REST `RATE_LIMIT_AUTHORITY_UNAVAILABLE` (HTTP 503), or ConnectRPC `unavailable` with a
+   `RateLimitDetail` whose reason is `AUTHORITY_UNAVAILABLE`, is an `Error::Server` with that
+   code. Wait `retry_after()`, then reconcile before sending the write again.
 7. A code whose own contract status is unavailable, answered ConnectRPC `unavailable` or HTTP 503 by
    an orders, triggers, withdraw, internal transfer, ledger or alerts call, changed nothing and is a
    retryable `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`,

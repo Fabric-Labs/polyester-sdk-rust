@@ -2617,10 +2617,11 @@ impl TriggersService {
     /// in request order; one rejection does not stop the others.
     ///
     /// A `request_id` is generated when omitted. Provide a stable non-empty
-    /// value when retrying the same logical batch: within 2 minutes, the same
-    /// `request_id` with the same trigger IDs returns the original results and
-    /// cancels nothing again, so a timed-out batch may be sent again
-    /// unchanged; omitting it on retry mints a new id. The same `request_id`
+    /// value when retrying the same logical batch: within 90 seconds of the
+    /// first attempt, the same `request_id` with the same trigger IDs returns
+    /// the original results and cancels nothing again, so a timed-out batch
+    /// may be sent again unchanged; after that a repeat is a new request.
+    /// Omitting it on retry mints a new id. The same `request_id`
     /// with other trigger IDs rejects every item with
     /// `ERROR_CODE_CONFLICT_IDEMPOTENCY_KEY_REUSE`.
     pub async fn batch_cancel(
