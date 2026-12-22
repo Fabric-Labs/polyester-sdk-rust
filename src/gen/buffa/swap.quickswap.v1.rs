@@ -6005,6 +6005,10 @@ pub struct Deposit {
     /// Public, URL-safe lifecycle flow identifier of this deposit, usable with
     /// GET /v1/chain/flows/{flow_id}; empty until the flow exists. Lifecycle flow
     /// amounts are 18-decimal unified units (amount_e18), not token base units.
+    /// The flow of a deposit returned directly (direct_return) ends REFUNDED
+    /// once direct_return is RETURN_COMPLETED, with the return transaction as
+    /// its final step's transaction and no amount on that step. It stays open
+    /// while the return is RETURN_PENDING or RETURN_HELD.
     ///
     /// Field 14: `flow_id`
     #[serde(
@@ -58726,6 +58730,10 @@ pub mod __buffa {
             /// Public, URL-safe lifecycle flow identifier of this deposit, usable with
             /// GET /v1/chain/flows/{flow_id}; empty until the flow exists. Lifecycle flow
             /// amounts are 18-decimal unified units (amount_e18), not token base units.
+            /// The flow of a deposit returned directly (direct_return) ends REFUNDED
+            /// once direct_return is RETURN_COMPLETED, with the return transaction as
+            /// its final step's transaction and no amount on that step. It stays open
+            /// while the return is RETURN_PENDING or RETURN_HELD.
             ///
             /// Field 14: `flow_id`
             pub flow_id: &'a str,
@@ -59595,6 +59603,10 @@ pub mod __buffa {
             /// Public, URL-safe lifecycle flow identifier of this deposit, usable with
             /// GET /v1/chain/flows/{flow_id}; empty until the flow exists. Lifecycle flow
             /// amounts are 18-decimal unified units (amount_e18), not token base units.
+            /// The flow of a deposit returned directly (direct_return) ends REFUNDED
+            /// once direct_return is RETURN_COMPLETED, with the return transaction as
+            /// its final step's transaction and no amount on that step. It stays open
+            /// while the return is RETURN_PENDING or RETURN_HELD.
             ///
             /// Field 14: `flow_id`
             #[must_use]

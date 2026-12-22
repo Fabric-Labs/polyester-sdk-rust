@@ -1672,7 +1672,8 @@ pub enum BotRefusalCode {
     AUTH_IP_NOT_ALLOWED = 39i32,
     /// The order's receive window was refused.
     AUTH_RECV_WINDOW_INVALID = 40i32,
-    /// The exchange couldn't record the order against replays right now.
+    /// The order passed the duplicate check, but the exchange couldn't record it
+    /// right now to prevent later duplicates.
     AUTH_REPLAY_CAPACITY_EXHAUSTED = 41i32,
     /// The bot's trading key was refused for another reason.
     AUTH_REFUSED = 42i32,
@@ -10878,10 +10879,10 @@ pub struct ScenarioResult {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub logs: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
-    /// Why the example failed: the handler's error, the host's reason for
-    /// refusing a call's whole decision, or that a call took longer than
-    /// allowed or the runtime failed on this run, which running the examples
-    /// again retries. Empty otherwise.
+    /// Why the example failed: the handler's error, the reason a call's whole
+    /// decision was refused, or that a call took longer than allowed or the
+    /// runtime failed on this run, which running the examples again retries.
+    /// Empty otherwise.
     ///
     /// Field 6: `error`
     #[serde(
@@ -26444,7 +26445,7 @@ pub struct BotFunding {
     /// its completed funding changes, one entry per asset. The bot's
     /// investment is initial_funding plus added. Empty when no change
     /// completed. Transfers made otherwise are not counted. It is the history
-    /// of confirmed credits: a later core reset of the environment clears the
+    /// of confirmed credits: a later reset of the environment clears the
     /// bot's balances and keeps added.
     ///
     /// Field 4: `added`
@@ -31852,7 +31853,7 @@ pub mod bot_funding_change {
         /// settles by itself, and a read shows it.
         FUNDING_CHANGE_PROCESSING = 1i32,
         /// The credit to the bot's subaccount was confirmed, in the environment
-        /// current then. A later core reset of the environment may clear or
+        /// current then. A later reset of the environment may clear or
         /// refund the subaccount's balances; the change itself stays.
         /// delivery says whether the bot received a balance update covering it.
         FUNDING_CHANGE_COMPLETED = 2i32,
@@ -32025,7 +32026,7 @@ pub mod bot_funding_change {
         /// The transfer couldn't be admitted yet. Add the funds again with a new
         /// key.
         TRANSFER_NOT_READY = 3i32,
-        /// The environment had a core reset before the credit was confirmed. Its
+        /// The environment was reset before the credit was confirmed. Its
         /// funds may have reached the bot's subaccount before the reset, which
         /// may have cleared or refunded its balances.
         ENVIRONMENT_RESET = 4i32,
@@ -32218,8 +32219,8 @@ pub mod bot_funding_change {
         /// for. See total_budget_applied for the budget decision.
         DELIVERED = 2i32,
         /// No balance update confirmed to cover the credit will come for this
-        /// change: for example, the bot stopped or its environment had a core
-        /// reset before one came, or the change completed before delivery was
+        /// change: for example, the bot stopped or its environment was reset
+        /// before one came, or the change completed before delivery was
         /// tracked. It doesn't mean the bot never saw the funds through its
         /// ordinary balance updates.
         NOT_DELIVERED = 3i32,
@@ -80659,10 +80660,10 @@ pub mod __buffa {
             ///
             /// Field 5: `logs`
             pub logs: ::buffa::RepeatedView<'a, &'a str>,
-            /// Why the example failed: the handler's error, the host's reason for
-            /// refusing a call's whole decision, or that a call took longer than
-            /// allowed or the runtime failed on this run, which running the examples
-            /// again retries. Empty otherwise.
+            /// Why the example failed: the handler's error, the reason a call's whole
+            /// decision was refused, or that a call took longer than allowed or the
+            /// runtime failed on this run, which running the examples again retries.
+            /// Empty otherwise.
             ///
             /// Field 6: `error`
             pub error: &'a str,
@@ -81071,10 +81072,10 @@ pub mod __buffa {
             pub fn logs(&self) -> &::buffa::RepeatedView<'_, &'_ str> {
                 &self.0.reborrow().logs
             }
-            /// Why the example failed: the handler's error, the host's reason for
-            /// refusing a call's whole decision, or that a call took longer than
-            /// allowed or the runtime failed on this run, which running the examples
-            /// again retries. Empty otherwise.
+            /// Why the example failed: the handler's error, the reason a call's whole
+            /// decision was refused, or that a call took longer than allowed or the
+            /// runtime failed on this run, which running the examples again retries.
+            /// Empty otherwise.
             ///
             /// Field 6: `error`
             #[must_use]
@@ -105721,7 +105722,7 @@ pub mod __buffa {
             /// its completed funding changes, one entry per asset. The bot's
             /// investment is initial_funding plus added. Empty when no change
             /// completed. Transfers made otherwise are not counted. It is the history
-            /// of confirmed credits: a later core reset of the environment clears the
+            /// of confirmed credits: a later reset of the environment clears the
             /// bot's balances and keeps added.
             ///
             /// Field 4: `added`
@@ -106071,7 +106072,7 @@ pub mod __buffa {
             /// its completed funding changes, one entry per asset. The bot's
             /// investment is initial_funding plus added. Empty when no change
             /// completed. Transfers made otherwise are not counted. It is the history
-            /// of confirmed credits: a later core reset of the environment clears the
+            /// of confirmed credits: a later reset of the environment clears the
             /// bot's balances and keeps added.
             ///
             /// Field 4: `added`
