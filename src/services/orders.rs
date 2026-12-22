@@ -2492,6 +2492,12 @@ impl OrdersService {
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
     /// non-empty value when retrying the same logical batch — omitting it on retry mints a new id.
     ///
+    /// When the whole batch is refused with `ERROR_CODE_PAIR_BACKLOGGED`,
+    /// `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED`, other
+    /// items may be in effect: resend the same request ID and items within 90
+    /// seconds of the first attempt, otherwise read the orders back.
+    /// [`Error::mutation_outcome_unknown`] is true for it.
+    ///
     /// The API admits or rejects each item on its own. An item's own mistake
     /// that the API answers on the item is sent: a symbol ID of 0 (for an
     /// item that names no symbol, with a quantity given scaled), no size, a
@@ -2660,6 +2666,12 @@ impl OrdersService {
     ///
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
     /// non-empty value when retrying the same logical batch — omitting it on retry mints a new id.
+    ///
+    /// When the whole batch is refused with `ERROR_CODE_PAIR_BACKLOGGED`,
+    /// `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED`, other
+    /// items may be in effect: resend the same request ID and items within 90
+    /// seconds of the first attempt, otherwise read the orders back.
+    /// [`Error::mutation_outcome_unknown`] is true for it.
     pub async fn batch_cancel(
         &self,
         items: Vec<BatchCancelItem>,

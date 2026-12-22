@@ -2221,6 +2221,10 @@ impl Error {
     /// `unavailable` or 503 whose own contract status is another. True for a
     /// rate limiter that could not decide
     /// ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]). True for
+    /// `ERROR_CODE_PAIR_BACKLOGGED`, `ERROR_CODE_CELL_BACKLOGGED` and
+    /// `ERROR_CODE_SHARD_BACKLOGGED` answering a whole `orders.batch_create`
+    /// or `orders.batch_cancel` (an [`Error::Server`]): other items may be in
+    /// effect. To any other call they are a retryable refusal. True for
     /// an unrecognised code answered with a server failure: an enum number
     /// this SDK can't name under ConnectRPC `unavailable`, `internal`,
     /// `unknown`, `data_loss`, `canceled` or `deadline_exceeded`, or a REST
@@ -2479,9 +2483,27 @@ impl Error {
 
     /// Names the called procedure (`/package.Service/Method`) on an
     /// [`Error::PermissionDenied`] whose answer did not: a ConnectRPC error
-    /// carries no request path.
+    /// carries no request path. A batch create or batch cancel answered a
+    /// code of [`batch_backlogged`] becomes an [`Error::Server`], whose
+    /// outcome is unknown.
     pub(crate) fn for_procedure(self, procedure: &str) -> Self {
         match self {
+            Self::AdmissionUnavailable {
+                message,
+                code,
+                answer,
+                ..
+            }
+            | Self::RateLimit {
+                message,
+                code: Some(code),
+                answer,
+                ..
+            } if batch_backlogged(procedure, &code) => Self::Server {
+                message,
+                code: Some(code),
+                answer,
+            },
             Self::PermissionDenied {
                 message,
                 status,
@@ -3456,6 +3478,19 @@ pub(crate) fn retryable_refusal_order_code(code: &str) -> bool {
 /// key disarms its timer or the timer fires.
 fn never_retried_code(code: &str) -> bool {
     code.trim_start_matches("ERROR_CODE_") == "CANCEL_ALL_AFTER_KEY_LIMIT_REACHED"
+}
+
+/// Whether `procedure` is a batch create or batch cancel answered with a
+/// whole-request busy `code` that proves nothing there: other items of the
+/// request may already be in effect. The same code refuses a single order.
+fn batch_backlogged(procedure: &str, code: &str) -> bool {
+    matches!(
+        procedure,
+        "/orders.v1.OrdersService/BatchCreateOrders" | "/orders.v1.OrdersService/BatchCancelOrders"
+    ) && matches!(
+        code.trim_start_matches("ERROR_CODE_"),
+        "PAIR_BACKLOGGED" | "CELL_BACKLOGGED" | "SHARD_BACKLOGGED"
+    )
 }
 
 /// The orders admission refusals a code-only ConnectRPC `unavailable`

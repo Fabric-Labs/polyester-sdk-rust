@@ -5,6 +5,8 @@
 
 #[path = "api_key_display/mod.rs"]
 mod api_key_display;
+#[path = "batch_backlogged_outcome/mod.rs"]
+mod batch_backlogged_outcome;
 #[path = "batch_item_index/mod.rs"]
 mod batch_item_index;
 #[path = "batch_items_answered_per_item/mod.rs"]

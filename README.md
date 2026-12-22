@@ -3131,7 +3131,11 @@ says to retry the code. An answer is read in one order, and the first step that 
    broker codes, withdraw and internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
    `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, withdraw `ERROR_CODE_CHAIN_METADATA_UNAVAILABLE` and ledger
    `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
-   answered `unavailable` or 503 proves nothing.
+   answered `unavailable` or 503 proves nothing. One exception: `ERROR_CODE_PAIR_BACKLOGGED`,
+   `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED` answering a whole
+   `orders.batch_create` or `orders.batch_cancel` is an unknown outcome (an `Error::Server`), since
+   other items may be in effect: resend the same request ID and items within 90 seconds of the first
+   attempt, otherwise read the orders back.
 8. Any other code is a definite refusal. Answered `aborted` or HTTP 409 it is not retryable, unless
    the contract says to retry it: an orders `ERROR_CODE_ACCOUNT_REPAIRING`,
    `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` or `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, an internal transfer `ERROR_CODE_DUST_BUSY` (each only
