@@ -36,7 +36,9 @@ pub const MAX_CONNECT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 /// than the field drops it from a binary request and makes the change, where
 /// it refuses the JSON one: a final [`Error::Api`] (HTTP 400,
 /// `InvalidArgument`) whose message says that the dry run was not accepted and
-/// nothing was applied. Every other request keeps the configured format.
+/// nothing was applied. A dry run that cannot be written as JSON is refused
+/// before sending, with [`Error::Validation`], and never sent in binary. Every
+/// other request keeps the configured format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WireFormat {
     #[default]
@@ -1698,7 +1700,13 @@ impl Factory {
     fn request_body<M: Message + Serialize>(&self, request: &M) -> Result<Bytes> {
         match self.wire_format_for(request) {
             WireFormat::Binary => Ok(request.encode_to_bytes()),
-            WireFormat::Json => connectrpc::JsonCodec::encode(request).map_err(Self::map_error),
+            WireFormat::Json => connectrpc::JsonCodec::encode(request).map_err(|err| {
+                if dry_run::is_set(request) {
+                    dry_run::unsendable(&err)
+                } else {
+                    Self::map_error(err)
+                }
+            }),
         }
     }
 

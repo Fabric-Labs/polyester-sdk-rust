@@ -5,6 +5,7 @@
 //! makes the change the caller only asked about. It refuses a JSON request
 //! that names a field it does not know, having changed nothing.
 
+use crate::errors::Error;
 use connectrpc::{ConnectError, ErrorCode};
 use serde::ser::{Error as _, Impossible, Serialize, SerializeMap, SerializeStruct, Serializer};
 
@@ -17,9 +18,21 @@ const FIELD: &str = "dryRun";
 /// fields by name, so a request that gains `dry_run` needs no entry anywhere.
 /// Only that field's value is read: the same name inside another field, such
 /// as a free-form JSON object, does not count, and a field ProtoJSON cannot
-/// write, such as some field mask paths, does not fail a binary request.
+/// write, such as some field mask paths, does not fail a binary request. A
+/// request that cannot be read counts as a dry run, so that none is ever sent
+/// in binary.
 pub(crate) fn is_set<M: Serialize>(request: &M) -> bool {
-    request.serialize(Probe).unwrap_or(false)
+    request.serialize(Probe).unwrap_or(true)
+}
+
+/// The refusal of a dry run that cannot be written as JSON, made before
+/// sending: in binary, a server that does not know the field would make the
+/// change.
+pub(crate) fn unsendable(err: &ConnectError) -> Error {
+    Error::validation(format!(
+        "the dry run could not be sent safely and nothing was sent: a dry run is only sent as \
+         JSON, and this request cannot be written as JSON ({err})"
+    ))
 }
 
 /// `err`, saying that nothing was applied when it is the refusal of a dry run
@@ -40,7 +53,7 @@ pub(crate) fn explain_refusal(mut err: ConnectError) -> ConnectError {
 
 /// Reads a message as whether it sets [`FIELD`], a field name as whether it is
 /// [`FIELD`], and a boolean as itself. Anything else is an error, which
-/// [`is_set`] reads as false.
+/// [`is_set`] reads as true.
 struct Probe;
 
 type ProbeError = serde::de::value::Error;
@@ -186,7 +199,6 @@ impl Serializer for Probe {
 mod tests {
     use super::*;
     use crate::auth::Credentials;
-    use crate::errors::Error;
     use crate::proto::auth::v1::UpdateApiKeyRequest;
     use crate::proto::orders::v1::{
         CancelAllOrdersRequest, CancelOrderRequest, CancelOrderResponse, DryRunResult,
