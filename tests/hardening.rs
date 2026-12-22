@@ -6476,6 +6476,8 @@ async fn l2_rest_order_unavailable_classification() {
         ("SERVICE_UNAVAILABLE", 503),
         ("ACCOUNT_SHARD_UNAVAILABLE", 503),
         ("CAPITAL_VIEW_UNAVAILABLE", 503),
+        ("INDEX_PRICE_STALE", 503),
+        ("LENDING_POOL_UNAVAILABLE", 503),
         ("CHAIN_METADATA_UNAVAILABLE", 503),
         ("DESTINATION_VALIDATION_UNAVAILABLE", 503),
         ("FEE_UNAVAILABLE", 503),
@@ -6491,12 +6493,12 @@ async fn l2_rest_order_unavailable_classification() {
         // later, except the generic orders UNAVAILABLE (an unknown outcome)
         // and a route that is not configured (final). A code the orders
         // service does not define, such as a withdraw code, proves nothing at
-        // a 5xx, and a 502 reads as it always did: an unknown outcome.
+        // a 5xx, and a 502 reads as it always did: an unknown outcome. The
+        // orders service defines CAPITAL_VIEW_UNAVAILABLE (360) too.
         let foreign = matches!(
             code,
             "SERVICE_UNAVAILABLE"
                 | "ACCOUNT_SHARD_UNAVAILABLE"
-                | "CAPITAL_VIEW_UNAVAILABLE"
                 | "CHAIN_METADATA_UNAVAILABLE"
                 | "DESTINATION_VALIDATION_UNAVAILABLE"
                 | "FEE_UNAVAILABLE"

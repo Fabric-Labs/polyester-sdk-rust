@@ -197,7 +197,11 @@ fn wrappers_sign_exactly_the_signed_rpcs() {
             }
         }
         // Unsigned: a plain generated call inside `await_public(...)`.
-        for helper in ["await_public(", "await_public_connect("] {
+        for helper in [
+            "await_public(",
+            "await_public_connect(",
+            "await_public_retrying_unavailable(",
+        ] {
             for (at, _) in source.match_indices(helper) {
                 // Skip the helpers' own definitions.
                 if source[..at].ends_with("fn ") {

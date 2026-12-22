@@ -165,7 +165,7 @@ where
     let start = super::retry_clock::start();
     let mut delay = policy.first_delay;
     loop {
-        match await_public_connect(call(request.clone())).await {
+        match tolerant_json(call(request.clone())).await {
             Ok(resp) => return Ok(resp),
             Err(err) if is_real_unavailability(&err) => {
                 let wait = retry_wait(&err, delay);
