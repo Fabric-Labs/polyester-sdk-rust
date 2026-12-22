@@ -3131,7 +3131,12 @@ says to retry the code. An answer is read in one order, and the first step that 
    broker codes, withdraw and internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
    `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, withdraw `ERROR_CODE_CHAIN_METADATA_UNAVAILABLE` and ledger
    `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
-   answered `unavailable` or 503 proves nothing.
+   answered `unavailable` or 503 proves nothing. One exception: `ERROR_CODE_PAIR_BACKLOGGED`,
+   `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED` answering a whole
+   `orders.batch_create` or `orders.batch_cancel` is an unknown outcome (an `Error::Server`), since
+   other items may be in effect: resend the same request ID and items within 90 seconds of the first
+   attempt, otherwise read the orders back. Pass your own `request_id` to be able to resend it,
+   because a generated one is not returned.
 8. Any other code is a definite refusal. Answered `aborted` or HTTP 409 it is not retryable, unless
    the contract says to retry it: an orders `ERROR_CODE_ACCOUNT_REPAIRING`,
    `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` or `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, an internal transfer `ERROR_CODE_DUST_BUSY` (each only
@@ -4081,7 +4086,11 @@ good-till-cancelled limit orders.
   for a lost answer, a refusal whose code ends in `_OUTCOME_UNKNOWN`, and a
   batch refused with `UNAVAILABLE`: read the orders back, and resend a batch,
   modify or cancel-all with the same `correlation_id`, which the server keeps
-  as its idempotency identity. `Event::Disconnected` lists the correlation IDs
+  as its idempotency identity. It is also true for a whole batch create or
+  batch cancel refused with `PAIR_BACKLOGGED`, `CELL_BACKLOGGED` or
+  `SHARD_BACKLOGGED`, since other items may be in effect: resend the same
+  correlation ID and items within 90 seconds of the first attempt, otherwise
+  read the orders back. `Event::Disconnected` lists the correlation IDs
   a lost connection left unanswered.
 - **Events.** `Event::Order` (with `CancelReason`, including `CancelAllAfter`
   and `CancelOnDisconnect`, and the self-trade prevention reduction below),

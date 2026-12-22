@@ -8,9 +8,9 @@ use super::violation_text;
 use crate::codecs::decode::{
     attach_trigger_scale, batch_cancel_triggers_from_proto, cancel_all_triggers_from_proto,
     cancel_oco_from_proto, create_oco_from_proto, get_trigger_from_proto, require_dry_run,
-    trigger_events_list_from_proto, trigger_mutation_from_cancel, trigger_mutation_from_create,
-    trigger_mutation_from_modify, trigger_mutation_from_pause, trigger_mutation_from_resume,
-    triggers_list_from_proto,
+    require_result_count, trigger_events_list_from_proto, trigger_mutation_from_cancel,
+    trigger_mutation_from_create, trigger_mutation_from_modify, trigger_mutation_from_pause,
+    trigger_mutation_from_resume, triggers_list_from_proto,
 };
 use crate::connect::triggers::v1::TriggersServiceClient;
 use crate::errors::{Error, Result};
@@ -2631,6 +2631,7 @@ impl TriggersService {
         request_id: Option<String>,
     ) -> Result<BatchCancelTriggersResult> {
         let req = self.encode_batch_cancel(&trigger_ids, subaccount_id, request_id)?;
+        let item_count = req.trigger_ids.len();
         let client = self.client();
         let resp = unary::await_auth(
             &self.ctx.factory,
@@ -2640,6 +2641,7 @@ impl TriggersService {
         )
         .await?
         .into_owned();
+        require_result_count("BatchCancelTriggers", resp.results.len(), item_count)?;
         batch_cancel_triggers_from_proto(&resp)
     }
 

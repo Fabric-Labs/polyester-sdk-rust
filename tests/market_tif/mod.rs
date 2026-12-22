@@ -13,8 +13,8 @@ use polyester::models::{
     CreateTriggerType, PreviewOrderParams,
 };
 use polyester::proto::orders::v1::{
-    BatchCreateOrdersRequest, BatchCreateOrdersResponse, CreateOrderRequest, CreateOrderResponse,
-    PreviewOrderRequest, PreviewOrderResponse, order_intent,
+    BatchCreateOrdersRequest, CreateOrderRequest, CreateOrderResponse, PreviewOrderRequest,
+    PreviewOrderResponse, order_intent,
 };
 use polyester::proto::triggers::v1::{
     CreateTriggerRequest, CreateTriggerResponse, conditional_child_execution, trigger_intent,
@@ -56,7 +56,7 @@ async fn recording_client() -> (Client, Seen, MockHttpServer) {
                 .into(),
                 ..Default::default()
             }),
-            BATCH_PATH => connect_proto_ok(&BatchCreateOrdersResponse::default()),
+            BATCH_PATH => connect_proto_ok(&super::one_order_created()),
             TRIGGER_PATH => connect_proto_ok(&CreateTriggerResponse {
                 trigger_id: 7,
                 client_trigger_id: "market-tif".into(),

@@ -20,7 +20,7 @@ use crate::codecs::decode::{
     cancel_all_from_proto, get_order_from_proto, modify_order_from_proto,
     modify_order_result_status_from_proto, order_mutation_from_cancel, order_mutation_from_create,
     orders_list_from_history, orders_list_from_open, preview_order_from_proto, require_dry_run,
-    require_echoed_id, user_trades_list_from_proto,
+    require_echoed_id, require_result_count, user_trades_list_from_proto,
 };
 use crate::connect::orders::v1::{OrdersReadServiceClient, OrdersServiceClient};
 use crate::errors::{Error, Result};
@@ -2492,6 +2492,12 @@ impl OrdersService {
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
     /// non-empty value when retrying the same logical batch — omitting it on retry mints a new id.
     ///
+    /// When the whole batch is refused with `ERROR_CODE_PAIR_BACKLOGGED`,
+    /// `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED`, other
+    /// items may be in effect: resend the same request ID and items within 90
+    /// seconds of the first attempt, otherwise read the orders back.
+    /// [`Error::mutation_outcome_unknown`] is true for it.
+    ///
     /// The API admits or rejects each item on its own. An item's own mistake
     /// that the API answers on the item is sent: a symbol ID of 0 (for an
     /// item that names no symbol, with a quantity given scaled), no size, a
@@ -2579,20 +2585,19 @@ impl OrdersService {
         )
         .await?
         .into_owned();
+        require_result_count("BatchCreateOrders", resp.results.len(), markets.len())?;
         let mut result = batch_create_from_proto(&resp)?;
         // Results come in request order: give each accepted item's resolved
         // quantity its own pair's base scale, as `create` does.
-        if result.results.len() == markets.len() {
-            for (item, market) in result.results.iter_mut().zip(markets) {
-                if let (Some(qty), Some(market)) = (item.resolved_base_qty.as_ref(), market) {
-                    item.resolved_base_qty = crate::codecs::decode::decode_qty_scaled(
-                        qty.as_scaled(),
-                        Some(market.base_quantity_scale),
-                        Some(market.symbol),
-                        Some(market.symbol_id),
-                        "BatchCreateResultItem.accepted.resolved_base_qty_scaled",
-                    )?;
-                }
+        for (item, market) in result.results.iter_mut().zip(markets) {
+            if let (Some(qty), Some(market)) = (item.resolved_base_qty.as_ref(), market) {
+                item.resolved_base_qty = crate::codecs::decode::decode_qty_scaled(
+                    qty.as_scaled(),
+                    Some(market.base_quantity_scale),
+                    Some(market.symbol),
+                    Some(market.symbol_id),
+                    "BatchCreateResultItem.accepted.resolved_base_qty_scaled",
+                )?;
             }
         }
         Ok(result)
@@ -2660,6 +2665,12 @@ impl OrdersService {
     ///
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
     /// non-empty value when retrying the same logical batch — omitting it on retry mints a new id.
+    ///
+    /// When the whole batch is refused with `ERROR_CODE_PAIR_BACKLOGGED`,
+    /// `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED`, other
+    /// items may be in effect: resend the same request ID and items within 90
+    /// seconds of the first attempt, otherwise read the orders back.
+    /// [`Error::mutation_outcome_unknown`] is true for it.
     pub async fn batch_cancel(
         &self,
         items: Vec<BatchCancelItem>,
@@ -2676,6 +2687,7 @@ impl OrdersService {
         )?;
         let encoded = self.encode_batch_cancel_items(items, subaccount_id, request_id, &mut held);
         let req = held.settle(encoded)?;
+        let item_count = req.items.len();
         let client = self.write_client();
         let resp = unary::await_auth(
             &self.ctx.factory,
@@ -2685,6 +2697,7 @@ impl OrdersService {
         )
         .await?
         .into_owned();
+        require_result_count("BatchCancelOrders", resp.results.len(), item_count)?;
         batch_cancel_from_proto(&resp)
     }
 
@@ -2791,6 +2804,7 @@ impl OrdersService {
         let encoded =
             self.encode_batch_replace_items(&items, symbol, subaccount_id, request_id, &mut held);
         let req = held.settle(encoded)?;
+        let item_count = req.items.len();
         let client = self.write_client();
         let resp = unary::await_auth(
             &self.ctx.factory,
@@ -2800,6 +2814,7 @@ impl OrdersService {
         )
         .await?
         .into_owned();
+        require_result_count("BatchReplaceOrders", resp.results.len(), item_count)?;
         batch_replace_from_proto(&resp)
     }
 

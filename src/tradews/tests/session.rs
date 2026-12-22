@@ -1436,6 +1436,86 @@ async fn the_timer_gate_does_not_cross_a_reconnect() {
     );
 }
 
+/// A whole batch create or batch cancel refused as backlogged may already have
+/// other items in effect: an unknown outcome, not retryable. The same refusal
+/// of any other command keeps its reading: nothing changed.
+#[tokio::test]
+async fn backlogged_leaves_only_a_batch_create_or_cancel_outcome_unknown() {
+    for (code, retryable) in [
+        (reject_code::RejectCode::PAIR_BACKLOGGED, false),
+        (reject_code::RejectCode::CELL_BACKLOGGED, true),
+        (reject_code::RejectCode::SHARD_BACKLOGGED, true),
+    ] {
+        for command in [
+            Command::BatchCreateOrders,
+            Command::BatchCancelOrders,
+            Command::BatchReplaceOrders,
+            Command::CreateOrder,
+            Command::CancelOrder,
+        ] {
+            let (url, _) = stand_in(vec![Script {
+                reject: Some(code),
+                ..serve()
+            }])
+            .await;
+            let mut gate_off = config(url);
+            gate_off.timer_gate = None;
+            let session = connect(gate_off).await.unwrap();
+            ready(&session).await;
+            let deadline = within(500);
+            let err = match command {
+                Command::BatchCreateOrders => session
+                    .batch_create_orders(&BatchCreateOrders::new(vec![order("b1")]), deadline)
+                    .await
+                    .err(),
+                Command::BatchCancelOrders => {
+                    let item = CancelItem {
+                        symbol_id: 7,
+                        order: OrderRef::Id(1),
+                    };
+                    session
+                        .batch_cancel_orders(&BatchCancelOrders::new(vec![item]), deadline)
+                        .await
+                        .err()
+                }
+                Command::BatchReplaceOrders => {
+                    let item = ReplaceItem {
+                        order: OrderRef::Id(1),
+                        qty: None,
+                        price: Some(order("b2").price),
+                    };
+                    session
+                        .batch_replace_orders(&BatchReplaceOrders::new(7, vec![item]), deadline)
+                        .await
+                        .err()
+                }
+                Command::CreateOrder => session.create_order(&order("b3"), deadline).await.err(),
+                _ => session
+                    .cancel_order(7, &OrderRef::Id(1), deadline)
+                    .await
+                    .err(),
+            }
+            .expect("refused");
+            let Error::TradeSession(TradeError::Rejected(reject)) = &err else {
+                panic!("{code:?} on {command} is not a refusal: {err:?}")
+            };
+            assert_eq!(
+                (reject.command, reject.code),
+                (command, RejectCode::from_raw(u16::from(code)))
+            );
+            let unknown = matches!(
+                command,
+                Command::BatchCreateOrders | Command::BatchCancelOrders
+            );
+            assert_eq!(
+                (err.mutation_outcome_unknown(), err.is_retryable()),
+                (unknown, retryable && !unknown),
+                "{code:?} on {command}: {err:?}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
     let cross = Script {
@@ -1500,7 +1580,7 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             true,
         ),
         // Not admitted while the engine is busy: nothing reserved, retry
-        // shortly, a batch included.
+        // shortly. A whole batch reads otherwise, as the test below checks.
         (
             reject_code::RejectCode::CELL_BACKLOGGED,
             Command::CreateOrder,
@@ -1510,12 +1590,6 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
         (
             reject_code::RejectCode::SHARD_BACKLOGGED,
             Command::CreateOrder,
-            false,
-            true,
-        ),
-        (
-            reject_code::RejectCode::SHARD_BACKLOGGED,
-            Command::BatchCreateOrders,
             false,
             true,
         ),
