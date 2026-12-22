@@ -2160,7 +2160,7 @@ impl Error {
                 code == auth_codes::TEMPORARILY_UNAVAILABLE
                     // Retryable by their contract whatever status carries them.
                     || (retryable_order_code(code)
-                        && self.answered_by(&[ORDERS_PACKAGE, "triggers.v1"]))
+                        && (self.service_is(ORDERS_PACKAGE) || self.service_is("triggers.v1")))
                     || ((code == order_codes::ACCOUNT_REPAIRING
                         || code == order_codes::REQUEST_DEADLINE_EXCEEDED
                         || code == order_codes::REQUEST_TIMESTAMP_AHEAD)
@@ -4290,12 +4290,20 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                     message: v.message.clone(),
                 })
                 .collect();
-            return Error::Api {
+            // Withdraw and internal transfers define a code of the same name
+            // with their own meaning: the orders one names its service, so
+            // only it is retryable whatever its status.
+            let origin = retryable_order_code(&code).then(|| ORDERS_SERVICE.to_owned());
+            let refusal = Error::Api {
                 message: fallback_message.clone(),
                 code,
                 metadata,
                 violations,
                 answer: None,
+            };
+            return match origin {
+                Some(service) => refusal.with_service(service),
+                None => refusal,
             };
         }
         #[cfg(feature = "withdraw")]
