@@ -17,6 +17,23 @@ pub(crate) fn require_id(operation: &str, field: &str, id: u64) -> crate::errors
     Ok(())
 }
 
+/// Refuse a batch reply without exactly one result per requested item: its
+/// results are matched to the items by position, and the call may have
+/// applied.
+pub(crate) fn require_result_count(
+    operation: &str,
+    results: usize,
+    items: usize,
+) -> crate::errors::Result<()> {
+    if results != items {
+        return Err(crate::errors::Error::response_contract(
+            operation,
+            format!("result count does not match the request: results={results} items={items}"),
+        ));
+    }
+    Ok(())
+}
+
 /// Refuse a reply whose required string ID is empty, the proto default of an
 /// absent field, as [`require_id`] refuses a numeric ID of 0.
 pub(crate) fn require_str_id(operation: &str, field: &str, id: &str) -> crate::errors::Result<()> {

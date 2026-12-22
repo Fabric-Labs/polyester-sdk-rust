@@ -13,6 +13,8 @@ mod batch_item_index;
 mod batch_items_answered_per_item;
 #[path = "batch_replace_status_errors/mod.rs"]
 mod batch_replace_status_errors;
+#[path = "batch_result_count/mod.rs"]
+mod batch_result_count;
 #[path = "blank_ids/mod.rs"]
 mod blank_ids;
 #[path = "cancel_checks_before_catalogs/mod.rs"]
@@ -4123,6 +4125,25 @@ async fn auth_me_error(script: fn() -> hardening_support::HttpScript) -> Error {
         .me()
         .await
         .expect_err("rejection must fail the call")
+}
+
+/// The answer to a batch create of one order: it was accepted.
+fn one_order_created() -> polyester::proto::orders::v1::BatchCreateOrdersResponse {
+    use polyester::proto::orders::v1::{
+        BatchCreateAccepted, BatchCreateOrdersResponse, BatchCreateResultItem,
+        batch_create_result_item::Outcome,
+    };
+    BatchCreateOrdersResponse {
+        results: vec![BatchCreateResultItem {
+            outcome: Some(Outcome::Accepted(Box::new(BatchCreateAccepted {
+                order_id: 42,
+                ..Default::default()
+            }))),
+            ..Default::default()
+        }],
+        accepted_count: 1,
+        ..Default::default()
+    }
 }
 
 fn json_body(status: u16, content_type: &str, body: &str) -> hardening_support::HttpScript {
@@ -9487,7 +9508,7 @@ async fn l2_raw_zero_bid_outside_the_requested_depth_is_refused() {
 async fn batch_create_refuses_item_subaccount_instead_of_using_default() {
     use polyester::Price;
     use polyester::models::{CreateOrderParams, CreateOrderType, CreateSide};
-    use polyester::proto::orders::v1::{BatchCreateOrdersRequest, BatchCreateOrdersResponse};
+    use polyester::proto::orders::v1::BatchCreateOrdersRequest;
     use std::sync::Mutex;
 
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -9498,7 +9519,7 @@ async fn batch_create_refuses_item_subaccount_instead_of_using_default() {
                 .lock()
                 .unwrap()
                 .push(BatchCreateOrdersRequest::decode_from_slice(&request.body).unwrap());
-            return connect_proto_ok(&BatchCreateOrdersResponse::default());
+            return connect_proto_ok(&one_order_created());
         }
         hardening_support::HttpScript::NotFound
     })
