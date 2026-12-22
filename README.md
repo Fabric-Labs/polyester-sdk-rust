@@ -4085,7 +4085,11 @@ good-till-cancelled limit orders.
   for a lost answer, a refusal whose code ends in `_OUTCOME_UNKNOWN`, and a
   batch refused with `UNAVAILABLE`: read the orders back, and resend a batch,
   modify or cancel-all with the same `correlation_id`, which the server keeps
-  as its idempotency identity. `Event::Disconnected` lists the correlation IDs
+  as its idempotency identity. It is also true for a whole batch create or
+  batch cancel refused with `PAIR_BACKLOGGED`, `CELL_BACKLOGGED` or
+  `SHARD_BACKLOGGED`, since other items may be in effect: resend the same
+  correlation ID and items within 90 seconds of the first attempt, otherwise
+  read the orders back. `Event::Disconnected` lists the correlation IDs
   a lost connection left unanswered.
 - **Events.** `Event::Order` (with `CancelReason`, including `CancelAllAfter`
   and `CancelOnDisconnect`, and the self-trade prevention reduction below),

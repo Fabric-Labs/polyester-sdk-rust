@@ -26,8 +26,10 @@
 //!
 //! - its acknowledgement, the method's `Ok` value;
 //! - [`TradeError::Rejected`]: the server refused it. A refusal whose code ends
-//!   in `_OUTCOME_UNKNOWN`, or a batch refused with `UNAVAILABLE`, may have
-//!   applied in part ([`Reject::outcome_unknown`]);
+//!   in `_OUTCOME_UNKNOWN`, a batch refused with `UNAVAILABLE`, or a batch
+//!   create or batch cancel refused with `PAIR_BACKLOGGED`, `CELL_BACKLOGGED`
+//!   or `SHARD_BACKLOGGED`, may have applied in part
+//!   ([`Reject::outcome_unknown`]);
 //! - [`TradeError::NotSent`]: refused locally, nothing reached the server;
 //! - [`TradeError::OutcomeUnknown`]: it was sent, and its answer was lost
 //!   because the connection ended or no answer came within
@@ -505,11 +507,15 @@ impl RejectCode {
     /// requests from accounts served with yours, so the command was not
     /// admitted (semantic version 3.8.0). Nothing was reserved and nothing
     /// changed: a definite refusal, retryable. Retry shortly, with backoff.
+    /// A whole batch create or batch cancel refused with it has an unknown
+    /// outcome instead ([`Reject::outcome_unknown`]).
     pub const CELL_BACKLOGGED: Self = Self(332);
     /// The exchange is busy with earlier requests from accounts served with
     /// yours, so the command was not admitted (semantic version 3.8.0).
     /// Nothing was reserved and nothing changed: a definite refusal,
-    /// retryable. Retry shortly, with backoff.
+    /// retryable. Retry shortly, with backoff. A whole batch create or batch
+    /// cancel refused with it has an unknown outcome instead
+    /// ([`Reject::outcome_unknown`]).
     pub const SHARD_BACKLOGGED: Self = Self(333);
     /// The market is listed but not open for trading (semantic version
     /// 3.8.0). The command was not processed: nothing was placed and nothing
@@ -1339,10 +1345,25 @@ pub struct Reject {
 impl Reject {
     /// Whether the command may have applied though refused: a code ending in
     /// `_OUTCOME_UNKNOWN`, or a batch refused with `UNAVAILABLE`, which may
-    /// follow the admission of some items.
+    /// follow the admission of some items. So may a whole batch create or
+    /// batch cancel refused with `PAIR_BACKLOGGED`, `CELL_BACKLOGGED` or
+    /// `SHARD_BACKLOGGED`.
     pub fn outcome_unknown(&self) -> bool {
         self.code.outcome_unknown()
             || (self.command.is_batch() && self.code == RejectCode::UNAVAILABLE)
+            || self.batch_backlogged()
+    }
+
+    /// A whole batch create or batch cancel refused as busy: other items may
+    /// be in effect. The same code refuses any other command outright.
+    fn batch_backlogged(&self) -> bool {
+        matches!(
+            self.command,
+            Command::BatchCreateOrders | Command::BatchCancelOrders
+        ) && matches!(
+            self.code.name().as_deref(),
+            Some("PAIR_BACKLOGGED" | "CELL_BACKLOGGED" | "SHARD_BACKLOGGED")
+        )
     }
 }
 

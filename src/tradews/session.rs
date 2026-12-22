@@ -903,6 +903,11 @@ impl TradeSender {
     /// client order ID repeated within the batch, or still retained, is
     /// rejected by the server for that item only, with
     /// `CONFLICT_DUPLICATE_CLIENT_ORDER_ID`.
+    ///
+    /// When the whole batch is refused with `PAIR_BACKLOGGED`,
+    /// `CELL_BACKLOGGED` or `SHARD_BACKLOGGED`, other items may be in effect:
+    /// resend the same correlation ID and items within 90 seconds of the first
+    /// attempt, otherwise read the orders back.
     pub async fn batch_create_orders(
         &self,
         batch: &BatchCreateOrders,
@@ -949,6 +954,11 @@ impl TradeSender {
     /// Cancels up to 50 orders. A lost answer, or a refusal with
     /// `UNAVAILABLE`, is an unknown outcome: resend the same
     /// [`BatchCancelOrders`] to request the rest.
+    ///
+    /// When the whole batch is refused with `PAIR_BACKLOGGED`,
+    /// `CELL_BACKLOGGED` or `SHARD_BACKLOGGED`, other items may be in effect:
+    /// resend the same correlation ID and items within 90 seconds of the first
+    /// attempt, otherwise read the orders back.
     pub async fn batch_cancel_orders(
         &self,
         batch: &BatchCancelOrders,
