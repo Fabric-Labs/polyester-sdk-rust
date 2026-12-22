@@ -4770,15 +4770,21 @@ apply Polyester API-key signatures by themselves.
 
 ## Lifecycle flow lists
 
-The public flow reads (`list_flows`, `get_flow`, `list_flows_by_tx`) return only flows a chain
-transaction started, and select an account by its smart account address only. A list that selects
-one (`account_selector`) returns the flows it owns and the transfers other accounts sent to it,
-such as a transfer from another user or sub-account, or a reward payout. Each row's
+The public flow lists (`list_flows`, `list_flows_by_tx`) return only flows that carry a chain
+transaction (`source_tx_hash`), and select an account by its smart account address only. A list
+that selects one (`account_selector`) returns the flows it owns and the transfers other accounts
+sent to it, such as a transfer from another user or sub-account, or a reward payout. Each row's
 `participation` says which: `owner` (its deposit, withdrawal, or a transfer it sent, including a
 move between its own Funding and Trading balances) or `recipient`. For a transfer, the
 counterparty is `destination_address` when the account sent it and `source_address` when it
 received it. `ListFlowsRequest::participation` narrows the list to one side; the server refuses it
 without a smart account address.
+
+`get_flow`, public too, reads one flow by its ID. It finds the flows that carry a chain
+transaction, and the flows the ledger settled without one: each transfer of an atomic batch
+between Trading accounts, or a single transfer whose Polyester Chain transaction is not observed
+yet. Any other flow without a chain transaction, such as a Trading withdrawal not yet sent to a
+chain, is not found: its account reads it with `get_account_flow`.
 
 Both flow lists read one time range of the flows' ordering time, `start_ms` to `end_ms`
 (inclusive, milliseconds since the epoch, UTC). Without an end they read up to now on the

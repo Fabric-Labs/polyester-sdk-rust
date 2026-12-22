@@ -2334,12 +2334,16 @@ impl LifecycleService {
         flows_list_from_proto(&resp)
     }
 
-    /// One lifecycle flow a chain transaction started, by flow ID: its
-    /// summary and its observed steps. A flow settled without one, such as a
-    /// transfer between Trading accounts or a Trading withdrawal not yet sent
-    /// to a chain, is not found: its account reads it with
-    /// [`Self::get_account_flow`]. A public read, sent unsigned: a client
-    /// without an API key can call it.
+    /// One lifecycle flow by flow ID: its summary and its observed steps. A
+    /// public read, sent unsigned: a client without an API key can call it.
+    ///
+    /// It finds the flows that carry a chain transaction (`source_tx_hash`),
+    /// and the flows the ledger settled without one: each transfer of an
+    /// atomic batch between Trading accounts, or a single transfer whose
+    /// Polyester Chain transaction is not observed yet. Any other flow without
+    /// a chain transaction, such as a Trading withdrawal not yet sent to a
+    /// chain, is not found: its account reads it with
+    /// [`Self::get_account_flow`].
     pub async fn get_flow(
         &self,
         flow_id: &str,

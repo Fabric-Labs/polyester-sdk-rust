@@ -47,6 +47,7 @@
 - The orders code `ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED` (342, HTTP 429) is a final `Error::Api`, not a retryable `Error::RateLimit`: eight other API keys already arm the account's cancel-all-after timers, so this key's was not armed, and retrying returns the same answer until one of those is disarmed.
 - Documentation: a repeated `request_id` on `triggers.batch_cancel` returns the original results for 90 seconds from the first attempt, not 2 minutes; after that a repeat is a new request.
 - Documentation: the paths in `BatchReplaceAdmissionItem::violations` and `BatchCreateResultItem::violations` name the item's field under its index in the request, for example `items[1].new_price_ticks` and `items[1].limit_gtc.price_ticks` (REST: `items[1].newPrice`). The comments said the index was left out. The values are unchanged.
+- Documentation: `lifecycle.get_flow` also finds the flows the ledger settled without a chain transaction, such as a transfer between Trading accounts. The docs said such a transfer is not found. `list_flows` and `list_flows_by_tx` still list only flows that carry a chain transaction.
 
 ## 0.34.0
 
