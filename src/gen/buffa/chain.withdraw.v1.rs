@@ -13886,7 +13886,7 @@ pub const __ERROR_DETAIL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
     is_wkt: false,
 };
 /// TradingWithdrawIntentPayload is the client-signed typed withdraw request.
-/// Account scope and backend intent ids are derived server-side.
+/// Polyester sets the account scope and the withdraw ID.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -14243,8 +14243,8 @@ pub const __TRADING_WITHDRAW_INTENT_PAYLOAD_JSON_ANY: ::buffa::type_registry::Js
     from_json: ::buffa::type_registry::any_from_json::<TradingWithdrawIntentPayload>,
     is_wkt: false,
 };
-/// CreateTradingWithdrawRequest creates or returns one durable backend-authorized
-/// Trading withdraw intent from typed protobuf fields and an API-key signature.
+/// CreateTradingWithdrawRequest creates or returns one authorized Trading
+/// withdrawal from typed protobuf fields and an API-key signature.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -36960,7 +36960,7 @@ pub mod __buffa {
             }
         }
         /// TradingWithdrawIntentPayload is the client-signed typed withdraw request.
-        /// Account scope and backend intent ids are derived server-side.
+        /// Polyester sets the account scope and the withdraw ID.
         #[derive(Clone, Debug, Default)]
         pub struct TradingWithdrawIntentPayloadView<'a> {
             /// Destination for funds leaving Trading.
@@ -37621,8 +37621,8 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// CreateTradingWithdrawRequest creates or returns one durable backend-authorized
-        /// Trading withdraw intent from typed protobuf fields and an API-key signature.
+        /// CreateTradingWithdrawRequest creates or returns one authorized Trading
+        /// withdrawal from typed protobuf fields and an API-key signature.
         #[derive(Clone, Debug, Default)]
         pub struct CreateTradingWithdrawRequestView<'a> {
             /// Client-signed withdraw details.

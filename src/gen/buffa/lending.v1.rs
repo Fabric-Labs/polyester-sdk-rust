@@ -23042,7 +23042,7 @@ pub struct SetAutoLendRequest {
     pub enabled: bool,
     /// Free balance to keep out of the pool, in units of the asset × 10^18;
     /// 0 supplies all of it. Required. Every U128 value, 0 to 2^128 - 1, is an
-    /// amount the engine accepts, so no range rule applies.
+    /// accepted amount, so no range rule applies.
     ///
     /// Field 5: `floor_e18`
     #[serde(
@@ -60013,7 +60013,7 @@ pub mod __buffa {
             pub enabled: bool,
             /// Free balance to keep out of the pool, in units of the asset × 10^18;
             /// 0 supplies all of it. Required. Every U128 value, 0 to 2^128 - 1, is an
-            /// amount the engine accepts, so no range rule applies.
+            /// accepted amount, so no range rule applies.
             ///
             /// Field 5: `floor_e18`
             pub floor_e18: ::buffa::MessageFieldView<
@@ -60435,7 +60435,7 @@ pub mod __buffa {
             }
             /// Free balance to keep out of the pool, in units of the asset × 10^18;
             /// 0 supplies all of it. Required. Every U128 value, 0 to 2^128 - 1, is an
-            /// amount the engine accepts, so no range rule applies.
+            /// accepted amount, so no range rule applies.
             ///
             /// Field 5: `floor_e18`
             #[must_use]

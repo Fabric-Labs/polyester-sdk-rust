@@ -210,16 +210,14 @@ pub enum LifecycleReason {
     /// step's transaction is the delivery. No Funding or Trading balance was
     /// credited; `destination_address` stays the deposit address.
     ZIPPER_DEPOSIT_DELIVERED_TO_WALLET = 106i32,
-    /// Ledger mirror rejected a command before it could be durably applied.
+    /// The transfer was refused before it was applied.
     LEDGER_MIRROR_REJECTED = 200i32,
-    /// Ledger settlement rejected the mirror command because the source account did
-    /// not have enough credits for the transfer.
+    /// The transfer was refused because the source account did not have enough
+    /// funds.
     LEDGER_MIRROR_TRANSFER_EXCEEDS_CREDITS = 201i32,
-    /// Ledger settlement reported that the transfer already exists for this mirror
-    /// command identity.
+    /// This transfer was already recorded.
     LEDGER_MIRROR_TRANSFER_EXISTS = 202i32,
-    /// Ledger settlement reported that the pending transfer referenced by the
-    /// command was not found.
+    /// The pending transfer this step refers to was not found.
     LEDGER_MIRROR_PENDING_TRANSFER_NOT_FOUND = 203i32,
     /// Ledger settlement reported that this transfer id is already marked failed.
     LEDGER_MIRROR_TRANSFER_ID_ALREADY_FAILED = 204i32,
@@ -869,8 +867,8 @@ impl ::buffa::Enumeration for FlowDomain {
         ]
     }
 }
-/// LifecycleSource identifies the subsystem that emitted a normalized fact or
-/// visible milestone.
+/// LifecycleSource identifies where a lifecycle fact or visible milestone came
+/// from.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
 pub enum LifecycleSource {
@@ -879,7 +877,8 @@ pub enum LifecycleSource {
     SOURCE_RELAYER = 1i32,
     /// Polyester Chain contract event or other chain-owned lifecycle fact.
     SOURCE_POLYESTER_CHAIN = 2i32,
-    /// Executor-owned lifecycle fact.
+    /// Fact reported by the execution of a withdrawal from Trading or of a Quick
+    /// Swap deposit refund.
     SOURCE_EXECUTOR = 3i32,
     /// Off-chain ledger posting or settlement fact.
     SOURCE_LEDGER = 4i32,
@@ -8720,10 +8719,13 @@ pub struct FlowStepView {
     pub polyester_chain_id: u32,
     /// Amount represented by this step in 18-decimal unified asset units. Steps
     /// may carry the actual net movement amount when fees have already been taken.
-    /// Unset on the step that pays out a deposit Zipper's compliance screening
-    /// rejected: `FLOW_STEP_REFUNDED`, Zipper's return of the deposit, and
-    /// `FLOW_STEP_FAILED` with `ZIPPER_COMPLIANCE_TRANSFERRED`. Zipper pays out
-    /// the deposit less its fees and does not report the amount it paid or the
+    /// Unset on the step that pays out a deposit Zipper never credited:
+    /// `FLOW_STEP_REFUNDED`, Zipper's return of the deposit, and
+    /// `FLOW_STEP_FAILED` with `ZIPPER_COMPLIANCE_TRANSFERRED`. A deposit is
+    /// returned after its compliance screening rejected it, or directly when it
+    /// could not be credited, for example a Quick Swap deposit that reached its
+    /// address after the address took its one deposit. Zipper pays out the
+    /// deposit less its fees and does not report the amount it paid or the
     /// fees, so the deposited amount on the flow's summary is not the amount
     /// paid.
     ///
@@ -10285,8 +10287,8 @@ pub struct FlowDetailView {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub observed_steps: ::buffa::alloc::vec::Vec<FlowStepView>,
-    /// True when this detail was served from live in-memory state rather than
-    /// historical terminal state.
+    /// True when this detail shows the flow's live state rather than its recorded
+    /// final state.
     ///
     /// Field 3: `from_live_state`
     #[serde(
@@ -19613,10 +19615,13 @@ pub mod __buffa {
             pub polyester_chain_id: u32,
             /// Amount represented by this step in 18-decimal unified asset units. Steps
             /// may carry the actual net movement amount when fees have already been taken.
-            /// Unset on the step that pays out a deposit Zipper's compliance screening
-            /// rejected: `FLOW_STEP_REFUNDED`, Zipper's return of the deposit, and
-            /// `FLOW_STEP_FAILED` with `ZIPPER_COMPLIANCE_TRANSFERRED`. Zipper pays out
-            /// the deposit less its fees and does not report the amount it paid or the
+            /// Unset on the step that pays out a deposit Zipper never credited:
+            /// `FLOW_STEP_REFUNDED`, Zipper's return of the deposit, and
+            /// `FLOW_STEP_FAILED` with `ZIPPER_COMPLIANCE_TRANSFERRED`. A deposit is
+            /// returned after its compliance screening rejected it, or directly when it
+            /// could not be credited, for example a Quick Swap deposit that reached its
+            /// address after the address took its one deposit. Zipper pays out the
+            /// deposit less its fees and does not report the amount it paid or the
             /// fees, so the deposited amount on the flow's summary is not the amount
             /// paid.
             ///
@@ -20696,10 +20701,13 @@ pub mod __buffa {
             }
             /// Amount represented by this step in 18-decimal unified asset units. Steps
             /// may carry the actual net movement amount when fees have already been taken.
-            /// Unset on the step that pays out a deposit Zipper's compliance screening
-            /// rejected: `FLOW_STEP_REFUNDED`, Zipper's return of the deposit, and
-            /// `FLOW_STEP_FAILED` with `ZIPPER_COMPLIANCE_TRANSFERRED`. Zipper pays out
-            /// the deposit less its fees and does not report the amount it paid or the
+            /// Unset on the step that pays out a deposit Zipper never credited:
+            /// `FLOW_STEP_REFUNDED`, Zipper's return of the deposit, and
+            /// `FLOW_STEP_FAILED` with `ZIPPER_COMPLIANCE_TRANSFERRED`. A deposit is
+            /// returned after its compliance screening rejected it, or directly when it
+            /// could not be credited, for example a Quick Swap deposit that reached its
+            /// address after the address took its one deposit. Zipper pays out the
+            /// deposit less its fees and does not report the amount it paid or the
             /// fees, so the deposited amount on the flow's summary is not the amount
             /// paid.
             ///
@@ -22298,8 +22306,8 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::FlowStepViewView<'a>,
             >,
-            /// True when this detail was served from live in-memory state rather than
-            /// historical terminal state.
+            /// True when this detail shows the flow's live state rather than its recorded
+            /// final state.
             ///
             /// Field 3: `from_live_state`
             pub from_live_state: bool,
@@ -22641,8 +22649,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().observed_steps
             }
-            /// True when this detail was served from live in-memory state rather than
-            /// historical terminal state.
+            /// True when this detail shows the flow's live state rather than its recorded
+            /// final state.
             ///
             /// Field 3: `from_live_state`
             #[must_use]

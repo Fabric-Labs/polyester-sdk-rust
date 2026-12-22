@@ -1322,6 +1322,10 @@ pub enum TelegramApprovalNotSentReason {
     /// PLACE_ORDER only: the order's send could not start in time, and the
     /// account holder then chose to stop tracking the order.
     SEND_NOT_STARTED = 2i32,
+    /// The approved trigger changed before the action was sent, so it was no
+    /// longer what was approved; nothing changed. A new request and a new
+    /// approval are needed to run the action.
+    TRIGGER_CHANGED_BEFORE_SEND = 3i32,
 }
 impl TelegramApprovalNotSentReason {
     ///Idiomatic alias for [`Self::REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -1333,6 +1337,9 @@ impl TelegramApprovalNotSentReason {
     ///Idiomatic alias for [`Self::SEND_NOT_STARTED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SendNotStarted: Self = Self::SEND_NOT_STARTED;
+    ///Idiomatic alias for [`Self::TRIGGER_CHANGED_BEFORE_SEND`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerChangedBeforeSend: Self = Self::TRIGGER_CHANGED_BEFORE_SEND;
 }
 impl ::core::default::Default for TelegramApprovalNotSentReason {
     fn default() -> Self {
@@ -1436,6 +1443,7 @@ impl ::buffa::Enumeration for TelegramApprovalNotSentReason {
             0i32 => ::core::option::Option::Some(Self::REASON_UNSPECIFIED),
             1i32 => ::core::option::Option::Some(Self::EXPIRED_BEFORE_SEND),
             2i32 => ::core::option::Option::Some(Self::SEND_NOT_STARTED),
+            3i32 => ::core::option::Option::Some(Self::TRIGGER_CHANGED_BEFORE_SEND),
             _ => ::core::option::Option::None,
         }
     }
@@ -1447,6 +1455,7 @@ impl ::buffa::Enumeration for TelegramApprovalNotSentReason {
             Self::REASON_UNSPECIFIED => "REASON_UNSPECIFIED",
             Self::EXPIRED_BEFORE_SEND => "EXPIRED_BEFORE_SEND",
             Self::SEND_NOT_STARTED => "SEND_NOT_STARTED",
+            Self::TRIGGER_CHANGED_BEFORE_SEND => "TRIGGER_CHANGED_BEFORE_SEND",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1458,11 +1467,19 @@ impl ::buffa::Enumeration for TelegramApprovalNotSentReason {
                 ::core::option::Option::Some(Self::EXPIRED_BEFORE_SEND)
             }
             "SEND_NOT_STARTED" => ::core::option::Option::Some(Self::SEND_NOT_STARTED),
+            "TRIGGER_CHANGED_BEFORE_SEND" => {
+                ::core::option::Option::Some(Self::TRIGGER_CHANGED_BEFORE_SEND)
+            }
             _ => ::core::option::Option::None,
         }
     }
     fn values() -> &'static [Self] {
-        &[Self::REASON_UNSPECIFIED, Self::EXPIRED_BEFORE_SEND, Self::SEND_NOT_STARTED]
+        &[
+            Self::REASON_UNSPECIFIED,
+            Self::EXPIRED_BEFORE_SEND,
+            Self::SEND_NOT_STARTED,
+            Self::TRIGGER_CHANGED_BEFORE_SEND,
+        ]
     }
 }
 /// BrokerAllowlistEvent is what happened to a broker vault payout address

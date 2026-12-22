@@ -2742,7 +2742,7 @@ pub const __BATCH_SIGN_PROTECTED_ACTIONS_RESPONSE_JSON_ANY: ::buffa::type_regist
     >,
     is_wkt: false,
 };
-/// RotateGuardSignerWalletRequest asks the backend to generate a replacement
+/// RotateGuardSignerWalletRequest asks Polyester to generate a replacement
 /// guard signer wallet and sign the on-chain rotation approval.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -2872,7 +2872,7 @@ pub const __ROTATE_GUARD_SIGNER_WALLET_REQUEST_JSON_ANY: ::buffa::type_registry:
     from_json: ::buffa::type_registry::any_from_json::<RotateGuardSignerWalletRequest>,
     is_wkt: false,
 };
-/// RotateGuardSignerWalletResponse returns the backend-generated replacement
+/// RotateGuardSignerWalletResponse returns the Polyester-generated replacement
 /// signer and the approval needed to submit signer rotation on-chain.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -8269,7 +8269,7 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// RotateGuardSignerWalletRequest asks the backend to generate a replacement
+        /// RotateGuardSignerWalletRequest asks Polyester to generate a replacement
         /// guard signer wallet and sign the on-chain rotation approval.
         #[derive(Clone, Debug, Default)]
         pub struct RotateGuardSignerWalletRequestView<'a> {
@@ -8552,7 +8552,7 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// RotateGuardSignerWalletResponse returns the backend-generated replacement
+        /// RotateGuardSignerWalletResponse returns the Polyester-generated replacement
         /// signer and the approval needed to submit signer rotation on-chain.
         #[derive(Clone, Debug, Default)]
         pub struct RotateGuardSignerWalletResponseView<'a> {

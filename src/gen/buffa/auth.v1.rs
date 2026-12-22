@@ -53621,8 +53621,8 @@ pub struct GetAddressBookViewRequest {
     )]
     pub limit: u32,
     /// Minimum revision observed in AddressBookViewInvalidated. When set, the
-    /// server waits for its local projection to reach this revision instead of
-    /// returning an older view.
+    /// server waits until the view reaches this revision instead of returning an
+    /// older view.
     ///
     /// Field 7: `minimum_view_revision`
     #[serde(
@@ -53837,7 +53837,7 @@ pub struct GetAddressBookViewResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub recent_destinations_truncated: bool,
-    /// Revision of the complete scope projection returned by this response.
+    /// Revision of the address-book view returned by this response.
     ///
     /// Field 7: `view_revision`
     #[serde(
@@ -57827,14 +57827,14 @@ pub struct AppConnectionRequest {
     pub client: ::buffa::MessageField<ConnectedAppClient>,
     /// OAuth scopes the app asks for. "account:read" lets the app read the
     /// account as the signed-in website does: balances, orders, trades and
-    /// account settings. "strategies:manage", which an app asks for only
-    /// together with "account:read": Build, test and propose trading bots, and
-    /// stop running bots. It can't deploy a bot or move funds. "orders:trade"
-    /// lets the app place, modify and cancel spot orders, including trigger
-    /// and one-cancels-the-other (OCO) orders. It can pause or resume triggers
-    /// and cancel all orders. This scope requires "account:read" and is available
-    /// only on /mcp/trade. Connected apps cannot withdraw, transfer funds or
-    /// change account security settings.
+    /// account settings. Where Trading Bots is available, an app can also ask for
+    /// "strategies:manage", only together with "account:read": build, test and
+    /// propose trading bots, and stop running bots. It can't deploy a bot or
+    /// move funds. "orders:trade" lets the app place, modify and cancel spot
+    /// orders, including trigger and one-cancels-the-other (OCO) orders. It can pause
+    /// or resume triggers and cancel all orders. This scope requires
+    /// "account:read" and is available only on /mcp/trade. Connected apps cannot
+    /// withdraw, transfer funds or change account security settings.
     ///
     /// Field 2: `scopes`
     #[serde(
@@ -153201,8 +153201,8 @@ pub mod __buffa {
             /// Field 6: `limit`
             pub limit: u32,
             /// Minimum revision observed in AddressBookViewInvalidated. When set, the
-            /// server waits for its local projection to reach this revision instead of
-            /// returning an older view.
+            /// server waits until the view reaches this revision instead of returning an
+            /// older view.
             ///
             /// Field 7: `minimum_view_revision`
             pub minimum_view_revision: u64,
@@ -153507,8 +153507,8 @@ pub mod __buffa {
                 self.0.reborrow().limit
             }
             /// Minimum revision observed in AddressBookViewInvalidated. When set, the
-            /// server waits for its local projection to reach this revision instead of
-            /// returning an older view.
+            /// server waits until the view reaches this revision instead of returning an
+            /// older view.
             ///
             /// Field 7: `minimum_view_revision`
             #[must_use]
@@ -153591,7 +153591,7 @@ pub mod __buffa {
             ///
             /// Field 6: `recent_destinations_truncated`
             pub recent_destinations_truncated: bool,
-            /// Revision of the complete scope projection returned by this response.
+            /// Revision of the address-book view returned by this response.
             ///
             /// Field 7: `view_revision`
             pub view_revision: u64,
@@ -154165,7 +154165,7 @@ pub mod __buffa {
             pub fn recent_destinations_truncated(&self) -> bool {
                 self.0.reborrow().recent_destinations_truncated
             }
-            /// Revision of the complete scope projection returned by this response.
+            /// Revision of the address-book view returned by this response.
             ///
             /// Field 7: `view_revision`
             #[must_use]
@@ -158771,14 +158771,14 @@ pub mod __buffa {
             >,
             /// OAuth scopes the app asks for. "account:read" lets the app read the
             /// account as the signed-in website does: balances, orders, trades and
-            /// account settings. "strategies:manage", which an app asks for only
-            /// together with "account:read": Build, test and propose trading bots, and
-            /// stop running bots. It can't deploy a bot or move funds. "orders:trade"
-            /// lets the app place, modify and cancel spot orders, including trigger
-            /// and one-cancels-the-other (OCO) orders. It can pause or resume triggers
-            /// and cancel all orders. This scope requires "account:read" and is available
-            /// only on /mcp/trade. Connected apps cannot withdraw, transfer funds or
-            /// change account security settings.
+            /// account settings. Where Trading Bots is available, an app can also ask for
+            /// "strategies:manage", only together with "account:read": build, test and
+            /// propose trading bots, and stop running bots. It can't deploy a bot or
+            /// move funds. "orders:trade" lets the app place, modify and cancel spot
+            /// orders, including trigger and one-cancels-the-other (OCO) orders. It can pause
+            /// or resume triggers and cancel all orders. This scope requires
+            /// "account:read" and is available only on /mcp/trade. Connected apps cannot
+            /// withdraw, transfer funds or change account security settings.
             ///
             /// Field 2: `scopes`
             pub scopes: ::buffa::RepeatedView<'a, &'a str>,
@@ -159248,14 +159248,14 @@ pub mod __buffa {
             }
             /// OAuth scopes the app asks for. "account:read" lets the app read the
             /// account as the signed-in website does: balances, orders, trades and
-            /// account settings. "strategies:manage", which an app asks for only
-            /// together with "account:read": Build, test and propose trading bots, and
-            /// stop running bots. It can't deploy a bot or move funds. "orders:trade"
-            /// lets the app place, modify and cancel spot orders, including trigger
-            /// and one-cancels-the-other (OCO) orders. It can pause or resume triggers
-            /// and cancel all orders. This scope requires "account:read" and is available
-            /// only on /mcp/trade. Connected apps cannot withdraw, transfer funds or
-            /// change account security settings.
+            /// account settings. Where Trading Bots is available, an app can also ask for
+            /// "strategies:manage", only together with "account:read": build, test and
+            /// propose trading bots, and stop running bots. It can't deploy a bot or
+            /// move funds. "orders:trade" lets the app place, modify and cancel spot
+            /// orders, including trigger and one-cancels-the-other (OCO) orders. It can pause
+            /// or resume triggers and cancel all orders. This scope requires
+            /// "account:read" and is available only on /mcp/trade. Connected apps cannot
+            /// withdraw, transfer funds or change account security settings.
             ///
             /// Field 2: `scopes`
             #[must_use]

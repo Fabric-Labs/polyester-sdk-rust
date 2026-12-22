@@ -1676,15 +1676,15 @@ pub const __GET_BALANCES_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry
 /// in between, the same step continues in the next update.
 ///
 /// After a move, a new epoch's Trading values can be older than the previous
-/// epoch's last ones: its owner may not have applied the latest transfers yet.
+/// epoch's last ones: the latest transfers may not be applied yet.
 /// Until its trading_applied_through_ts_ns reaches the last one you saw, the
 /// epoch is catching up, and its later updates apply those transfers.
 /// GetBalances waits, or fails with UNAVAILABLE, rather than answer such a
 /// cut below a Trading transfer the stream published in an earlier epoch,
-/// including one you never received. Right after a server restart it may not
-/// know every such transfer, so still count a transfer as applied only by a
-/// receipt in the current epoch: its leg, or a trading_applied_through_ts_ns
-/// at or past its ts_ns.
+/// including one you never received. After a service restart, it may not know
+/// every such transfer, so still count a transfer as applied only by a receipt
+/// in the current epoch: its leg, or a trading_applied_through_ts_ns at or past
+/// its ts_ns.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -12273,15 +12273,15 @@ pub mod __buffa {
         /// in between, the same step continues in the next update.
         ///
         /// After a move, a new epoch's Trading values can be older than the previous
-        /// epoch's last ones: its owner may not have applied the latest transfers yet.
+        /// epoch's last ones: the latest transfers may not be applied yet.
         /// Until its trading_applied_through_ts_ns reaches the last one you saw, the
         /// epoch is catching up, and its later updates apply those transfers.
         /// GetBalances waits, or fails with UNAVAILABLE, rather than answer such a
         /// cut below a Trading transfer the stream published in an earlier epoch,
-        /// including one you never received. Right after a server restart it may not
-        /// know every such transfer, so still count a transfer as applied only by a
-        /// receipt in the current epoch: its leg, or a trading_applied_through_ts_ns
-        /// at or past its ts_ns.
+        /// including one you never received. After a service restart, it may not know
+        /// every such transfer, so still count a transfer as applied only by a receipt
+        /// in the current epoch: its leg, or a trading_applied_through_ts_ns at or past
+        /// its ts_ns.
         #[derive(Clone, Debug, Default)]
         pub struct BalanceUpdateView<'a> {
             /// TRADING or FUNDING: which balances this update carries.

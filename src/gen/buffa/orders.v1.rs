@@ -1743,9 +1743,9 @@ pub enum ErrorCode {
     /// attached to an order that buys, whose exit sells. Nothing changed: unset
     /// the maximum price and send again.
     ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY = 329i32,
-    /// Markets on the same trading engine as this one are busy with earlier
-    /// requests from accounts served with yours, so this request was not
-    /// admitted and nothing was reserved. Retry shortly.
+    /// This market and others served with it are busy with earlier requests from
+    /// accounts served with yours, so this request was not admitted and nothing
+    /// was reserved. Retry shortly.
     ERROR_CODE_CELL_BACKLOGGED = 332i32,
     /// The exchange is busy with earlier requests from accounts served with
     /// yours, so this request was not admitted and nothing was reserved. Retry
@@ -1782,22 +1782,29 @@ pub enum ErrorCode {
     /// The TWAP's slice size variance is above 2000 basis points (20 %) of the
     /// even slice. The trigger was not placed and nothing changed.
     ERROR_CODE_TWAP_SIZE_VARIANCE_INVALID = 343i32,
-    /// The role, the API key's policy or the sub-account's policy does not allow
-    /// orders that may borrow, and the role is the one named: it does not hold
+    /// The caller's role does not allow orders that may borrow: it does not hold
     /// TRADE_MARGIN. The order was not placed. Answered for an order, an order
     /// preview and a batch create item that sets allow_borrow, even when the
-    /// balance covers the order. Retrying returns the same answer until the
-    /// role is granted TRADE_MARGIN, which is not possible yet: send the order
-    /// without allow_borrow.
+    /// balance covers the order. The role is asked before the API key's policy
+    /// and the sub-account's policy. The owner, admin and leveraged trader roles
+    /// hold TRADE_MARGIN, and a connected app never does. Retrying returns the
+    /// same answer until the caller's role holds it: send the order without
+    /// allow_borrow.
     ERROR_CODE_ROLE_MARGIN_TRADE_DENY = 347i32,
-    /// As ERROR_CODE_ROLE_MARGIN_TRADE_DENY, and the API key's policy is the one
-    /// named: the role holds TRADE_MARGIN and the key's policy does not.
-    /// Retrying returns the same answer until the key's policy holds it.
+    /// The API key's policy does not allow orders that may borrow: the caller's
+    /// role holds TRADE_MARGIN and the key's policy does not. The order was not
+    /// placed. Answered as ERROR_CODE_ROLE_MARGIN_TRADE_DENY is, for the same
+    /// requests. Only the main account's owner grants TRADE_MARGIN on a key's
+    /// policy. Retrying returns the same answer until the key's policy holds
+    /// it.
     ERROR_CODE_API_KEY_MARGIN_TRADE_DENY = 348i32,
-    /// As ERROR_CODE_ROLE_MARGIN_TRADE_DENY, and the sub-account's policy is the
-    /// one named: the role, and the API key's policy when a key places the
-    /// order, hold TRADE_MARGIN and the sub-account's policy does not. Retrying
-    /// returns the same answer until the sub-account's policy holds it.
+    /// The sub-account's policy does not allow orders that may borrow: the
+    /// caller's role, and the API key's policy when a key places the order, hold
+    /// TRADE_MARGIN and the sub-account's policy does not. The order was not
+    /// placed. Answered as ERROR_CODE_ROLE_MARGIN_TRADE_DENY is, for the same
+    /// requests. Only the main account's owner grants TRADE_MARGIN on a
+    /// sub-account's policy. Retrying returns the same answer until the
+    /// sub-account's policy holds it.
     ERROR_CODE_POLICY_MARGIN_TRADE_DENY = 349i32,
     /// The asset the order would pay with cannot be borrowed: it is not offered
     /// for borrowing. Answered for an order, an order preview and a batch create
@@ -7568,10 +7575,12 @@ pub struct OrderIntent {
     /// A caller without TRADE_MARGIN is refused with
     /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
     /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY, even when the balance covers the
-    /// order. No role holds TRADE_MARGIN yet (the main account's owner can grant
-    /// it on sub-account and standard API-key policies, but the caller's role
-    /// must hold it too), so today every order, order preview and batch create
-    /// item that sets this is refused with ERROR_CODE_ROLE_MARGIN_TRADE_DENY.
+    /// order. The caller's role must hold it: the owner, admin and leveraged
+    /// trader roles do, for a signed-in session and for an API key, and a
+    /// connected app never holds it. An API key's policy must hold it too, and
+    /// so must the sub-account's policy when the order is for a sub-account:
+    /// only the main account's owner grants it there, on sub-account and
+    /// standard API-key policies.
     /// For a caller that holds TRADE_MARGIN, an order the balance does not cover
     /// is refused, never placed as a cash order: with
     /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
@@ -24157,7 +24166,7 @@ pub struct CancelOrderListRequest {
     pub order_list_id: u64,
     /// True checks the cancel without making it: the response's
     /// `dry_run_result` says what the same request would do now, and nothing
-    /// is canceled, fenced or released. Default false. A dry run is charged to
+    /// is canceled, blocked or released. Default false. A dry run is charged to
     /// the account's trading read budget, never its cancel budget, and needs
     /// only the spot read action; a refusal the cancel itself would get, the
     /// trade action's included, is reported in `dry_run_result` with the same
@@ -24681,10 +24690,9 @@ pub const __CANCEL_ORDER_LIST_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAny
     from_json: ::buffa::type_registry::any_from_json::<CancelOrderListResponse>,
     is_wkt: false,
 };
-/// Read-only Orders API (open orders and historical orders).
-/// Separate from write surface to allow independent evolution/versioning.
-/// Shared enums (Side, OrderType, TimeInForce, SelfTradePreventionMode,
-/// FeeAsset) are imported from orders.proto.
+/// Read-only Orders API for open and historical orders. It uses the same Side,
+/// OrderType, TimeInForce, SelfTradePreventionMode and FeeAsset values as the
+/// Orders API.
 ///
 /// OrderStatus describes the order's execution lifecycle state on read surfaces.
 /// CreateOrder acknowledges admission without returning execution status.
@@ -33514,7 +33522,8 @@ pub mod get_user_trades_request {
 #[serde(default)]
 pub struct GetUserTradesResponse {
     /// Trades ordered by timestamp, symbol, match and physical order, descending.
-    /// Projection is eventual: an empty page is not proof of order-state reconciliation.
+    /// New trades can take a moment to appear, so an empty page does not prove
+    /// that an order had no fills.
     ///
     /// Field 1: `trades`
     #[serde(
@@ -39981,10 +39990,12 @@ pub mod __buffa {
             /// A caller without TRADE_MARGIN is refused with
             /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
             /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY, even when the balance covers the
-            /// order. No role holds TRADE_MARGIN yet (the main account's owner can grant
-            /// it on sub-account and standard API-key policies, but the caller's role
-            /// must hold it too), so today every order, order preview and batch create
-            /// item that sets this is refused with ERROR_CODE_ROLE_MARGIN_TRADE_DENY.
+            /// order. The caller's role must hold it: the owner, admin and leveraged
+            /// trader roles do, for a signed-in session and for an API key, and a
+            /// connected app never holds it. An API key's policy must hold it too, and
+            /// so must the sub-account's policy when the order is for a sub-account:
+            /// only the main account's owner grants it there, on sub-account and
+            /// standard API-key policies.
             /// For a caller that holds TRADE_MARGIN, an order the balance does not cover
             /// is refused, never placed as a cash order: with
             /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
@@ -41098,10 +41109,12 @@ pub mod __buffa {
             /// A caller without TRADE_MARGIN is refused with
             /// ERROR_CODE_ROLE_MARGIN_TRADE_DENY, ERROR_CODE_API_KEY_MARGIN_TRADE_DENY or
             /// ERROR_CODE_POLICY_MARGIN_TRADE_DENY, even when the balance covers the
-            /// order. No role holds TRADE_MARGIN yet (the main account's owner can grant
-            /// it on sub-account and standard API-key policies, but the caller's role
-            /// must hold it too), so today every order, order preview and batch create
-            /// item that sets this is refused with ERROR_CODE_ROLE_MARGIN_TRADE_DENY.
+            /// order. The caller's role must hold it: the owner, admin and leveraged
+            /// trader roles do, for a signed-in session and for an API key, and a
+            /// connected app never holds it. An API key's policy must hold it too, and
+            /// so must the sub-account's policy when the order is for a sub-account:
+            /// only the main account's owner grants it there, on sub-account and
+            /// standard API-key policies.
             /// For a caller that holds TRADE_MARGIN, an order the balance does not cover
             /// is refused, never placed as a cash order: with
             /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
@@ -63826,7 +63839,7 @@ pub mod __buffa {
             pub order_list_id: u64,
             /// True checks the cancel without making it: the response's
             /// `dry_run_result` says what the same request would do now, and nothing
-            /// is canceled, fenced or released. Default false. A dry run is charged to
+            /// is canceled, blocked or released. Default false. A dry run is charged to
             /// the account's trading read budget, never its cancel budget, and needs
             /// only the spot read action; a refusal the cancel itself would get, the
             /// trade action's included, is reported in `dry_run_result` with the same
@@ -64124,7 +64137,7 @@ pub mod __buffa {
             }
             /// True checks the cancel without making it: the response's
             /// `dry_run_result` says what the same request would do now, and nothing
-            /// is canceled, fenced or released. Default false. A dry run is charged to
+            /// is canceled, blocked or released. Default false. A dry run is charged to
             /// the account's trading read budget, never its cancel budget, and needs
             /// only the spot read action; a refusal the cancel itself would get, the
             /// trade action's included, is reported in `dry_run_result` with the same
@@ -75559,7 +75572,8 @@ pub mod __buffa {
         #[derive(Clone, Debug, Default)]
         pub struct GetUserTradesResponseView<'a> {
             /// Trades ordered by timestamp, symbol, match and physical order, descending.
-            /// Projection is eventual: an empty page is not proof of order-state reconciliation.
+            /// New trades can take a moment to appear, so an empty page does not prove
+            /// that an order had no fills.
             ///
             /// Field 1: `trades`
             pub trades: ::buffa::RepeatedView<
@@ -75882,7 +75896,8 @@ pub mod __buffa {
                 self.0.into_bytes()
             }
             /// Trades ordered by timestamp, symbol, match and physical order, descending.
-            /// Projection is eventual: an empty page is not proof of order-state reconciliation.
+            /// New trades can take a moment to appear, so an empty page does not prove
+            /// that an order had no fills.
             ///
             /// Field 1: `trades`
             #[must_use]
