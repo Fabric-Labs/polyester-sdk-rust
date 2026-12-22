@@ -173,10 +173,7 @@ async fn client_on(with_result: bool, wire: WireFormat) -> (Client, MockHttpServ
     let record = sent.clone();
     let http = MockHttpServer::spawn(move |req| {
         // The format the request came in, which its answer takes too.
-        let wire = match req.header("content-type") {
-            Some("application/json") => WireFormat::Json,
-            _ => WireFormat::Binary,
-        };
+        let wire = req.wire_format();
         let dry = |dry_run: bool| -> buffa::MessageField<ProtoDryRunResult> {
             if dry_run && with_result {
                 proto_result().into()

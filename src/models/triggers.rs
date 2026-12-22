@@ -744,6 +744,8 @@ pub struct CancelAllTriggersOpts {
     /// counted.
     pub trigger_types: Vec<CreateTriggerType>,
     /// Return the number of matching triggers without canceling any.
+    /// A dry run is always sent as JSON, whatever the client's
+    /// [`crate::transport::WireFormat`].
     pub dry_run: bool,
     /// Idempotency key: 1 to 64 letters, digits, `.`, `_`, `:`, `/` or `-`.
     /// A supplied key is sent exactly as given, never trimmed or replaced;

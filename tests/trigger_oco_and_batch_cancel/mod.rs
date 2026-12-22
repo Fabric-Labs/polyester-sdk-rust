@@ -208,6 +208,8 @@ async fn server(wire: WireFormat) -> Server {
             )
         }
         CANCEL_ALL => {
+            // A dry run comes in as JSON on either wire.
+            let wire = req.wire_format();
             let sent: CancelAllTriggersRequest = request(wire, &req.body);
             let status = if sent.dry_run {
                 cancel_all_triggers_response::Status::DRY_RUN

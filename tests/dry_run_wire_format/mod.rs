@@ -59,6 +59,26 @@ impl Sent {
     }
 }
 
+/// A client of `http` on `wire`.
+fn client(http: &MockHttpServer, wire: WireFormat) -> Client {
+    let client = Client::new(Config {
+        api_url: Some(http.base_url()),
+        api_key_id: Some("ak_test".into()),
+        api_private_key: Some(TEST_KEY.into()),
+        hydrate_catalogs: false,
+        wire_format: wire,
+        ..Default::default()
+    })
+    .expect("client");
+    client
+        .catalogs
+        .hydrate_spot_config_json(json!({
+            "pairs": [{"symbol": "BTC-USDT", "symbol_id": 1, "base_quantity_scale": 8}]
+        }))
+        .expect("catalog");
+    client
+}
+
 /// A client on `wire` whose server is older than `dry_run`: it refuses a JSON
 /// request that names the field, as the API does, and any other request with
 /// a refusal of its own.
@@ -90,22 +110,7 @@ async fn old_server(wire: WireFormat) -> (Client, MockHttpServer, Arc<Mutex<Vec<
         }
     })
     .await;
-    let client = Client::new(Config {
-        api_url: Some(http.base_url()),
-        api_key_id: Some("ak_test".into()),
-        api_private_key: Some(TEST_KEY.into()),
-        hydrate_catalogs: false,
-        wire_format: wire,
-        ..Default::default()
-    })
-    .expect("client");
-    client
-        .catalogs
-        .hydrate_spot_config_json(json!({
-            "pairs": [{"symbol": "BTC-USDT", "symbol_id": 1, "base_quantity_scale": 8}]
-        }))
-        .expect("catalog");
-    (client, http, sent)
+    (client(&http, wire), http, sent)
 }
 
 /// Each of [`PATHS`]' calls, as a dry run or not, and the error it returned.
@@ -230,6 +235,40 @@ async fn a_dry_run_an_older_server_refuses_is_surfaced_and_not_retried() {
         assert!(!err.is_retryable(), "{path}");
         assert!(!err.mutation_outcome_unknown(), "{path}");
     }
+}
+
+/// A refusal of its own that a server which knows `dry_run` gives, here a
+/// trigger modification's about an unknown field, keeps its code and message.
+#[tokio::test]
+async fn a_typed_refusal_of_a_dry_run_keeps_its_code_and_message() {
+    const MESSAGE: &str = "The trigger modification names an unknown field.";
+    let http = MockHttpServer::spawn(|_| HttpScript::Raw {
+        status: 400,
+        headers: vec![("Content-Type".into(), "application/json".into())],
+        body: json!({
+            "code": "invalid_argument",
+            "message": MESSAGE,
+            "details": [{
+                "type": "orders.v1.ErrorDetail",
+                "value": "CIQC",
+                "debug": {"code": "ERROR_CODE_TRIGGER_PATCH_FIELD_UNKNOWN"},
+            }],
+        })
+        .to_string()
+        .into_bytes(),
+    })
+    .await;
+    let err = client(&http, WireFormat::Binary)
+        .triggers
+        .preview_modify(modify_trigger())
+        .await
+        .unwrap_err();
+    let Error::Api { code, message, .. } = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(code, "ERROR_CODE_TRIGGER_PATCH_FIELD_UNKNOWN");
+    assert!(message.contains(MESSAGE), "{message}");
+    assert!(!message.contains("dry run"), "{message}");
 }
 
 /// Every generated request with a `dry_run` field is one [`PATHS`] covers: a
