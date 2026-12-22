@@ -1841,7 +1841,8 @@ pub struct DryRunResult {
     /// does not make it false.
     pub admissible: bool,
     /// The refusal a submit would receive, with the same code; `None` when
-    /// `admissible` is true.
+    /// `admissible` is true. A code this SDK does not know reads as
+    /// `ERROR_CODE_UNSPECIFIED`.
     pub rejection: Option<OrderErrorDetail>,
     /// When the evaluation ran, as epoch milliseconds.
     pub evaluated_at_ms: i64,
@@ -1869,8 +1870,8 @@ pub struct DryRunResult {
     /// return that request's result and change nothing.
     pub replays_earlier_request: bool,
     /// For an order modify, the action the modification would take:
-    /// `amended`, `replaced`, `""` when not admissible, or
-    /// `UNKNOWN(<number>)`.
+    /// `amended`, `replaced`, or `""` when not admissible or for an action
+    /// this SDK does not know.
     pub modify_action: String,
 }
 
@@ -1897,8 +1898,8 @@ pub struct DryRunHold {
 pub struct DryRunOrderEffect {
     /// The order's public ID (`ord_`).
     pub order_id: String,
-    /// `amended`, `replaced`, `canceled`, `ends_at_filled_quantity`, `""`
-    /// when unset, or `UNKNOWN(<number>)`.
+    /// `amended`, `replaced`, `canceled`, `ends_at_filled_quantity`, or `""`
+    /// when unset or for an effect this SDK does not know.
     pub effect: String,
 }
 
@@ -1909,11 +1910,12 @@ pub struct DryRunTriggerEffect {
     /// which does not exist yet.
     pub trigger_id: String,
     /// `ends`, `moves_to_replacement`, `replaced`, `kept`, `changed`,
-    /// `paused`, `resumed`, `installed`, `""` when unset, or
-    /// `UNKNOWN(<number>)`.
+    /// `paused`, `resumed`, `installed`, or `""` when unset or for an effect
+    /// this SDK does not know.
     pub effect: String,
     /// The attached leg's kind: `take_profit`, `stop_loss` or
-    /// `trailing_stop`; `""` for a standalone trigger.
+    /// `trailing_stop`; `""` for a standalone trigger or a kind this SDK does
+    /// not know.
     pub leg: String,
     /// The effect happens only if the order is still unfilled when the
     /// submit applies.
@@ -1929,11 +1931,12 @@ pub struct DryRunTriggerEffect {
 /// An attached leg the request declares that a submit would never place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DryRunUnplacedLeg {
-    /// `take_profit`, `stop_loss`, `trailing_stop`, `""` when unset, or
-    /// `UNKNOWN(<number>)`.
+    /// `take_profit`, `stop_loss`, `trailing_stop`, or `""` when unset or for
+    /// a leg this SDK does not know.
     pub leg: String,
     /// Why a submit would never place it: the code a submit refusing it
-    /// returns, as every order path names one (`ERROR_CODE_MIN_QTY`).
+    /// returns, as every order path names one (`ERROR_CODE_MIN_QTY`). A code
+    /// this SDK does not know reads as `ERROR_CODE_UNSPECIFIED`.
     pub code: String,
 }
 
@@ -1943,10 +1946,11 @@ pub struct DryRunUnplacedLeg {
 pub struct MarketCheck {
     /// What is checked: `price_band`, `post_only_cross`,
     /// `fok_visible_liquidity`, `peg_price`, `trailing_exit_bid`,
-    /// `trigger_state`, `""` when unset, or `UNKNOWN(<number>)`.
+    /// `trigger_state`, or `""` when unset or for a check this SDK does not
+    /// know.
     pub kind: String,
-    /// `passed`, `at_risk`, `refused`, `not_checked`, `""` when unset, or
-    /// `UNKNOWN(<number>)`.
+    /// `passed`, `at_risk`, `refused`, `not_checked`, or `""` when unset or
+    /// for a result this SDK does not know.
     pub result: String,
     /// The price the check used: the band limit or the best opposite price.
     /// `None` when `result` is `not_checked`.
