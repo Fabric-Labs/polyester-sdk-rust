@@ -54,6 +54,26 @@ pub struct SubAccountsList {
     /// included, so it can exceed the number listed; 0 when the server
     /// sends none.
     pub total_created: u32,
+    /// How many sub-accounts the caller's main account may create, and how
+    /// many count against that. `None` for an API key scoped to a
+    /// sub-account, and while the server cannot read the limit: creating a
+    /// sub-account can still succeed then.
+    pub subaccount_limit: Option<SubAccountLimit>,
+}
+
+/// How many sub-accounts a main account may create for itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SubAccountLimit {
+    /// The most sub-accounts the main account may have. It grows with its VIP
+    /// level, and can be higher or lower for some main accounts. At or below
+    /// `used`, creating another one fails with
+    /// `AUTH_SUBACCOUNT_LIMIT_REACHED`; existing sub-accounts are never
+    /// affected, even when the limit falls below `used`.
+    pub limit: u32,
+    /// The sub-accounts counted against the limit: those the main account
+    /// created for itself, disabled ones included. Sub-accounts created for
+    /// strategy bots do not count.
+    pub used: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]

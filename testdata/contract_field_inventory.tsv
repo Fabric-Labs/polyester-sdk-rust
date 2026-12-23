@@ -91,7 +91,9 @@ auth.v1.ListSubaccountEventsResponse.events	covered	SubAccountActivityList.event
 auth.v1.ListSubaccountEventsResponse.next_page_token	covered	SubAccountActivityList.next_page_token
 auth.v1.ListSubaccountsResponse.subaccounts	covered	SubAccountsList.subaccounts
 auth.v1.ListSubaccountsResponse.total_created	covered	SubAccountsList.total_created
-auth.v1.ListSubaccountsResponse.subaccount_limit	omitted	not wrapped yet: the sub-account list does not carry the limit
+auth.v1.ListSubaccountsResponse.subaccount_limit	covered	SubAccountsList.subaccount_limit
+auth.v1.SubaccountLimit.limit	covered	SubAccountLimit.limit
+auth.v1.SubaccountLimit.used	covered	SubAccountLimit.used
 auth.v1.LoginWithWalletRequest.installation_id	omitted	wallet login is outside the API-key SDK surface
 auth.v1.LoginWithWalletRequest.ip	omitted	wallet login is outside the API-key SDK surface
 auth.v1.LoginWithWalletRequest.message	omitted	wallet login is outside the API-key SDK surface
