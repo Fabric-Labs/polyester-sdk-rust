@@ -13191,6 +13191,7 @@ pub const __HEATMAP_LEVELS_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
 /// Arrays are aligned by index and prices are sorted ascending for both sides:
 /// - price_ticks\[i\] \<-\> qty_scaled\[i\]
 /// Delete semantics: qty_scaled\[i\] = 0 means delete level at price_ticks\[i\].
+/// In a HeatmapLiveBucket the levels are the whole view and not changes.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -14056,7 +14057,11 @@ pub struct HeatmapLiveBucket {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub is_final: bool,
-    /// Sparse bid-side level changes represented by this bucket.
+    /// Bid levels of the order book as this bucket leaves it, within the stored
+    /// depth, or the request's depth limit where it has one. This is the whole
+    /// view, not changes to an earlier bucket: do not carry levels over from
+    /// another bucket or payload. A quantity of zero means that the level is
+    /// empty; not every level that emptied is listed.
     ///
     /// Field 5: `bids`
     #[serde(
@@ -14064,7 +14069,11 @@ pub struct HeatmapLiveBucket {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub bids: ::buffa::MessageField<HeatmapDeltaLevels>,
-    /// Sparse ask-side level changes represented by this bucket.
+    /// Ask levels of the order book as this bucket leaves it, within the stored
+    /// depth, or the request's depth limit where it has one. This is the whole
+    /// view, not changes to an earlier bucket: do not carry levels over from
+    /// another bucket or payload. A quantity of zero means that the level is
+    /// empty; not every level that emptied is listed.
     ///
     /// Field 6: `asks`
     #[serde(
@@ -14431,13 +14440,20 @@ pub const __HEATMAP_LIVE_BUCKET_JSON_ANY: ::buffa::type_registry::JsonAnyEntry =
 /// HeatmapDeltaChain is the historical payload for all intervals.
 /// Reconstruct by applying deltas over base_keyframe, oldest first: set each
 /// listed level's quantity, and delete it when the quantity is zero. After each
-/// bucket the result is exactly the top-N levels per side of the requested
-/// depth and quantity mode, the same at every page limit. No further clipping
-/// is needed.
+/// bucket the result is the top-N levels per side of the requested depth and
+/// quantity mode. Every page limit returns the same buckets with the same
+/// levels, except that the deepest levels of a side can be wrong or differ
+/// between page limits. No further clipping is needed.
+/// Updates can be missing from the history. A level they changed can then stay
+/// wrong until a later stored book snapshot shows the difference and a bucket
+/// with changes, the snapshot's own or a later one, returns the correction. On a
+/// quiet market that can take long, and that bucket can lie after the end of the
+/// requested window.
 /// - CLOSE: the order book at the bucket's close. It equals the base_keyframe
 ///   of a chain anchored at that bucket.
 /// - PEAK: each price's highest quantity during the bucket, among the prices
-///   that held liquidity during it.
+///   that held liquidity during it. After missing updates, the quantity can be
+///   too low.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -14665,6 +14681,8 @@ pub struct GetOrderbookHeatmapResponse {
     )]
     pub last_persisted_ts_sec: u64,
     /// Book sequence anchor for realtime continuation; apply live updates where book_seq_end is greater than this value.
+    /// It is the end of the stored history and does not include `live_bucket`.
+    /// Zero with `has_live_anchor` true means that every live update applies.
     ///
     /// Field 6: `live_from_book_seq_end`
     #[serde(
@@ -14674,7 +14692,8 @@ pub struct GetOrderbookHeatmapResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub live_from_book_seq_end: u64,
-    /// True when live_from_book_seq_end is available and can be used as a realtime continuation anchor.
+    /// True when live_from_book_seq_end can be used as a realtime continuation
+    /// anchor, also when it is zero.
     ///
     /// Field 7: `has_live_anchor`
     #[serde(
@@ -14684,7 +14703,8 @@ pub struct GetOrderbookHeatmapResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub has_live_anchor: bool,
-    /// Opaque cursor for the next page. Empty when no more results exist.
+    /// Opaque cursor for the next page. Empty when no more results exist. A page
+    /// can hold fewer delta buckets than `limit` and still have a next page.
     ///
     /// Field 8: `next_page_token`
     #[serde(
@@ -14716,6 +14736,11 @@ pub struct GetOrderbookHeatmapResponse {
     pub quantity_mode: ::buffa::EnumValue<HeatmapQuantityMode>,
     /// Optional latest live bucket for the requested interval and depth.
     /// Present only when it is newer than the historical anchor and its quantity semantics match quantity_mode.
+    /// It can arrive again as a live update: keep the payload with the highest
+    /// `book_seq_end` per `ts_sec`. At an equal `book_seq_end`, a final bucket
+    /// replaces an open one.
+    /// A level with quantity zero is empty and does not count towards the requested
+    /// depth, so a side can list more entries than that depth.
     ///
     /// Field 12: `live_bucket`
     #[serde(
@@ -33836,6 +33861,7 @@ pub mod __buffa {
         /// Arrays are aligned by index and prices are sorted ascending for both sides:
         /// - price_ticks\[i\] \<-\> qty_scaled\[i\]
         /// Delete semantics: qty_scaled\[i\] = 0 means delete level at price_ticks\[i\].
+        /// In a HeatmapLiveBucket the levels are the whole view and not changes.
         #[derive(Clone, Debug, Default)]
         pub struct HeatmapDeltaLevelsView<'a> {
             /// Price levels in quote units scaled by 1e9.
@@ -35324,13 +35350,21 @@ pub mod __buffa {
             ///
             /// Field 4: `is_final`
             pub is_final: bool,
-            /// Sparse bid-side level changes represented by this bucket.
+            /// Bid levels of the order book as this bucket leaves it, within the stored
+            /// depth, or the request's depth limit where it has one. This is the whole
+            /// view, not changes to an earlier bucket: do not carry levels over from
+            /// another bucket or payload. A quantity of zero means that the level is
+            /// empty; not every level that emptied is listed.
             ///
             /// Field 5: `bids`
             pub bids: ::buffa::MessageFieldView<
                 super::super::__buffa::view::HeatmapDeltaLevelsView<'a>,
             >,
-            /// Sparse ask-side level changes represented by this bucket.
+            /// Ask levels of the order book as this bucket leaves it, within the stored
+            /// depth, or the request's depth limit where it has one. This is the whole
+            /// view, not changes to an earlier bucket: do not carry levels over from
+            /// another bucket or payload. A quantity of zero means that the level is
+            /// empty; not every level that emptied is listed.
             ///
             /// Field 6: `asks`
             pub asks: ::buffa::MessageFieldView<
@@ -35924,7 +35958,11 @@ pub mod __buffa {
             pub fn is_final(&self) -> bool {
                 self.0.reborrow().is_final
             }
-            /// Sparse bid-side level changes represented by this bucket.
+            /// Bid levels of the order book as this bucket leaves it, within the stored
+            /// depth, or the request's depth limit where it has one. This is the whole
+            /// view, not changes to an earlier bucket: do not carry levels over from
+            /// another bucket or payload. A quantity of zero means that the level is
+            /// empty; not every level that emptied is listed.
             ///
             /// Field 5: `bids`
             #[must_use]
@@ -35935,7 +35973,11 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().bids
             }
-            /// Sparse ask-side level changes represented by this bucket.
+            /// Ask levels of the order book as this bucket leaves it, within the stored
+            /// depth, or the request's depth limit where it has one. This is the whole
+            /// view, not changes to an earlier bucket: do not carry levels over from
+            /// another bucket or payload. A quantity of zero means that the level is
+            /// empty; not every level that emptied is listed.
             ///
             /// Field 6: `asks`
             #[must_use]
@@ -36018,13 +36060,20 @@ pub mod __buffa {
         /// HeatmapDeltaChain is the historical payload for all intervals.
         /// Reconstruct by applying deltas over base_keyframe, oldest first: set each
         /// listed level's quantity, and delete it when the quantity is zero. After each
-        /// bucket the result is exactly the top-N levels per side of the requested
-        /// depth and quantity mode, the same at every page limit. No further clipping
-        /// is needed.
+        /// bucket the result is the top-N levels per side of the requested depth and
+        /// quantity mode. Every page limit returns the same buckets with the same
+        /// levels, except that the deepest levels of a side can be wrong or differ
+        /// between page limits. No further clipping is needed.
+        /// Updates can be missing from the history. A level they changed can then stay
+        /// wrong until a later stored book snapshot shows the difference and a bucket
+        /// with changes, the snapshot's own or a later one, returns the correction. On a
+        /// quiet market that can take long, and that bucket can lie after the end of the
+        /// requested window.
         /// - CLOSE: the order book at the bucket's close. It equals the base_keyframe
         ///   of a chain anchored at that bucket.
         /// - PEAK: each price's highest quantity during the bucket, among the prices
-        ///   that held liquidity during it.
+        ///   that held liquidity during it. After missing updates, the quantity can be
+        ///   too low.
         #[derive(Clone, Debug, Default)]
         pub struct HeatmapDeltaChainView<'a> {
             /// Top-N order book from which to apply the returned deltas, from strictly
@@ -36435,14 +36484,18 @@ pub mod __buffa {
             /// Field 5: `last_persisted_ts_sec`
             pub last_persisted_ts_sec: u64,
             /// Book sequence anchor for realtime continuation; apply live updates where book_seq_end is greater than this value.
+            /// It is the end of the stored history and does not include `live_bucket`.
+            /// Zero with `has_live_anchor` true means that every live update applies.
             ///
             /// Field 6: `live_from_book_seq_end`
             pub live_from_book_seq_end: u64,
-            /// True when live_from_book_seq_end is available and can be used as a realtime continuation anchor.
+            /// True when live_from_book_seq_end can be used as a realtime continuation
+            /// anchor, also when it is zero.
             ///
             /// Field 7: `has_live_anchor`
             pub has_live_anchor: bool,
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist. A page
+            /// can hold fewer delta buckets than `limit` and still have a next page.
             ///
             /// Field 8: `next_page_token`
             pub next_page_token: &'a str,
@@ -36456,6 +36509,11 @@ pub mod __buffa {
             pub quantity_mode: ::buffa::EnumValue<super::super::HeatmapQuantityMode>,
             /// Optional latest live bucket for the requested interval and depth.
             /// Present only when it is newer than the historical anchor and its quantity semantics match quantity_mode.
+            /// It can arrive again as a live update: keep the payload with the highest
+            /// `book_seq_end` per `ts_sec`. At an equal `book_seq_end`, a final bucket
+            /// replaces an open one.
+            /// A level with quantity zero is empty and does not count towards the requested
+            /// depth, so a side can list more entries than that depth.
             ///
             /// Field 12: `live_bucket`
             pub live_bucket: ::buffa::MessageFieldView<
@@ -37057,20 +37115,24 @@ pub mod __buffa {
                 self.0.reborrow().last_persisted_ts_sec
             }
             /// Book sequence anchor for realtime continuation; apply live updates where book_seq_end is greater than this value.
+            /// It is the end of the stored history and does not include `live_bucket`.
+            /// Zero with `has_live_anchor` true means that every live update applies.
             ///
             /// Field 6: `live_from_book_seq_end`
             #[must_use]
             pub fn live_from_book_seq_end(&self) -> u64 {
                 self.0.reborrow().live_from_book_seq_end
             }
-            /// True when live_from_book_seq_end is available and can be used as a realtime continuation anchor.
+            /// True when live_from_book_seq_end can be used as a realtime continuation
+            /// anchor, also when it is zero.
             ///
             /// Field 7: `has_live_anchor`
             #[must_use]
             pub fn has_live_anchor(&self) -> bool {
                 self.0.reborrow().has_live_anchor
             }
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist. A page
+            /// can hold fewer delta buckets than `limit` and still have a next page.
             ///
             /// Field 8: `next_page_token`
             #[must_use]
@@ -37095,6 +37157,11 @@ pub mod __buffa {
             }
             /// Optional latest live bucket for the requested interval and depth.
             /// Present only when it is newer than the historical anchor and its quantity semantics match quantity_mode.
+            /// It can arrive again as a live update: keep the payload with the highest
+            /// `book_seq_end` per `ts_sec`. At an equal `book_seq_end`, a final bucket
+            /// replaces an open one.
+            /// A level with quantity zero is empty and does not count towards the requested
+            /// depth, so a side can list more entries than that depth.
             ///
             /// Field 12: `live_bucket`
             #[must_use]

@@ -1954,8 +1954,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: TEMPLATE_NOT_FOUND; VERSION_NOT_FOUND, for another
     /// account's version as for an unknown or expired one; or
-    /// STRATEGY_NOT_FOUND when the new strategy was deleted before it was
-    /// read back.
+    /// STRATEGY_NOT_FOUND when the strategy this key created was deleted
+    /// since.
     /// - FAILED_PRECONDITION: STRATEGY_CAP_REACHED; strategy_cap gives the cap.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original strategy stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
@@ -2167,7 +2167,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// listing is public or held by moderation. Deleting never stops a bot. Proposals of the strategy
     /// stay, and show no strategy once it is deleted. Its unpublished listing
     /// stays unpublished, with the versions it published. A version only the
-    /// strategy's revisions kept then expires like any other.
+    /// strategy's revisions kept then expires like any other. The idempotency
+    /// keys the strategy's writes used stay used: the same request again is
+    /// STRATEGY_NOT_FOUND, and another request is IDEMPOTENCY_CONFLICT.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: STRATEGY_NOT_FOUND, for another account's strategy as for
@@ -2612,7 +2614,12 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// AUTH_SESSION_KIND_NOT_ALLOWED for an API key or a session a connected
     /// app holds on the user's behalf.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
-    /// - UNAUTHENTICATED: missing or invalid credentials.
+    /// AUTH_TEMPORARILY_UNAVAILABLE when the session could not be confirmed
+    /// before the bot was funded: this attempt moved no funds and the deploy
+    /// keeps its progress; retry the same request.
+    /// - UNAUTHENTICATED: missing or invalid credentials; AUTH_SESSION_ENDED
+    /// when the session was signed out or has ended: sign in again and call
+    /// again. The deploy keeps its progress.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -3088,7 +3095,10 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// are refused. The funds come from the main account only.
     /// A key used before answers its change as it stands, whatever the bot's
     /// state since, and sends nothing. A refusal by the transfer is a
-    /// FUNDING_CHANGE_REFUSED change, not an error.
+    /// FUNDING_CHANGE_REFUSED change, not an error. The session is confirmed
+    /// before the key is looked up, so a session that has ended gets
+    /// AUTH_SESSION_ENDED for a key used before too. A validate_only call is
+    /// not confirmed this way.
     /// Errors:
     /// - INVALID_ARGUMENT: a malformed request; FUNDING_INVALID, with
     /// field_path, for an asset twice, an asset the bot's markets don't trade
@@ -3114,8 +3124,11 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// balance is below the amount. Nothing was recorded or moved.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE, also when the bot's total budget
     /// changed while a raise was checked; retry with the same idempotency
-    /// key.
-    /// - UNAUTHENTICATED: missing or invalid credentials.
+    /// key. AUTH_TEMPORARILY_UNAVAILABLE when the session could not be
+    /// confirmed right now: this attempt recorded and moved nothing; retry
+    /// with the same idempotency key.
+    /// - UNAUTHENTICATED: missing or invalid credentials; AUTH_SESSION_ENDED
+    /// when the session was signed out or has ended: sign in again.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -3497,8 +3510,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: LISTING_NOT_FOUND, for an unpublished listing as for an
-    /// unknown one; or STRATEGY_NOT_FOUND when the new strategy was deleted
-    /// before it was read back.
+    /// unknown one; or STRATEGY_NOT_FOUND when the strategy this key created
+    /// was deleted since.
     /// - FAILED_PRECONDITION: STRATEGY_CAP_REACHED; strategy_cap gives the cap.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original strategy stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.

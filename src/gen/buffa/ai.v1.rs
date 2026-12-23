@@ -9773,7 +9773,7 @@ pub const __CHOICE_OPTION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buf
 /// reply only: once the conversation has a newer user message, show them as
 /// answered and let nothing pick them. The assistant offers choices only when
 /// it cannot go on without the user's answer and no sensible default settles
-/// it, and never in place of the approval of an order, a transfer or any other
+/// it, and never in place of the approval of an order, a swap or any other
 /// action.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -21259,8 +21259,8 @@ pub struct TriggerChangePreview {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub direction: ::buffa::EnumValue<TriggerDirection>,
-    /// True for a resume when the watched price is already past the trigger
-    /// price: the trigger fires as soon as it resumes.
+    /// True for a resume when the watched price has already passed the trigger
+    /// price: the trigger can then place its order right away on resume.
     ///
     /// Field 16: `fires_on_resume`
     #[serde(
@@ -45381,7 +45381,7 @@ pub mod __buffa {
         /// reply only: once the conversation has a newer user message, show them as
         /// answered and let nothing pick them. The assistant offers choices only when
         /// it cannot go on without the user's answer and no sensible default settles
-        /// it, and never in place of the approval of an order, a transfer or any other
+        /// it, and never in place of the approval of an order, a swap or any other
         /// action.
         #[derive(Clone, Debug, Default)]
         pub struct ChoicesOfferedView<'a> {
@@ -62404,8 +62404,8 @@ pub mod __buffa {
             ///
             /// Field 13: `direction`
             pub direction: ::buffa::EnumValue<super::super::TriggerDirection>,
-            /// True for a resume when the watched price is already past the trigger
-            /// price: the trigger fires as soon as it resumes.
+            /// True for a resume when the watched price has already passed the trigger
+            /// price: the trigger can then place its order right away on resume.
             ///
             /// Field 16: `fires_on_resume`
             pub fires_on_resume: bool,
@@ -63222,8 +63222,8 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::TriggerDirection> {
                 self.0.reborrow().direction
             }
-            /// True for a resume when the watched price is already past the trigger
-            /// price: the trigger fires as soon as it resumes.
+            /// True for a resume when the watched price has already passed the trigger
+            /// price: the trigger can then place its order right away on resume.
             ///
             /// Field 16: `fires_on_resume`
             #[must_use]

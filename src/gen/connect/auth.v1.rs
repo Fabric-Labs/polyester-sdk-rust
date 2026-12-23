@@ -7999,7 +7999,12 @@ pub trait SubaccountService: Send + Sync + 'static {
     > + Send;
     /// Create a new sub-account under the caller's root account. Requires current
     /// terms acceptance; otherwise FailedPrecondition with AUTH_TERMS_NOT_ACCEPTED
-    /// is returned.
+    /// is returned. A main account creates a limited number of sub-accounts, which
+    /// grows with its VIP level (ListSubaccounts returns the limit and the number
+    /// used); past it, ResourceExhausted with AUTH_SUBACCOUNT_LIMIT_REACHED is
+    /// returned and nothing is created. Repeating a request that created a
+    /// sub-account, under its idempotency_key, returns that sub-account at the
+    /// limit too. Unavailable means the limit could not be checked: retry.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

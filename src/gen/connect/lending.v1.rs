@@ -387,7 +387,14 @@ pub trait LendingExplorerService: Send + Sync + 'static {
         >,
     > + Send;
     /// List the committed movements into and out of one pool's emergency fund
-    /// and the treasury's backstop of it, newest first.
+    /// and the treasury's backstop of it, newest first. The entries of an owner
+    /// add up to its cash: each entry's balance_after_e18 is the sum of the
+    /// owner's entries up to it. They reach as far as the cash GetEmergencyFund
+    /// reports.
+    /// No movement is left out. A movement of a kind this list does not return
+    /// yet (FUNDING_IN, RELEASE_OUT) ends the list there with UNAVAILABLE, for
+    /// every filter, so the entries never add up to another figure than the
+    /// cash. So does a pool whose backstop cash is not reconciled.
     /// Errors: POOL_NOT_FOUND when no pool exists for the asset and kind;
     /// PAGE_TOKEN_INVALID for a well-formed page_token that is not a token of
     /// this request or is no longer valid; INVALID_ARGUMENT for a malformed
@@ -2018,9 +2025,11 @@ pub trait LendingReadService: Send + Sync + 'static {
         >,
     > + Send;
     /// Get the account's lending side at one point in time: what it has
-    /// supplied to and borrowed from each pool. A request in progress is not
-    /// netted out: see ListLendingRequests. Just after a supply or a withdrawal
-    /// the answer can take up to a second, while the new figures settle.
+    /// supplied to and borrowed from each pool, and the margin health of an
+    /// account that owes. A request in progress is not netted out: see
+    /// ListLendingRequests. Just after a supply or a withdrawal the answer can
+    /// take up to a second, while the new figures settle. Health that has no
+    /// figure does not fail the read: see `health_status`.
     /// Needs the READ_LENDING_POSITIONS action, which every role has, viewers
     /// included.
     /// Errors: ACCOUNT_STATE_UNAVAILABLE when the account's figures cannot be
@@ -3074,9 +3083,15 @@ pub trait LendingService: Send + Sync + 'static {
     /// lending pool.
     /// Needs the LENDING_SUPPLY action (owner, admin, treasury, leveraged
     /// trader and trader roles), from a session or an API key.
+    /// A supply below the pool's minimum (Pool.min_supply_e18) is never
+    /// booked. When nothing else stops it first (a refusal below, or a pool
+    /// that is not enabled or is covering a loss), it is answered as taken and
+    /// the pool refuses it afterwards: the request lookup reads ADMITTED with
+    /// POOL_REFUSED and AMOUNT_BELOW_MINIMUM. Nothing moves.
     /// Errors: NOT_AFTER_REQUIRED, NOT_AFTER_TOO_FAR and INVALID_ARGUMENT
-    /// (a field that breaks its rule, a reserved request_id) are final: send
-    /// the intent again at once.
+    /// (a field that breaks its rule, an amount with more decimal places than
+    /// Pool.amount_decimals, a reserved request_id) are final: send the intent
+    /// again at once.
     /// POSITION_REVISION_EXHAUSTED is final. The position or account has
     /// reached its limit, and the request had no effect. Use a new request_id
     /// if you replace the request.
@@ -3091,6 +3106,13 @@ pub trait LendingService: Send + Sync + 'static {
     /// the same request again. OUTCOME_UNKNOWN when no answer came in time:
     /// send the same request again, or read it with the request lookup.
     /// PERMISSION_DENIED when the caller lacks the action.
+    /// AUTH_SESSION_ENDED when the web session was signed out or has ended:
+    /// sign in again. AUTH_TEMPORARILY_UNAVAILABLE when the web session could
+    /// not be confirmed right now: send the same request again, under the same
+    /// request_id and terms. Both say that this attempt did nothing. An earlier
+    /// copy of the request may still have been taken: its outcome stays
+    /// readable with GetLendingRequest. An API key gets neither from this
+    /// check.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -3118,7 +3140,8 @@ pub trait LendingService: Send + Sync + 'static {
     /// once and queues the rest.
     /// Needs the LENDING_WITHDRAW action (owner, admin, treasury, leveraged
     /// trader and trader roles), from a session or an API key.
-    /// Errors: as Supply, and POSITION_CHANGED when expected_position_revision
+    /// Errors: as Supply, the two about the web session included, and
+    /// POSITION_CHANGED when expected_position_revision
     /// is not the position's revision (ErrorDetail carries the current one);
     /// INSUFFICIENT_FUNDS when the position's free part does not cover the
     /// amount, or a withdrawal of everything finds nothing free;
@@ -4094,6 +4117,12 @@ pub trait LendingSettingsService: Send + Sync + 'static {
     /// the account is not ready for lending settings yet; PERMISSION_DENIED
     /// when the caller lacks the authority; INVALID_ARGUMENT for a missing pool
     /// kind, floor or expected_revision.
+    /// Any request with enabled true, one that only changes the floor included,
+    /// first confirms the web session it is sent from. It answers
+    /// AUTH_SESSION_ENDED when the session was signed out or has ended (sign in
+    /// again), and AUTH_TEMPORARILY_UNAVAILABLE when it could not be confirmed
+    /// right now: this attempt changed nothing, so send the same request again.
+    /// Switching auto-lend off never waits for that confirmation.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

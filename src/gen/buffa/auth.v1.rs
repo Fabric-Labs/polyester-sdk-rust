@@ -25505,10 +25505,11 @@ pub struct Subaccount {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub idempotency_key: ::buffa::alloc::string::String,
-    /// True once a strategy bot has held this sub-account; never cleared, also
-    /// after the bot's access ends or the sub-account's policy is cleared. Use it
-    /// to keep bot sub-accounts out of funding-source choices. Real-time updates
-    /// carry it too.
+    /// True for a sub-account created for a strategy bot or ever held by one;
+    /// never cleared, also after the bot's access ends, the sub-account's policy
+    /// is cleared, or a deploy fails before its bot starts. Use it to keep bot
+    /// sub-accounts out of funding-source choices. Real-time updates carry it
+    /// too.
     ///
     /// Field 18: `strategy_bot`
     #[serde(
@@ -26046,6 +26047,163 @@ pub const __LIST_SUBACCOUNTS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEn
     from_json: ::buffa::type_registry::any_from_json::<ListSubaccountsRequest>,
     is_wkt: false,
 };
+/// How many sub-accounts a main account may create for itself.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct SubaccountLimit {
+    /// Most sub-accounts the main account may have. It grows with its VIP level,
+    /// from 3 at VIP 0 to 1,000 at VIP 10, and can be higher or lower for some
+    /// main accounts. At or below used, creating another one fails with
+    /// AUTH_SUBACCOUNT_LIMIT_REACHED; existing sub-accounts are never affected,
+    /// even when the limit falls below used.
+    ///
+    /// Field 1: `limit`
+    #[serde(
+        rename = "limit",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub limit: u32,
+    /// Sub-accounts counted against the limit: those the main account created for
+    /// itself, disabled ones included. Sub-accounts created for strategy bots do
+    /// not count.
+    ///
+    /// Field 2: `used`
+    #[serde(
+        rename = "used",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub used: u32,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for SubaccountLimit {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("SubaccountLimit")
+            .field("limit", &self.limit)
+            .field("used", &self.used)
+            .finish()
+    }
+}
+impl SubaccountLimit {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.SubaccountLimit";
+}
+::buffa::impl_default_instance!(SubaccountLimit);
+impl ::buffa::MessageName for SubaccountLimit {
+    const PACKAGE: &'static str = "auth.v1";
+    const NAME: &'static str = "SubaccountLimit";
+    const FULL_NAME: &'static str = "auth.v1.SubaccountLimit";
+    const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.SubaccountLimit";
+}
+impl ::buffa::Message for SubaccountLimit {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.limit != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.limit) as u32;
+        }
+        if self.used != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.used) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.limit != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.limit, buf);
+        }
+        if self.used != 0u32 {
+            ::buffa::types::put_uint32_field(2u32, self.used, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.limit = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.used = ::buffa::types::decode_uint32(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.limit = 0u32;
+        self.used = 0u32;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for SubaccountLimit {
+    const PROTO_FQN: &'static str = "auth.v1.SubaccountLimit";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for SubaccountLimit {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __SUBACCOUNT_LIMIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/auth.v1.SubaccountLimit",
+    to_json: ::buffa::type_registry::any_to_json::<SubaccountLimit>,
+    from_json: ::buffa::type_registry::any_from_json::<SubaccountLimit>,
+    is_wkt: false,
+};
 /// Response containing sub-accounts visible to the caller.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -26074,6 +26232,17 @@ pub struct ListSubaccountsResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub total_created: u32,
+    /// How many sub-accounts the caller's main account may create, and how many
+    /// it has. Absent for sub-account-scoped API keys, and while the limit cannot
+    /// be read: creating a sub-account can still succeed then.
+    ///
+    /// Field 3: `subaccount_limit`
+    #[serde(
+        rename = "subaccountLimit",
+        alias = "subaccount_limit",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub subaccount_limit: ::buffa::MessageField<SubaccountLimit>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -26083,6 +26252,7 @@ impl ::core::fmt::Debug for ListSubaccountsResponse {
         f.debug_struct("ListSubaccountsResponse")
             .field("subaccounts", &self.subaccounts)
             .field("total_created", &self.total_created)
+            .field("subaccount_limit", &self.subaccount_limit)
             .finish()
     }
 }
@@ -26122,6 +26292,14 @@ impl ::buffa::Message for ListSubaccountsResponse {
         if self.total_created != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.total_created) as u32;
         }
+        if self.subaccount_limit.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.subaccount_limit.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -26138,6 +26316,10 @@ impl ::buffa::Message for ListSubaccountsResponse {
         }
         if self.total_created != 0u32 {
             ::buffa::types::put_uint32_field(2u32, self.total_created, buf);
+        }
+        if self.subaccount_limit.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.subaccount_limit.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -26168,6 +26350,17 @@ impl ::buffa::Message for ListSubaccountsResponse {
                 )?;
                 self.total_created = ::buffa::types::decode_uint32(buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.subaccount_limit.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -26178,6 +26371,7 @@ impl ::buffa::Message for ListSubaccountsResponse {
     fn clear(&mut self) {
         self.subaccounts.clear();
         self.total_created = 0u32;
+        self.subaccount_limit = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -54706,6 +54900,13 @@ pub enum AuthErrorCode {
     /// assistant, admin or strategy bot key's, whoever asks. Nothing was
     /// changed. HTTP 403, AUTH_OWNER_GRANT_REQUIRED.
     AUTH_OWNER_GRANT_REQUIRED = 83i32,
+    /// The main account has created the most sub-accounts it may have. The limit
+    /// grows with its VIP level; ListSubaccounts returns it with the number used.
+    /// Disabled sub-accounts count toward the limit, and those of strategy bots
+    /// have a separate one. Nothing was created, and retrying does not help until
+    /// the limit rises. ResourceExhausted, HTTP 429,
+    /// AUTH_SUBACCOUNT_LIMIT_REACHED.
+    AUTH_SUBACCOUNT_LIMIT_REACHED = 84i32,
 }
 impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -54954,6 +55155,9 @@ impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_OWNER_GRANT_REQUIRED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AuthOwnerGrantRequired: Self = Self::AUTH_OWNER_GRANT_REQUIRED;
+    ///Idiomatic alias for [`Self::AUTH_SUBACCOUNT_LIMIT_REACHED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AuthSubaccountLimitReached: Self = Self::AUTH_SUBACCOUNT_LIMIT_REACHED;
 }
 impl ::core::default::Default for AuthErrorCode {
     fn default() -> Self {
@@ -55177,6 +55381,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
                 ::core::option::Option::Some(Self::AUTH_SESSION_CONTROLS_UNAVAILABLE)
             }
             83i32 => ::core::option::Option::Some(Self::AUTH_OWNER_GRANT_REQUIRED),
+            84i32 => ::core::option::Option::Some(Self::AUTH_SUBACCOUNT_LIMIT_REACHED),
             _ => ::core::option::Option::None,
         }
     }
@@ -55303,6 +55508,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
                 "AUTH_SESSION_CONTROLS_UNAVAILABLE"
             }
             Self::AUTH_OWNER_GRANT_REQUIRED => "AUTH_OWNER_GRANT_REQUIRED",
+            Self::AUTH_SUBACCOUNT_LIMIT_REACHED => "AUTH_SUBACCOUNT_LIMIT_REACHED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -55555,6 +55761,9 @@ impl ::buffa::Enumeration for AuthErrorCode {
             "AUTH_OWNER_GRANT_REQUIRED" => {
                 ::core::option::Option::Some(Self::AUTH_OWNER_GRANT_REQUIRED)
             }
+            "AUTH_SUBACCOUNT_LIMIT_REACHED" => {
+                ::core::option::Option::Some(Self::AUTH_SUBACCOUNT_LIMIT_REACHED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -55642,6 +55851,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
             Self::AUTH_SESSION_IDEMPOTENCY_CONFLICT,
             Self::AUTH_SESSION_CONTROLS_UNAVAILABLE,
             Self::AUTH_OWNER_GRANT_REQUIRED,
+            Self::AUTH_SUBACCOUNT_LIMIT_REACHED,
         ]
     }
 }
@@ -103055,10 +103265,11 @@ pub mod __buffa {
             ///
             /// Field 17: `idempotency_key`
             pub idempotency_key: &'a str,
-            /// True once a strategy bot has held this sub-account; never cleared, also
-            /// after the bot's access ends or the sub-account's policy is cleared. Use it
-            /// to keep bot sub-accounts out of funding-source choices. Real-time updates
-            /// carry it too.
+            /// True for a sub-account created for a strategy bot or ever held by one;
+            /// never cleared, also after the bot's access ends, the sub-account's policy
+            /// is cleared, or a deploy fails before its bot starts. Use it to keep bot
+            /// sub-accounts out of funding-source choices. Real-time updates carry it
+            /// too.
             ///
             /// Field 18: `strategy_bot`
             pub strategy_bot: bool,
@@ -103839,10 +104050,11 @@ pub mod __buffa {
             pub fn idempotency_key(&self) -> &'_ str {
                 self.0.reborrow().idempotency_key
             }
-            /// True once a strategy bot has held this sub-account; never cleared, also
-            /// after the bot's access ends or the sub-account's policy is cleared. Use it
-            /// to keep bot sub-accounts out of funding-source choices. Real-time updates
-            /// carry it too.
+            /// True for a sub-account created for a strategy bot or ever held by one;
+            /// never cleared, also after the bot's access ends, the sub-account's policy
+            /// is cleared, or a deploy fails before its bot starts. Use it to keep bot
+            /// sub-accounts out of funding-source choices. Real-time updates carry it
+            /// too.
             ///
             /// Field 18: `strategy_bot`
             #[must_use]
@@ -104124,6 +104336,320 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// How many sub-accounts a main account may create for itself.
+        #[derive(Clone, Debug, Default)]
+        pub struct SubaccountLimitView<'a> {
+            /// Most sub-accounts the main account may have. It grows with its VIP level,
+            /// from 3 at VIP 0 to 1,000 at VIP 10, and can be higher or lower for some
+            /// main accounts. At or below used, creating another one fails with
+            /// AUTH_SUBACCOUNT_LIMIT_REACHED; existing sub-accounts are never affected,
+            /// even when the limit falls below used.
+            ///
+            /// Field 1: `limit`
+            pub limit: u32,
+            /// Sub-accounts counted against the limit: those the main account created for
+            /// itself, disabled ones included. Sub-accounts created for strategy bots do
+            /// not count.
+            ///
+            /// Field 2: `used`
+            pub used: u32,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for SubaccountLimitView<'a> {
+            type Owned = super::super::SubaccountLimit;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.limit = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.used = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SubaccountLimit,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::SubaccountLimit,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::SubaccountLimit {
+                    limit: self.limit,
+                    used: self.used,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for SubaccountLimitView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.limit != 0u32 {
+                    size += 1u32 + ::buffa::types::uint32_encoded_len(self.limit) as u32;
+                }
+                if self.used != 0u32 {
+                    size += 1u32 + ::buffa::types::uint32_encoded_len(self.used) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.limit != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.limit, buf);
+                }
+                if self.used != 0u32 {
+                    ::buffa::types::put_uint32_field(2u32, self.used, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for SubaccountLimitView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.limit) {
+                    __map
+                        .serialize_entry(
+                            "limit",
+                            &::buffa::json_helpers::ProtoJson(&self.limit),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.used) {
+                    __map
+                        .serialize_entry(
+                            "used",
+                            &::buffa::json_helpers::ProtoJson(&self.used),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for SubaccountLimitView<'a> {
+            const PACKAGE: &'static str = "auth.v1";
+            const NAME: &'static str = "SubaccountLimit";
+            const FULL_NAME: &'static str = "auth.v1.SubaccountLimit";
+            const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.SubaccountLimit";
+        }
+        ::buffa::impl_default_view_instance!(SubaccountLimitView);
+        ::buffa::impl_view_reborrow!(SubaccountLimitView);
+        /** Self-contained, `'static` owned view of a `SubaccountLimit` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`SubaccountLimitView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`SubaccountLimitView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct SubaccountLimitOwnedView(
+            ::buffa::OwnedView<SubaccountLimitView<'static>>,
+        );
+        impl SubaccountLimitOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubaccountLimitOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubaccountLimitOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::SubaccountLimit,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubaccountLimitOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`SubaccountLimitView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &SubaccountLimitView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SubaccountLimit,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Most sub-accounts the main account may have. It grows with its VIP level,
+            /// from 3 at VIP 0 to 1,000 at VIP 10, and can be higher or lower for some
+            /// main accounts. At or below used, creating another one fails with
+            /// AUTH_SUBACCOUNT_LIMIT_REACHED; existing sub-accounts are never affected,
+            /// even when the limit falls below used.
+            ///
+            /// Field 1: `limit`
+            #[must_use]
+            pub fn limit(&self) -> u32 {
+                self.0.reborrow().limit
+            }
+            /// Sub-accounts counted against the limit: those the main account created for
+            /// itself, disabled ones included. Sub-accounts created for strategy bots do
+            /// not count.
+            ///
+            /// Field 2: `used`
+            #[must_use]
+            pub fn used(&self) -> u32 {
+                self.0.reborrow().used
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<SubaccountLimitView<'static>>>
+        for SubaccountLimitOwnedView {
+            fn from(inner: ::buffa::OwnedView<SubaccountLimitView<'static>>) -> Self {
+                SubaccountLimitOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<SubaccountLimitOwnedView>
+        for ::buffa::OwnedView<SubaccountLimitView<'static>> {
+            fn from(wrapper: SubaccountLimitOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<SubaccountLimitView<'static>>>
+        for SubaccountLimitOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<SubaccountLimitView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::SubaccountLimit {
+            type View<'a> = SubaccountLimitView<'a>;
+            type ViewHandle = SubaccountLimitOwnedView;
+        }
+        impl ::serde::Serialize for SubaccountLimitOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// Response containing sub-accounts visible to the caller.
         #[derive(Clone, Debug, Default)]
         pub struct ListSubaccountsResponseView<'a> {
@@ -104142,6 +104668,14 @@ pub mod __buffa {
             ///
             /// Field 2: `total_created`
             pub total_created: u32,
+            /// How many sub-accounts the caller's main account may create, and how many
+            /// it has. Absent for sub-account-scoped API keys, and while the limit cannot
+            /// be read: creating a sub-account can still succeed then.
+            ///
+            /// Field 3: `subaccount_limit`
+            pub subaccount_limit: ::buffa::MessageFieldView<
+                super::super::__buffa::view::SubaccountLimitView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ListSubaccountsResponseView<'a> {
@@ -104181,6 +104715,31 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Varint,
                         )?;
                         view.total_created = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.subaccount_limit.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.subaccount_limit = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::SubaccountLimitView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
                     }
                     1u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -104232,6 +104791,14 @@ pub mod __buffa {
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     total_created: self.total_created,
+                    subaccount_limit: match self.subaccount_limit.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::SubaccountLimit,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -104260,6 +104827,14 @@ pub mod __buffa {
                             + ::buffa::types::uint32_encoded_len(self.total_created)
                                 as u32;
                 }
+                if self.subaccount_limit.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.subaccount_limit.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -104281,6 +104856,14 @@ pub mod __buffa {
                 }
                 if self.total_created != 0u32 {
                     ::buffa::types::put_uint32_field(2u32, self.total_created, buf);
+                }
+                if self.subaccount_limit.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.subaccount_limit.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -104312,6 +104895,14 @@ pub mod __buffa {
                             "totalCreated",
                             &::buffa::json_helpers::ProtoJson(&self.total_created),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .subaccount_limit
+                        .as_option()
+                    {
+                        __map.serialize_entry("subaccountLimit", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -104433,6 +105024,19 @@ pub mod __buffa {
             #[must_use]
             pub fn total_created(&self) -> u32 {
                 self.0.reborrow().total_created
+            }
+            /// How many sub-accounts the caller's main account may create, and how many
+            /// it has. Absent for sub-account-scoped API keys, and while the limit cannot
+            /// be read: creating a sub-account can still succeed then.
+            ///
+            /// Field 3: `subaccount_limit`
+            #[must_use]
+            pub fn subaccount_limit(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::SubaccountLimitView<'_>,
+            > {
+                &self.0.reborrow().subaccount_limit
             }
         }
         impl ::core::convert::From<
@@ -173342,6 +173946,7 @@ pub mod __buffa {
         reg.register_json_any(super::__SUBACCOUNT_ROLE_VIEW_JSON_ANY);
         reg.register_json_any(super::__SUBACCOUNT_JSON_ANY);
         reg.register_json_any(super::__LIST_SUBACCOUNTS_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__SUBACCOUNT_LIMIT_JSON_ANY);
         reg.register_json_any(super::__LIST_SUBACCOUNTS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__CREATE_SUBACCOUNT_CHALLENGE_REQUEST_JSON_ANY);
         reg.register_json_any(super::__CREATE_SUBACCOUNT_CHALLENGE_RESPONSE_JSON_ANY);
@@ -173933,6 +174538,10 @@ pub use self::__buffa::view::SubaccountOwnedView;
 pub use self::__buffa::view::ListSubaccountsRequestView;
 #[doc(inline)]
 pub use self::__buffa::view::ListSubaccountsRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::SubaccountLimitView;
+#[doc(inline)]
+pub use self::__buffa::view::SubaccountLimitOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ListSubaccountsResponseView;
 #[doc(inline)]
