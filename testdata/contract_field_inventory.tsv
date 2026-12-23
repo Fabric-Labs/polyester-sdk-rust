@@ -91,6 +91,7 @@ auth.v1.ListSubaccountEventsResponse.events	covered	SubAccountActivityList.event
 auth.v1.ListSubaccountEventsResponse.next_page_token	covered	SubAccountActivityList.next_page_token
 auth.v1.ListSubaccountsResponse.subaccounts	covered	SubAccountsList.subaccounts
 auth.v1.ListSubaccountsResponse.total_created	covered	SubAccountsList.total_created
+auth.v1.ListSubaccountsResponse.subaccount_limit	omitted	not wrapped yet: the sub-account list does not carry the limit
 auth.v1.LoginWithWalletRequest.installation_id	omitted	wallet login is outside the API-key SDK surface
 auth.v1.LoginWithWalletRequest.ip	omitted	wallet login is outside the API-key SDK surface
 auth.v1.LoginWithWalletRequest.message	omitted	wallet login is outside the API-key SDK surface
@@ -377,6 +378,8 @@ lending.v1.EmergencyFund.value_usd_e18	omitted	lending is not wrapped yet
 lending.v1.GetLendingAccountRequest.subaccount_id	omitted	lending is not wrapped yet
 lending.v1.GetLendingAccountResponse.positions	omitted	lending is not wrapped yet
 lending.v1.GetLendingAccountResponse.version	omitted	lending is not wrapped yet
+lending.v1.GetLendingAccountResponse.health	omitted	lending is not wrapped yet
+lending.v1.GetLendingAccountResponse.health_status	omitted	lending is not wrapped yet
 lending.v1.LendingPosition.asset_id	omitted	lending is not wrapped yet
 lending.v1.LendingPosition.borrowed_e18	omitted	lending is not wrapped yet
 lending.v1.LendingPosition.borrowed_unbooked_e18	omitted	lending is not wrapped yet
@@ -405,6 +408,8 @@ lending.v1.Pool.supply_cap_e18	omitted	lending is not wrapped yet
 lending.v1.Pool.supply_headroom_e18	omitted	lending is not wrapped yet
 lending.v1.Pool.utilization_percent	omitted	lending is not wrapped yet
 lending.v1.Pool.version	omitted	lending is not wrapped yet
+lending.v1.Pool.amount_decimals	omitted	lending is not wrapped yet
+lending.v1.Pool.min_supply_e18	omitted	lending is not wrapped yet
 lending.v1.Pool.withdrawable_now_e18	omitted	lending is not wrapped yet
 lending.v1.Pool.withdrawal_queue_amount_e18	omitted	lending is not wrapped yet
 lending.v1.Pool.withdrawal_queue_entries	omitted	lending is not wrapped yet
