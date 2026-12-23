@@ -735,6 +735,11 @@ pub enum TriggerCancelReason {
     /// stopped the trigger: its reserved funds were released and its open
     /// orders were canceled with the account's other orders.
     TRIGGER_CANCEL_REASON_CANCEL_ALL = 16i32,
+    /// The trigger was canceled because the account was being liquidated: the
+    /// exchange cancels a liquidating account's open orders and working
+    /// triggers before it sells any collateral. A child order the trigger had
+    /// already placed is canceled with CANCEL_REASON_LIQUIDATION.
+    TRIGGER_CANCEL_REASON_LIQUIDATION = 24i32,
     /// The terminal state did not contain a cancellation reason.
     TRIGGER_CANCEL_REASON_MISSING_REASON_CODE = 998i32,
     /// An internal invariant or processing failure canceled the trigger.
@@ -783,6 +788,9 @@ impl TriggerCancelReason {
     ///Idiomatic alias for [`Self::TRIGGER_CANCEL_REASON_CANCEL_ALL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const CancelAll: Self = Self::TRIGGER_CANCEL_REASON_CANCEL_ALL;
+    ///Idiomatic alias for [`Self::TRIGGER_CANCEL_REASON_LIQUIDATION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Liquidation: Self = Self::TRIGGER_CANCEL_REASON_LIQUIDATION;
     ///Idiomatic alias for [`Self::TRIGGER_CANCEL_REASON_MISSING_REASON_CODE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MissingReasonCode: Self = Self::TRIGGER_CANCEL_REASON_MISSING_REASON_CODE;
@@ -931,6 +939,9 @@ impl ::buffa::Enumeration for TriggerCancelReason {
                 ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_MARKET_HALTED)
             }
             16i32 => ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_CANCEL_ALL),
+            24i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_LIQUIDATION)
+            }
             998i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_CANCEL_REASON_MISSING_REASON_CODE,
@@ -983,6 +994,9 @@ impl ::buffa::Enumeration for TriggerCancelReason {
                 "TRIGGER_CANCEL_REASON_MARKET_HALTED"
             }
             Self::TRIGGER_CANCEL_REASON_CANCEL_ALL => "TRIGGER_CANCEL_REASON_CANCEL_ALL",
+            Self::TRIGGER_CANCEL_REASON_LIQUIDATION => {
+                "TRIGGER_CANCEL_REASON_LIQUIDATION"
+            }
             Self::TRIGGER_CANCEL_REASON_MISSING_REASON_CODE => {
                 "TRIGGER_CANCEL_REASON_MISSING_REASON_CODE"
             }
@@ -1045,6 +1059,9 @@ impl ::buffa::Enumeration for TriggerCancelReason {
             "TRIGGER_CANCEL_REASON_CANCEL_ALL" => {
                 ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_CANCEL_ALL)
             }
+            "TRIGGER_CANCEL_REASON_LIQUIDATION" => {
+                ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_LIQUIDATION)
+            }
             "TRIGGER_CANCEL_REASON_MISSING_REASON_CODE" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_CANCEL_REASON_MISSING_REASON_CODE,
@@ -1072,6 +1089,7 @@ impl ::buffa::Enumeration for TriggerCancelReason {
             Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV,
             Self::TRIGGER_CANCEL_REASON_MARKET_HALTED,
             Self::TRIGGER_CANCEL_REASON_CANCEL_ALL,
+            Self::TRIGGER_CANCEL_REASON_LIQUIDATION,
             Self::TRIGGER_CANCEL_REASON_MISSING_REASON_CODE,
             Self::TRIGGER_CANCEL_REASON_INTERNAL_ERROR,
         ]

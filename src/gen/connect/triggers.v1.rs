@@ -709,9 +709,9 @@ pub trait TriggersService: Send + Sync + 'static {
     /// ERROR_CODE_TRIGGER_NOT_FOUND names an ID that is none of the account's
     /// triggers, and ERROR_CODE_TRIGGER_STATUS_INVALID a trigger that has
     /// already ended. Each trigger counts one against the account's cancel rate
-    /// limit, as a CancelTrigger does. A request_id identifies the request for 2
-    /// minutes: a retry with the same trigger_ids returns the original results,
-    /// so retry a request that timed out unchanged.
+    /// limit, as a CancelTrigger does. A request_id identifies the request for 90
+    /// seconds from the first attempt: a retry with the same trigger_ids returns
+    /// the original results, so retry a request that timed out unchanged.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

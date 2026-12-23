@@ -1015,14 +1015,17 @@ pub enum FundEntryKind {
     /// A payment toward a loss the pool was covering. Out; loss_id names the
     /// loss.
     COVER_OUT = 3i32,
-    /// A pool claim bought in a liquidation's claim sale. Out; receipt_id names
-    /// the liquidation and lot_id the holding it opened.
+    /// What a backstop paid for a pool claim or for collateral in a
+    /// liquidation. Out. receipt_id names the liquidation and lot_id the holding
+    /// it opened.
     PURCHASE_OUT = 4i32,
     /// Proceeds of the disposal of a holding. In; lot_id names the holding.
     DISPOSAL_PROCEEDS_IN = 5i32,
-    /// Money added to the backstop on an operator's instruction. In.
+    /// Money added to the backstop on an operator's instruction. In. Not
+    /// returned yet (see ListEmergencyFundEntries).
     FUNDING_IN = 6i32,
-    /// Money released from the backstop on an operator's instruction. Out.
+    /// Money released from the backstop on an operator's instruction. Out. Not
+    /// returned yet (see ListEmergencyFundEntries).
     RELEASE_OUT = 7i32,
 }
 impl FundEntryKind {
@@ -3878,7 +3881,9 @@ pub struct ListEmergencyFundEntriesRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub end_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// Maximum number of entries to return; 0 means 100, at most 500.
+    /// Maximum number of entries to return; 0 means 100, at most 500. A page
+    /// can hold fewer entries than this, or none, and still not be the last
+    /// (see next_page_token).
     ///
     /// Field 7: `limit`
     #[serde(
@@ -4181,7 +4186,11 @@ pub struct ListEmergencyFundEntriesResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub entries: ::buffa::alloc::vec::Vec<FundEntry>,
-    /// Cursor for the next page. Empty when no more results exist.
+    /// Cursor for the next page. Empty when no more results exist. Keep asking
+    /// while there is a next_page_token, whatever the number of entries a page
+    /// holds. A request that filters by kind reads a bounded number of
+    /// movements, so one of its pages can hold fewer entries than limit, or
+    /// none, and still have a next_page_token.
     ///
     /// Field 2: `next_page_token`
     #[serde(
@@ -6321,8 +6330,12 @@ pub struct FundLot {
     pub consideration_e18: ::buffa::MessageField<
         super::super::polyester::r#type::v1::U128,
     >,
-    /// What its disposal has recovered so far, in units of the debt asset ×
-    /// 10^18.
+    /// What its sales have brought in so far, in units of the debt asset ×
+    /// 10^18. It can be above what has reached its owner's backstop. Proceeds
+    /// are credited once, when the whole holding is sold, so a holding that
+    /// is partly sold shows proceeds that are not credited yet. A credit can
+    /// be on its way. And a credit is a whole number of the debt asset's
+    /// smallest unit, so a remainder below one unit stays with the holding.
     ///
     /// Field 8: `recovered_e18`
     #[serde(
@@ -13185,8 +13198,8 @@ pub enum PoolRefusal {
     POOL_COVERING = 2i32,
     /// The pool is not open.
     POOL_NOT_ENABLED = 3i32,
-    /// The amount is below the pool's minimum, or too small to buy or pay
-    /// anything.
+    /// The amount is below the pool's minimum (Pool.min_supply_e18), or too
+    /// small to buy or pay anything.
     AMOUNT_BELOW_MINIMUM = 4i32,
     /// Rounding the amount to the pool's shares would cost the lender too
     /// much; a nearby amount is accepted.
@@ -13475,6 +13488,182 @@ impl ::buffa::Enumeration for PoolRefusal {
             Self::NOT_PROCESSED,
             Self::POOL_QUEUE_FULL,
             Self::WITHDRAWAL_RESUPPLIED,
+        ]
+    }
+}
+/// HealthStatus says whether the account's margin health has a figure.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum HealthStatus {
+    /// Not set.
+    HEALTH_STATUS_UNSPECIFIED = 0i32,
+    /// The account owes and its health is valued: `health` is set.
+    VALUED = 1i32,
+    /// The account owes nothing, so no health figure applies. `health` is
+    /// unset.
+    NO_DEBT = 2i32,
+    /// An asset the account holds or owes has no current index price, so its
+    /// health cannot be valued. `health` is unset. The positions are still
+    /// answered. Transient: read again after a second.
+    PRICE_UNAVAILABLE = 3i32,
+    /// The account owes and its health has no figure right now, for a reason
+    /// other than a missing price: for example it started to owe within the
+    /// last second. `health` is unset. The positions are still answered.
+    /// Transient: read again after a second.
+    HEALTH_UNAVAILABLE = 4i32,
+}
+impl HealthStatus {
+    ///Idiomatic alias for [`Self::HEALTH_STATUS_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const HealthStatusUnspecified: Self = Self::HEALTH_STATUS_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::VALUED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Valued: Self = Self::VALUED;
+    ///Idiomatic alias for [`Self::NO_DEBT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NoDebt: Self = Self::NO_DEBT;
+    ///Idiomatic alias for [`Self::PRICE_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PriceUnavailable: Self = Self::PRICE_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::HEALTH_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const HealthUnavailable: Self = Self::HEALTH_UNAVAILABLE;
+}
+impl ::core::default::Default for HealthStatus {
+    fn default() -> Self {
+        Self::HEALTH_STATUS_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for HealthStatus {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for HealthStatus {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = HealthStatus;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!("a string, integer, or null for ", stringify!(HealthStatus)),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<HealthStatus, E> {
+                <HealthStatus as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<HealthStatus, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <HealthStatus as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<HealthStatus, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <HealthStatus as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<HealthStatus, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for HealthStatus {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for HealthStatus {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::HEALTH_STATUS_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::VALUED),
+            2i32 => ::core::option::Option::Some(Self::NO_DEBT),
+            3i32 => ::core::option::Option::Some(Self::PRICE_UNAVAILABLE),
+            4i32 => ::core::option::Option::Some(Self::HEALTH_UNAVAILABLE),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::HEALTH_STATUS_UNSPECIFIED => "HEALTH_STATUS_UNSPECIFIED",
+            Self::VALUED => "VALUED",
+            Self::NO_DEBT => "NO_DEBT",
+            Self::PRICE_UNAVAILABLE => "PRICE_UNAVAILABLE",
+            Self::HEALTH_UNAVAILABLE => "HEALTH_UNAVAILABLE",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "HEALTH_STATUS_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::HEALTH_STATUS_UNSPECIFIED)
+            }
+            "VALUED" => ::core::option::Option::Some(Self::VALUED),
+            "NO_DEBT" => ::core::option::Option::Some(Self::NO_DEBT),
+            "PRICE_UNAVAILABLE" => ::core::option::Option::Some(Self::PRICE_UNAVAILABLE),
+            "HEALTH_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::HEALTH_UNAVAILABLE)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::HEALTH_STATUS_UNSPECIFIED,
+            Self::VALUED,
+            Self::NO_DEBT,
+            Self::PRICE_UNAVAILABLE,
+            Self::HEALTH_UNAVAILABLE,
         ]
     }
 }
@@ -14188,6 +14377,33 @@ pub struct Pool {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub lender_ratio: ::buffa::alloc::string::String,
+    /// The least amount one supply may carry, in units of the asset × 10^18;
+    /// 0 when the pool sets none. A supply below it is never booked. When
+    /// nothing else stops the request first, it is answered as taken and the
+    /// pool then refuses it: its request reads ADMITTED with POOL_REFUSED and
+    /// AMOUNT_BELOW_MINIMUM, and nothing moves. Check it before sending.
+    ///
+    /// Field 23: `min_supply_e18`
+    #[serde(
+        rename = "minSupplyE18",
+        alias = "min_supply_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub min_supply_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// The most decimal places an amount of this asset may carry, in whole
+    /// units of the asset; 0 for an asset counted in whole units only. A
+    /// supply, a withdrawal by amount and a repay of an amount with more are
+    /// refused INVALID_ARGUMENT before they are taken. It never changes for an
+    /// asset. Whether the pool takes supply now is supply_available.
+    ///
+    /// Field 24: `amount_decimals`
+    #[serde(
+        rename = "amountDecimals",
+        alias = "amount_decimals",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub amount_decimals: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -14220,6 +14436,8 @@ impl ::core::fmt::Debug for Pool {
             .field("covering", &self.covering)
             .field("version", &self.version)
             .field("lender_ratio", &self.lender_ratio)
+            .field("min_supply_e18", &self.min_supply_e18)
+            .field("amount_decimals", &self.amount_decimals)
             .finish()
     }
 }
@@ -14389,6 +14607,19 @@ impl ::buffa::Message for Pool {
         if !self.lender_ratio.is_empty() {
             size += 2u32 + ::buffa::types::string_encoded_len(&self.lender_ratio) as u32;
         }
+        if self.min_supply_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.min_supply_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.amount_decimals != 0u32 {
+            size
+                += 2u32
+                    + ::buffa::types::uint32_encoded_len(self.amount_decimals) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -14481,6 +14712,13 @@ impl ::buffa::Message for Pool {
         }
         if !self.lender_ratio.is_empty() {
             ::buffa::types::put_string_field(22u32, &self.lender_ratio, buf);
+        }
+        if self.min_supply_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(23u32, __cache.consume_next(), buf);
+            self.min_supply_e18.write_to(__cache, buf);
+        }
+        if self.amount_decimals != 0u32 {
+            ::buffa::types::put_uint32_field(24u32, self.amount_decimals, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -14697,6 +14935,24 @@ impl ::buffa::Message for Pool {
                 )?;
                 ::buffa::types::merge_string(&mut self.lender_ratio, buf)?;
             }
+            23u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.min_supply_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            24u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.amount_decimals = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -14727,6 +14983,8 @@ impl ::buffa::Message for Pool {
         self.covering = ::buffa::MessageField::none();
         self.version.clear();
         self.lender_ratio.clear();
+        self.min_supply_e18 = ::buffa::MessageField::none();
+        self.amount_decimals = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -18524,6 +18782,178 @@ pub const __LENDING_POSITION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
     from_json: ::buffa::type_registry::any_from_json::<LendingPosition>,
     is_wkt: false,
 };
+/// LendingAccountHealth is the margin health of an account that owes, as
+/// the venue last valued it.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LendingAccountHealth {
+    /// What the account holds, each asset at its index price and its
+    /// maintenance threshold, divided by what it owes at index prices. Open
+    /// orders count at what they hold now. A liquidation can start only when
+    /// it is below "1". A decimal string with up to 6 fractional digits,
+    /// rounded down, for example "1.7": a factor below 1 never reads as "1".
+    ///
+    /// Field 1: `health_factor`
+    #[serde(
+        rename = "healthFactor",
+        alias = "health_factor",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub health_factor: ::buffa::alloc::string::String,
+    /// When the venue valued `health_factor`. An account that owes is normally
+    /// valued about once a second, so `health` is usually at most about a
+    /// second older than the positions in the same answer. `health_factor` is
+    /// as of this time and can be older than the answer. Show this time with
+    /// the factor, or treat a factor with an old time as unknown.
+    ///
+    /// Field 2: `valued_at`
+    #[serde(
+        rename = "valuedAt",
+        alias = "valued_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub valued_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LendingAccountHealth {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LendingAccountHealth")
+            .field("health_factor", &self.health_factor)
+            .field("valued_at", &self.valued_at)
+            .finish()
+    }
+}
+impl LendingAccountHealth {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingAccountHealth";
+}
+::buffa::impl_default_instance!(LendingAccountHealth);
+impl ::buffa::MessageName for LendingAccountHealth {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "LendingAccountHealth";
+    const FULL_NAME: &'static str = "lending.v1.LendingAccountHealth";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingAccountHealth";
+}
+impl ::buffa::Message for LendingAccountHealth {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.health_factor.is_empty() {
+            size
+                += 1u32 + ::buffa::types::string_encoded_len(&self.health_factor) as u32;
+        }
+        if self.valued_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.valued_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.health_factor.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.health_factor, buf);
+        }
+        if self.valued_at.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.valued_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.health_factor, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.valued_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.health_factor.clear();
+        self.valued_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LendingAccountHealth {
+    const PROTO_FQN: &'static str = "lending.v1.LendingAccountHealth";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LendingAccountHealth {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LENDING_ACCOUNT_HEALTH_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.LendingAccountHealth",
+    to_json: ::buffa::type_registry::any_to_json::<LendingAccountHealth>,
+    from_json: ::buffa::type_registry::any_from_json::<LendingAccountHealth>,
+    is_wkt: false,
+};
 /// GetLendingAccountRequest names the account whose lending side to read.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -18666,7 +19096,9 @@ pub const __GET_LENDING_ACCOUNT_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAn
 };
 /// GetLendingAccountResponse is the account's lending side read at one point
 /// in time: no position in it comes from another moment of the account than
-/// the others. It carries no balance: read balances with the balance API.
+/// the others. `health` is of the account's last valuation, at
+/// `health.valued_at`, which can be about a second before the positions. It
+/// carries no balance: read balances with the balance API.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -18694,6 +19126,25 @@ pub struct GetLendingAccountResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub positions: ::buffa::alloc::vec::Vec<LendingPosition>,
+    /// Whether the account's margin health has a figure. A status other than
+    /// `VALUED` never fails the read.
+    ///
+    /// Field 3: `health_status`
+    #[serde(
+        rename = "healthStatus",
+        alias = "health_status",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub health_status: ::buffa::EnumValue<HealthStatus>,
+    /// The account's margin health. Set only when `health_status` is `VALUED`.
+    ///
+    /// Field 4: `health`
+    #[serde(
+        rename = "health",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub health: ::buffa::MessageField<LendingAccountHealth>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -18703,6 +19154,8 @@ impl ::core::fmt::Debug for GetLendingAccountResponse {
         f.debug_struct("GetLendingAccountResponse")
             .field("version", &self.version)
             .field("positions", &self.positions)
+            .field("health_status", &self.health_status)
+            .field("health", &self.health)
             .finish()
     }
 }
@@ -18742,6 +19195,20 @@ impl ::buffa::Message for GetLendingAccountResponse {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        {
+            let val = self.health_status.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.health.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.health.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -18758,6 +19225,16 @@ impl ::buffa::Message for GetLendingAccountResponse {
         for v in &self.positions {
             ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
             v.write_to(__cache, buf);
+        }
+        {
+            let val = self.health_status.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        if self.health.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.health.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -18788,6 +19265,26 @@ impl ::buffa::Message for GetLendingAccountResponse {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.positions.push(elem);
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.health_status = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.health.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -18798,6 +19295,8 @@ impl ::buffa::Message for GetLendingAccountResponse {
     fn clear(&mut self) {
         self.version.clear();
         self.positions.clear();
+        self.health_status = ::buffa::EnumValue::from(0);
+        self.health = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -18867,7 +19366,10 @@ pub struct SupplyRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub pool_kind: ::buffa::EnumValue<PoolKind>,
-    /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0.
+    /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0,
+    /// with at most the pool's Pool.amount_decimals decimal places. A supply
+    /// below the pool's Pool.min_supply_e18 is never booked, and can be
+    /// answered as taken before the pool refuses it: check it before sending.
     ///
     /// Field 4: `amount_e18`
     #[serde(
@@ -26219,7 +26721,9 @@ pub mod __buffa {
             pub end_time: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// Maximum number of entries to return; 0 means 100, at most 500.
+            /// Maximum number of entries to return; 0 means 100, at most 500. A page
+            /// can hold fewer entries than this, or none, and still not be the last
+            /// (see next_page_token).
             ///
             /// Field 7: `limit`
             pub limit: u32,
@@ -26756,7 +27260,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().end_time
             }
-            /// Maximum number of entries to return; 0 means 100, at most 500.
+            /// Maximum number of entries to return; 0 means 100, at most 500. A page
+            /// can hold fewer entries than this, or none, and still not be the last
+            /// (see next_page_token).
             ///
             /// Field 7: `limit`
             #[must_use]
@@ -26827,7 +27333,11 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::FundEntryView<'a>,
             >,
-            /// Cursor for the next page. Empty when no more results exist.
+            /// Cursor for the next page. Empty when no more results exist. Keep asking
+            /// while there is a next_page_token, whatever the number of entries a page
+            /// holds. A request that filters by kind reads a bounded number of
+            /// movements, so one of its pages can hold fewer entries than limit, or
+            /// none, and still have a next_page_token.
             ///
             /// Field 2: `next_page_token`
             pub next_page_token: &'a str,
@@ -27110,7 +27620,11 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().entries
             }
-            /// Cursor for the next page. Empty when no more results exist.
+            /// Cursor for the next page. Empty when no more results exist. Keep asking
+            /// while there is a next_page_token, whatever the number of entries a page
+            /// holds. A request that filters by kind reads a bounded number of
+            /// movements, so one of its pages can hold fewer entries than limit, or
+            /// none, and still have a next_page_token.
             ///
             /// Field 2: `next_page_token`
             #[must_use]
@@ -31018,8 +31532,12 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// What its disposal has recovered so far, in units of the debt asset ×
-            /// 10^18.
+            /// What its sales have brought in so far, in units of the debt asset ×
+            /// 10^18. It can be above what has reached its owner's backstop. Proceeds
+            /// are credited once, when the whole holding is sold, so a holding that
+            /// is partly sold shows proceeds that are not credited yet. A credit can
+            /// be on its way. And a credit is a whole number of the debt asset's
+            /// smallest unit, so a remainder below one unit stays with the holding.
             ///
             /// Field 8: `recovered_e18`
             pub recovered_e18: ::buffa::MessageFieldView<
@@ -31656,8 +32174,12 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().consideration_e18
             }
-            /// What its disposal has recovered so far, in units of the debt asset ×
-            /// 10^18.
+            /// What its sales have brought in so far, in units of the debt asset ×
+            /// 10^18. It can be above what has reached its owner's backstop. Proceeds
+            /// are credited once, when the whole holding is sold, so a holding that
+            /// is partly sold shows proceeds that are not credited yet. A credit can
+            /// be on its way. And a credit is a whole number of the debt asset's
+            /// smallest unit, so a remainder below one unit stays with the holding.
             ///
             /// Field 8: `recovered_e18`
             #[must_use]
@@ -43757,6 +44279,26 @@ pub mod __buffa {
             ///
             /// Field 22: `lender_ratio`
             pub lender_ratio: &'a str,
+            /// The least amount one supply may carry, in units of the asset × 10^18;
+            /// 0 when the pool sets none. A supply below it is never booked. When
+            /// nothing else stops the request first, it is answered as taken and the
+            /// pool then refuses it: its request reads ADMITTED with POOL_REFUSED and
+            /// AMOUNT_BELOW_MINIMUM, and nothing moves. Check it before sending.
+            ///
+            /// Field 23: `min_supply_e18`
+            pub min_supply_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// The most decimal places an amount of this asset may carry, in whole
+            /// units of the asset; 0 for an asset counted in whole units only. A
+            /// supply, a withdrawal by amount and a repay of an amount with more are
+            /// refused INVALID_ARGUMENT before they are taken. It never changes for an
+            /// asset. Whether the pool takes supply now is supply_available.
+            ///
+            /// Field 24: `amount_decimals`
+            pub amount_decimals: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for PoolView<'a> {
@@ -44148,6 +44690,38 @@ pub mod __buffa {
                         )?;
                         view.lender_ratio = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    23u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.min_supply_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.min_supply_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    24u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.amount_decimals = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -44276,6 +44850,15 @@ pub mod __buffa {
                     },
                     version: self.version.to_string(),
                     lender_ratio: self.lender_ratio.to_string(),
+                    min_supply_e18: match self.min_supply_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    amount_decimals: self.amount_decimals,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -44444,6 +45027,20 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.lender_ratio)
                                 as u32;
                 }
+                if self.min_supply_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.min_supply_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.amount_decimals != 0u32 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint32_encoded_len(self.amount_decimals)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -44597,6 +45194,17 @@ pub mod __buffa {
                 }
                 if !self.lender_ratio.is_empty() {
                     ::buffa::types::put_string_field(22u32, &self.lender_ratio, buf);
+                }
+                if self.min_supply_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        23u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.min_supply_e18.write_to(__cache, buf);
+                }
+                if self.amount_decimals != 0u32 {
+                    ::buffa::types::put_uint32_field(24u32, self.amount_decimals, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -44758,6 +45366,21 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.lender_ratio) {
                     __map.serialize_entry("lenderRatio", self.lender_ratio)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .min_supply_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("minSupplyE18", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.amount_decimals) {
+                    __map
+                        .serialize_entry(
+                            "amountDecimals",
+                            &::buffa::json_helpers::ProtoJson(&self.amount_decimals),
+                        )?;
                 }
                 __map.end()
             }
@@ -45084,6 +45707,34 @@ pub mod __buffa {
             #[must_use]
             pub fn lender_ratio(&self) -> &'_ str {
                 self.0.reborrow().lender_ratio
+            }
+            /// The least amount one supply may carry, in units of the asset × 10^18;
+            /// 0 when the pool sets none. A supply below it is never booked. When
+            /// nothing else stops the request first, it is answered as taken and the
+            /// pool then refuses it: its request reads ADMITTED with POOL_REFUSED and
+            /// AMOUNT_BELOW_MINIMUM, and nothing moves. Check it before sending.
+            ///
+            /// Field 23: `min_supply_e18`
+            #[must_use]
+            pub fn min_supply_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().min_supply_e18
+            }
+            /// The most decimal places an amount of this asset may carry, in whole
+            /// units of the asset; 0 for an asset counted in whole units only. A
+            /// supply, a withdrawal by amount and a repay of an amount with more are
+            /// refused INVALID_ARGUMENT before they are taken. It never changes for an
+            /// asset. Whether the pool takes supply now is supply_available.
+            ///
+            /// Field 24: `amount_decimals`
+            #[must_use]
+            pub fn amount_decimals(&self) -> u32 {
+                self.0.reborrow().amount_decimals
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<PoolView<'static>>>
@@ -52278,6 +52929,367 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// LendingAccountHealth is the margin health of an account that owes, as
+        /// the venue last valued it.
+        #[derive(Clone, Debug, Default)]
+        pub struct LendingAccountHealthView<'a> {
+            /// What the account holds, each asset at its index price and its
+            /// maintenance threshold, divided by what it owes at index prices. Open
+            /// orders count at what they hold now. A liquidation can start only when
+            /// it is below "1". A decimal string with up to 6 fractional digits,
+            /// rounded down, for example "1.7": a factor below 1 never reads as "1".
+            ///
+            /// Field 1: `health_factor`
+            pub health_factor: &'a str,
+            /// When the venue valued `health_factor`. An account that owes is normally
+            /// valued about once a second, so `health` is usually at most about a
+            /// second older than the positions in the same answer. `health_factor` is
+            /// as of this time and can be older than the answer. Show this time with
+            /// the factor, or treat a factor with an old time as unknown.
+            ///
+            /// Field 2: `valued_at`
+            pub valued_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LendingAccountHealthView<'a> {
+            type Owned = super::super::LendingAccountHealth;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.health_factor = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.valued_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.valued_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingAccountHealth,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LendingAccountHealth,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LendingAccountHealth {
+                    health_factor: self.health_factor.to_string(),
+                    valued_at: match self.valued_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LendingAccountHealthView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.health_factor.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.health_factor)
+                                as u32;
+                }
+                if self.valued_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.valued_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.health_factor.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.health_factor, buf);
+                }
+                if self.valued_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.valued_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LendingAccountHealthView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.health_factor) {
+                    __map.serialize_entry("healthFactor", self.health_factor)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.valued_at.as_option()
+                    {
+                        __map.serialize_entry("valuedAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LendingAccountHealthView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "LendingAccountHealth";
+            const FULL_NAME: &'static str = "lending.v1.LendingAccountHealth";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingAccountHealth";
+        }
+        ::buffa::impl_default_view_instance!(LendingAccountHealthView);
+        ::buffa::impl_view_reborrow!(LendingAccountHealthView);
+        /** Self-contained, `'static` owned view of a `LendingAccountHealth` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LendingAccountHealthView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LendingAccountHealthView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LendingAccountHealthOwnedView(
+            ::buffa::OwnedView<LendingAccountHealthView<'static>>,
+        );
+        impl LendingAccountHealthOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingAccountHealthOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingAccountHealthOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LendingAccountHealth,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingAccountHealthOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`LendingAccountHealthView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LendingAccountHealthView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingAccountHealth,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// What the account holds, each asset at its index price and its
+            /// maintenance threshold, divided by what it owes at index prices. Open
+            /// orders count at what they hold now. A liquidation can start only when
+            /// it is below "1". A decimal string with up to 6 fractional digits,
+            /// rounded down, for example "1.7": a factor below 1 never reads as "1".
+            ///
+            /// Field 1: `health_factor`
+            #[must_use]
+            pub fn health_factor(&self) -> &'_ str {
+                self.0.reborrow().health_factor
+            }
+            /// When the venue valued `health_factor`. An account that owes is normally
+            /// valued about once a second, so `health` is usually at most about a
+            /// second older than the positions in the same answer. `health_factor` is
+            /// as of this time and can be older than the answer. Show this time with
+            /// the factor, or treat a factor with an old time as unknown.
+            ///
+            /// Field 2: `valued_at`
+            #[must_use]
+            pub fn valued_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().valued_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<LendingAccountHealthView<'static>>>
+        for LendingAccountHealthOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<LendingAccountHealthView<'static>>,
+            ) -> Self {
+                LendingAccountHealthOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LendingAccountHealthOwnedView>
+        for ::buffa::OwnedView<LendingAccountHealthView<'static>> {
+            fn from(wrapper: LendingAccountHealthOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<LendingAccountHealthView<'static>>,
+        > for LendingAccountHealthOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<LendingAccountHealthView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LendingAccountHealth {
+            type View<'a> = LendingAccountHealthView<'a>;
+            type ViewHandle = LendingAccountHealthOwnedView;
+        }
+        impl ::serde::Serialize for LendingAccountHealthOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// GetLendingAccountRequest names the account whose lending side to read.
         #[derive(Clone, Debug, Default)]
         pub struct GetLendingAccountRequestView<'a> {
@@ -52562,7 +53574,9 @@ pub mod __buffa {
         }
         /// GetLendingAccountResponse is the account's lending side read at one point
         /// in time: no position in it comes from another moment of the account than
-        /// the others. It carries no balance: read balances with the balance API.
+        /// the others. `health` is of the account's last valuation, at
+        /// `health.valued_at`, which can be about a second before the positions. It
+        /// carries no balance: read balances with the balance API.
         #[derive(Clone, Debug, Default)]
         pub struct GetLendingAccountResponseView<'a> {
             /// Opaque version of the figures below, at most 64 characters. Two answers
@@ -52580,6 +53594,17 @@ pub mod __buffa {
             pub positions: ::buffa::RepeatedView<
                 'a,
                 super::super::__buffa::view::LendingPositionView<'a>,
+            >,
+            /// Whether the account's margin health has a figure. A status other than
+            /// `VALUED` never fails the read.
+            ///
+            /// Field 3: `health_status`
+            pub health_status: ::buffa::EnumValue<super::super::HealthStatus>,
+            /// The account's margin health. Set only when `health_status` is `VALUED`.
+            ///
+            /// Field 4: `health`
+            pub health: ::buffa::MessageFieldView<
+                super::super::__buffa::view::LendingAccountHealthView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
@@ -52620,6 +53645,40 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::LengthDelimited,
                         )?;
                         view.version = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.health_status = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.health.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.health = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::LendingAccountHealthView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
                     }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -52671,6 +53730,15 @@ pub mod __buffa {
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    health_status: self.health_status,
+                    health: match self.health.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::LendingAccountHealth,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -52698,6 +53766,20 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                {
+                    let val = self.health_status.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.health.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.health.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -52719,6 +53801,20 @@ pub mod __buffa {
                         buf,
                     );
                     v.write_to(__cache, buf);
+                }
+                {
+                    let val = self.health_status.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                if self.health.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.health.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -52746,6 +53842,16 @@ pub mod __buffa {
                 }
                 if !self.positions.is_empty() {
                     __map.serialize_entry("positions", &*self.positions)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.health_status,
+                ) {
+                    __map.serialize_entry("healthStatus", &self.health_status)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.health.as_option() {
+                        __map.serialize_entry("health", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -52871,6 +53977,27 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().positions
             }
+            /// Whether the account's margin health has a figure. A status other than
+            /// `VALUED` never fails the read.
+            ///
+            /// Field 3: `health_status`
+            #[must_use]
+            pub fn health_status(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::HealthStatus> {
+                self.0.reborrow().health_status
+            }
+            /// The account's margin health. Set only when `health_status` is `VALUED`.
+            ///
+            /// Field 4: `health`
+            #[must_use]
+            pub fn health(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::LendingAccountHealthView<'_>,
+            > {
+                &self.0.reborrow().health
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<GetLendingAccountResponseView<'static>>,
@@ -52925,7 +54052,10 @@ pub mod __buffa {
             ///
             /// Field 3: `pool_kind`
             pub pool_kind: ::buffa::EnumValue<super::super::PoolKind>,
-            /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0.
+            /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0,
+            /// with at most the pool's Pool.amount_decimals decimal places. A supply
+            /// below the pool's Pool.min_supply_e18 is never booked, and can be
+            /// answered as taken before the pool refuses it: check it before sending.
             ///
             /// Field 4: `amount_e18`
             pub amount_e18: ::buffa::MessageFieldView<
@@ -53382,7 +54512,10 @@ pub mod __buffa {
             pub fn pool_kind(&self) -> ::buffa::EnumValue<super::super::PoolKind> {
                 self.0.reborrow().pool_kind
             }
-            /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0.
+            /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0,
+            /// with at most the pool's Pool.amount_decimals decimal places. A supply
+            /// below the pool's Pool.min_supply_e18 is never booked, and can be
+            /// answered as taken before the pool refuses it: check it before sending.
             ///
             /// Field 4: `amount_e18`
             #[must_use]
@@ -61116,6 +62249,7 @@ pub mod __buffa {
         reg.register_json_any(super::__LIST_LENDING_REQUESTS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_LENDING_REQUESTS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__LENDING_POSITION_JSON_ANY);
+        reg.register_json_any(super::__LENDING_ACCOUNT_HEALTH_JSON_ANY);
         reg.register_json_any(super::__GET_LENDING_ACCOUNT_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_LENDING_ACCOUNT_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__SUPPLY_REQUEST_JSON_ANY);
@@ -61379,6 +62513,10 @@ pub use self::__buffa::view::ListLendingRequestsResponseOwnedView;
 pub use self::__buffa::view::LendingPositionView;
 #[doc(inline)]
 pub use self::__buffa::view::LendingPositionOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingAccountHealthView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingAccountHealthOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::GetLendingAccountRequestView;
 #[doc(inline)]

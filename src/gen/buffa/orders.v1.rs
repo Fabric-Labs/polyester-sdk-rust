@@ -1854,6 +1854,12 @@ pub enum ErrorCode {
     /// cannot be read right now, so the account's margin cannot be checked. The
     /// order was not placed and nothing changed. Retry shortly.
     ERROR_CODE_LENDING_POOL_UNAVAILABLE = 357i32,
+    /// The order is funded by borrowing, and an order funded by borrowing cannot
+    /// be modified or replaced. Answered by ModifyOrder, and for each
+    /// BatchReplaceOrders item, that names such an order. Nothing was changed:
+    /// the order rests as it was. Retrying returns the same answer. Cancel the
+    /// order and place another.
+    ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE = 358i32,
     /// The account is being liquidated, so it takes no new order and no change to
     /// an order until the liquidation has ended, whichever side the order is on.
     /// The order was not placed and nothing changed. Cancels still work. Retrying
@@ -2612,6 +2618,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LendingPoolUnavailable: Self = Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CreditOrderNotModifiable: Self = Self::ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE;
     ///Idiomatic alias for [`Self::ERROR_CODE_ACCOUNT_LIQUIDATING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AccountLiquidating: Self = Self::ERROR_CODE_ACCOUNT_LIQUIDATING;
@@ -3373,6 +3382,11 @@ impl ::buffa::Enumeration for ErrorCode {
             357i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE)
             }
+            358i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE,
+                )
+            }
             359i32 => ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING),
             360i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE)
@@ -3904,6 +3918,9 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INDEX_PRICE_STALE => "ERROR_CODE_INDEX_PRICE_STALE",
             Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE => {
                 "ERROR_CODE_LENDING_POOL_UNAVAILABLE"
+            }
+            Self::ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE => {
+                "ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE"
             }
             Self::ERROR_CODE_ACCOUNT_LIQUIDATING => "ERROR_CODE_ACCOUNT_LIQUIDATING",
             Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE => {
@@ -4779,6 +4796,11 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_LENDING_POOL_UNAVAILABLE" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE)
             }
+            "ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE,
+                )
+            }
             "ERROR_CODE_ACCOUNT_LIQUIDATING" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING)
             }
@@ -5038,6 +5060,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INSUFFICIENT_MARGIN,
             Self::ERROR_CODE_INDEX_PRICE_STALE,
             Self::ERROR_CODE_LENDING_POOL_UNAVAILABLE,
+            Self::ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE,
             Self::ERROR_CODE_ACCOUNT_LIQUIDATING,
             Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE,
         ]
@@ -24978,6 +25001,13 @@ pub enum CancelReason {
     /// canceled reads CANCEL_REASON_CANCEL_ALL_AFTER instead. Fills before the
     /// cancel stand.
     CANCEL_REASON_CANCEL_ON_DISCONNECT = 21i32,
+    /// The order was canceled because the account was being liquidated: the
+    /// exchange cancels a liquidating account's open orders before it sells any
+    /// collateral. Fills before the cancel stand.
+    CANCEL_REASON_LIQUIDATION = 22i32,
+    /// Cancelled because borrowing for this asset was paused. Once borrowing
+    /// resumes, you may submit a new order for the remaining quantity.
+    CANCEL_REASON_BORROW_PAUSED = 24i32,
 }
 impl CancelReason {
     ///Idiomatic alias for [`Self::CANCEL_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -25046,6 +25076,12 @@ impl CancelReason {
     ///Idiomatic alias for [`Self::CANCEL_REASON_CANCEL_ON_DISCONNECT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const CancelOnDisconnect: Self = Self::CANCEL_REASON_CANCEL_ON_DISCONNECT;
+    ///Idiomatic alias for [`Self::CANCEL_REASON_LIQUIDATION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Liquidation: Self = Self::CANCEL_REASON_LIQUIDATION;
+    ///Idiomatic alias for [`Self::CANCEL_REASON_BORROW_PAUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BorrowPaused: Self = Self::CANCEL_REASON_BORROW_PAUSED;
 }
 impl ::core::default::Default for CancelReason {
     fn default() -> Self {
@@ -25171,6 +25207,8 @@ impl ::buffa::Enumeration for CancelReason {
             21i32 => {
                 ::core::option::Option::Some(Self::CANCEL_REASON_CANCEL_ON_DISCONNECT)
             }
+            22i32 => ::core::option::Option::Some(Self::CANCEL_REASON_LIQUIDATION),
+            24i32 => ::core::option::Option::Some(Self::CANCEL_REASON_BORROW_PAUSED),
             _ => ::core::option::Option::None,
         }
     }
@@ -25209,6 +25247,8 @@ impl ::buffa::Enumeration for CancelReason {
             Self::CANCEL_REASON_CANCEL_ON_DISCONNECT => {
                 "CANCEL_REASON_CANCEL_ON_DISCONNECT"
             }
+            Self::CANCEL_REASON_LIQUIDATION => "CANCEL_REASON_LIQUIDATION",
+            Self::CANCEL_REASON_BORROW_PAUSED => "CANCEL_REASON_BORROW_PAUSED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -25279,6 +25319,12 @@ impl ::buffa::Enumeration for CancelReason {
             "CANCEL_REASON_CANCEL_ON_DISCONNECT" => {
                 ::core::option::Option::Some(Self::CANCEL_REASON_CANCEL_ON_DISCONNECT)
             }
+            "CANCEL_REASON_LIQUIDATION" => {
+                ::core::option::Option::Some(Self::CANCEL_REASON_LIQUIDATION)
+            }
+            "CANCEL_REASON_BORROW_PAUSED" => {
+                ::core::option::Option::Some(Self::CANCEL_REASON_BORROW_PAUSED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -25306,6 +25352,8 @@ impl ::buffa::Enumeration for CancelReason {
             Self::CANCEL_REASON_STP_DECREMENT,
             Self::CANCEL_REASON_PRICE_BAND,
             Self::CANCEL_REASON_CANCEL_ON_DISCONNECT,
+            Self::CANCEL_REASON_LIQUIDATION,
+            Self::CANCEL_REASON_BORROW_PAUSED,
         ]
     }
 }
