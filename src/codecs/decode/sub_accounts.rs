@@ -18,7 +18,8 @@ use crate::models::{
     ActivitySecurityDetails, ActivitySessionDetails, ActivitySignInFailure, ActivitySignInMethod,
     ActivitySubaccountDetails, ActivitySystemReason, ActivityWhitelistDetails, GetSubaccountResult,
     SubAccount, SubAccountActivityEvent, SubAccountActivityList, SubAccountInvite,
-    SubAccountInvitesList, SubAccountMember, SubAccountMembersList, SubAccountsList,
+    SubAccountInvitesList, SubAccountLimit, SubAccountMember, SubAccountMembersList,
+    SubAccountsList,
 };
 use crate::proto::auth::v1 as pb;
 use crate::proto::auth::v1::{
@@ -123,6 +124,13 @@ pub fn subaccounts_list_from_proto(msg: &ListSubaccountsResponse) -> SdkResult<S
             .map(|subaccount| required_subaccount("ListSubaccounts", subaccount))
             .collect::<SdkResult<_>>()?,
         total_created: msg.total_created,
+        subaccount_limit: msg
+            .subaccount_limit
+            .as_option()
+            .map(|limit| SubAccountLimit {
+                limit: limit.limit,
+                used: limit.used,
+            }),
     })
 }
 
@@ -1175,6 +1183,30 @@ mod tests {
                 .total_created,
             0
         );
+    }
+
+    /// The list carries the main account's limit and how many sub-accounts
+    /// count against it, also when the limit fell below `used` or both are 0.
+    /// The server leaves it out for a sub-account-scoped API key and while the
+    /// limit cannot be read: that reads as `None`, never as a limit of 0.
+    #[test]
+    fn subaccounts_list_reads_the_subaccount_limit() {
+        for (limit, used) in [(10, 4), (3, 5), (0, 0)] {
+            let msg = ListSubaccountsResponse {
+                subaccount_limit: buffa::MessageField::some(pb::SubaccountLimit {
+                    limit,
+                    used,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            assert_eq!(
+                subaccounts_list_from_proto(&msg).unwrap().subaccount_limit,
+                Some(SubAccountLimit { limit, used })
+            );
+        }
+        let absent = subaccounts_list_from_proto(&ListSubaccountsResponse::default()).unwrap();
+        assert_eq!(absent.subaccount_limit, None);
     }
 
     /// The security categories and actions of devnet 0.94.3 read as their

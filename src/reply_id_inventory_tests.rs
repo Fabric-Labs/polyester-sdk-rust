@@ -360,7 +360,7 @@ fn inventory_lists_every_reply_id_field() {
 /// sub-account list and activity replies, and the version reply with its SDK
 /// entries, whose every field the SDK sets
 /// from a parameter or exposes on a model, unless the inventory says why not.
-const FIELD_INVENTORY_MESSAGES: [&str; 123] = [
+const FIELD_INVENTORY_MESSAGES: [&str; 124] = [
     "ledger.read.v1.CreateStatementExportRequest",
     "ledger.read.v1.GetStatementExportRequest",
     "ledger.read.v1.ListStatementExportsRequest",
@@ -443,6 +443,7 @@ const FIELD_INVENTORY_MESSAGES: [&str; 123] = [
     "auth.v1.ActivityBridgeDepositsDetails",
     "auth.v1.ActivityDepositDestinationDetails",
     "auth.v1.ListSubaccountsResponse",
+    "auth.v1.SubaccountLimit",
     "auth.v1.ListSubaccountEventsResponse",
     "auth.v1.ActivityEvent",
     "auth.v1.ActivitySessionDetails",
