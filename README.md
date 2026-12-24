@@ -3126,7 +3126,7 @@ retry the code. An answer is read in one order, and the first step that applies 
    `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`,
    `ERROR_CODE_FEE_UNAVAILABLE`, `ERROR_CODE_SUPPLY_UNAVAILABLE`, `ERROR_CODE_STEP_UP_UNAVAILABLE`
    and `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`, and the internal transfer codes
-   `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` and
+   `ERROR_CODE_FUNDS_LOCK_CONFLICT`, `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` and
    `ERROR_CODE_STEP_UP_UNAVAILABLE` (each an `Error::Server`, except at HTTP 504, where
    it is an `Error::GatewayTimeout`, or an `Error::Transport` for a ConnectRPC `deadline_exceeded`
    there). No backoff hint, field violation,
@@ -3196,12 +3196,16 @@ delay, with the same key too. `ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED` (it will not 
 reserved funds are given back) and `ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED` (nothing was taken) are
 final refusals for their key: send a new request with a new idempotency key.
 
-An internal transfer or dust conversion answered `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
+An internal transfer, batch or dust conversion answered `ERROR_CODE_FUNDS_LOCK_CONFLICT`,
+`ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
 `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` or `ERROR_CODE_STEP_UP_UNAVAILABLE` did not go through, or its
 outcome is not known yet: an unknown outcome too, so send the same request again with the same
 idempotency key, never a new one, and the same after an `ERROR_CODE_RATE_LIMIT_EXCEEDED` and its
 delay. `ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED` (`is_idempotency_key_abandoned()`) is final: nothing
 moved under the key and nothing ever will, so send the transfer again with a new one.
+If a resend of a transfer with the same idempotency key answers `ERROR_CODE_INSUFFICIENT_FUNDS` while
+an earlier attempt may still be running, treat the outcome as unknown: send the same key again or
+read the transfer, do not switch to a new key.
 
 An outcome is also unknown when nothing proves it: transport failures, deadlines, a 504 with or
 without a code (apart from step 4 and a withdraw or internal transfer

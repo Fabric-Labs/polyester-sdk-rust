@@ -1386,7 +1386,7 @@ const ORDERBOOK_PACKAGE: &str = "orderbook.v1";
 /// and `INTERNAL_ERROR` are those whose contract says to send the same request
 /// again with the same idempotency key: an earlier attempt may have moved the
 /// funds.
-const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 24] = [
+const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 25] = [
     (ORDERS_PACKAGE, "UNAVAILABLE"),
     (ORDERS_PACKAGE, "UPSTREAM_ERROR"),
     (ORDERS_PACKAGE, "INTERNAL_ERROR"),
@@ -1403,6 +1403,7 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 24] = [
     (WITHDRAW_PACKAGE, "SUPPLY_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "SERVICE_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "INTERNAL_ERROR"),
+    (TRANSFER_PACKAGE, "FUNDS_LOCK_CONFLICT"),
     (TRANSFER_PACKAGE, "ACCOUNT_SHARD_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "CAPITAL_VIEW_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "STEP_UP_UNAVAILABLE"),
@@ -2339,7 +2340,8 @@ impl Error {
     /// `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, `ERROR_CODE_FEE_UNAVAILABLE`,
     /// `ERROR_CODE_SUPPLY_UNAVAILABLE`, `ERROR_CODE_STEP_UP_UNAVAILABLE` and
     /// `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`, and the internal
-    /// transfer codes `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
+    /// transfer codes `ERROR_CODE_FUNDS_LOCK_CONFLICT`,
+    /// `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
     /// `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` and
     /// `ERROR_CODE_STEP_UP_UNAVAILABLE`, for which an earlier attempt with the same idempotency key may have moved the funds. These are
     /// read before anything else the answer carries, so no backoff hint,

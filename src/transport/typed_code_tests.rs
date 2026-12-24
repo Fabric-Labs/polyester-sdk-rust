@@ -1499,7 +1499,8 @@ fn every_code_under_aborted_and_at_409() {
                 )
                 | (
                     "transfer.v1",
-                    "ACCOUNT_SHARD_UNAVAILABLE"
+                    "FUNDS_LOCK_CONFLICT"
+                        | "ACCOUNT_SHARD_UNAVAILABLE"
                         | "CAPITAL_VIEW_UNAVAILABLE"
                         | "STEP_UP_UNAVAILABLE"
                 )
@@ -1900,4 +1901,25 @@ fn unsupported_attached_risk_is_not_implemented() {
     // carries it.
     let err = connect("ACCOUNT_REPAIRING");
     assert!(err.is_retryable(), "{err:?}");
+}
+
+/// A transfer's funds lock that conflicts with an existing or finalized
+/// reservation may be the earlier attempt's own: an unknown outcome on a
+/// single, batch and dust call, under every status and over both transports.
+#[test]
+fn transfer_funds_lock_conflict_is_unknown_under_every_status() {
+    const BATCH: &str = "/transfer.v1.InternalTransferService/BatchCreateInternalTransfers";
+    let code = "FUNDS_LOCK_CONFLICT";
+    for connect in CONNECT_CODES {
+        let err = connect_with(connect, &[transfer(code)], false);
+        assert!(err.mutation_outcome_unknown(), "{connect:?}: {err:?}");
+        assert!(!err.is_retryable(), "{connect:?}: {err:?}");
+    }
+    for path in [TRANSFER, BATCH, DUST] {
+        for status in REST_STATUSES {
+            let err = rest(status, code, path);
+            assert!(err.mutation_outcome_unknown(), "{status} {path}: {err:?}");
+            assert!(!err.is_retryable(), "{status} {path}: {err:?}");
+        }
+    }
 }

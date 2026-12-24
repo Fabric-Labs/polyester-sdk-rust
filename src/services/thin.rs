@@ -762,6 +762,11 @@ impl InternalTransfersService {
     /// [`crate::errors::Error::is_idempotency_key_abandoned`] is true nothing
     /// moved under the key and nothing ever will: send the transfer again under
     /// a new key.
+    ///
+    /// If a resend with the same key answers `ERROR_CODE_INSUFFICIENT_FUNDS`
+    /// while an earlier attempt may still be running, treat the outcome as
+    /// unknown: send the same key again or read the transfer, do not switch to
+    /// a new key.
     pub async fn create(
         &self,
         params: crate::models::CreateInternalTransferParams,

@@ -387,6 +387,13 @@ async fn batch_transfer_failures_are_unknown_outcomes() {
             false,
         ),
         (
+            "typed funds lock conflict",
+            409,
+            json,
+            typed("aborted", TransferCode::ERROR_CODE_FUNDS_LOCK_CONFLICT),
+            false,
+        ),
+        (
             "other transfer code",
             503,
             json,
