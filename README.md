@@ -3206,6 +3206,10 @@ moved under the key and nothing ever will, so send the transfer again with a new
 If a resend of a transfer with the same idempotency key answers `ERROR_CODE_INSUFFICIENT_FUNDS` while
 an earlier attempt may still be running, treat the outcome as unknown: send the same key again or
 read the transfer, do not switch to a new key.
+All of this is about the error of a call. A batch whose `status` is `refused`, from `batch_create`
+or a read, is final whatever `error_code` its legs carry, `funds_lock_conflict` and
+`insufficient_funds` included: nothing moved, and the same key answers that refusal every time, so
+send a new batch with a new key.
 
 An outcome is also unknown when nothing proves it: transport failures, deadlines, a 504 with or
 without a code (apart from step 4 and a withdraw or internal transfer

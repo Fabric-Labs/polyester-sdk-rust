@@ -947,6 +947,71 @@ mod tests {
             (None, Some("insufficient_funds"))
         );
 
+        // A refused batch is final whatever code its leg carries. As a call's
+        // error either code can leave the outcome unknown; as a refused leg's
+        // reason it is only that, from a create, either read and an abandon.
+        for (code, label) in [
+            (
+                ErrorCode::ERROR_CODE_FUNDS_LOCK_CONFLICT,
+                "funds_lock_conflict",
+            ),
+            (
+                ErrorCode::ERROR_CODE_INSUFFICIENT_FUNDS,
+                "insufficient_funds",
+            ),
+        ] {
+            let mut leg = batch_leg(0, InternalTransferBatchLegStatus::LEG_NOT_MOVED, "", "");
+            leg.error_code = code.into();
+            let read = GetInternalTransferBatchResponse {
+                request_id: "7".into(),
+                status: InternalTransferBatchStatus::BATCH_REFUSED.into(),
+                legs: vec![leg.clone()],
+                request_hash: vec![0; 32],
+                ..Default::default()
+            };
+            for (call, got) in [
+                (
+                    "create",
+                    internal_transfer_batch_from_proto(
+                        &BatchCreateInternalTransfersResponse {
+                            request_id: "7".into(),
+                            status: InternalTransferBatchStatus::BATCH_REFUSED.into(),
+                            legs: vec![leg.clone()],
+                            ..Default::default()
+                        },
+                        1,
+                    ),
+                ),
+                ("read", internal_transfer_batch_from_get_response(&read)),
+                (
+                    "read by key",
+                    internal_transfer_batch_from_get_by_key_response(&read),
+                ),
+                (
+                    "abandon",
+                    internal_transfer_batch_from_abandon_response(
+                        &AbandonInternalTransferBatchResponse {
+                            request_id: "7".into(),
+                            status: InternalTransferBatchStatus::BATCH_REFUSED.into(),
+                            legs: vec![leg.clone()],
+                            ..Default::default()
+                        },
+                    ),
+                ),
+            ] {
+                let got = got.unwrap_or_else(|err| panic!("{call} {label}: {err:?}"));
+                assert_eq!(
+                    (
+                        got.status.as_str(),
+                        got.legs[0].status.as_str(),
+                        got.legs[0].error_code.as_deref()
+                    ),
+                    ("refused", "not_moved", Some(label)),
+                    "{call}"
+                );
+            }
+        }
+
         // A leg status newer than this SDK is kept, not refused.
         let mut future = credited(0);
         future.status = buffa::EnumValue::from(9);
