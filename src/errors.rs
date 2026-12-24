@@ -368,8 +368,7 @@ pub enum Error {
     /// backoff ([`Error::is_retryable`] lists the codes);
     /// [`Error::mutation_outcome_unknown`] is false. `code` is the code as the
     /// service's ConnectRPC detail names it, such as
-    /// `ERROR_CODE_PAIR_BACKLOGGED` or an internal transfer's
-    /// `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`.
+    /// `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`.
     #[error("{message}")]
     AdmissionUnavailable {
         /// The HTTP answer behind the error, when there was one: its status
@@ -1383,11 +1382,11 @@ const ORDERBOOK_PACKAGE: &str = "orderbook.v1";
 /// may be sent again; the SDK's trigger reads retry these codes. The same
 /// name from any other service reads as that service's code.
 ///
-/// The withdraw codes other than `SERVICE_UNAVAILABLE` and `INTERNAL_ERROR`
-/// are those whose contract says to send the same withdrawal again with the
-/// same idempotency key: an earlier attempt may have moved the funds. Internal
-/// transfers use some of the same names as refusals to retry.
-const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 21] = [
+/// The withdraw and internal transfer codes other than `SERVICE_UNAVAILABLE`
+/// and `INTERNAL_ERROR` are those whose contract says to send the same request
+/// again with the same idempotency key: an earlier attempt may have moved the
+/// funds.
+const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 24] = [
     (ORDERS_PACKAGE, "UNAVAILABLE"),
     (ORDERS_PACKAGE, "UPSTREAM_ERROR"),
     (ORDERS_PACKAGE, "INTERNAL_ERROR"),
@@ -1404,6 +1403,9 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 21] = [
     (WITHDRAW_PACKAGE, "SUPPLY_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "SERVICE_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "INTERNAL_ERROR"),
+    (TRANSFER_PACKAGE, "ACCOUNT_SHARD_UNAVAILABLE"),
+    (TRANSFER_PACKAGE, "CAPITAL_VIEW_UNAVAILABLE"),
+    (TRANSFER_PACKAGE, "STEP_UP_UNAVAILABLE"),
     (CLAIMS_PACKAGE, "INTERNAL_ERROR"),
     ("swap.v1", "SERVICE_UNAVAILABLE"),
     ("ai.v1", "SERVICE_UNAVAILABLE"),
@@ -2218,12 +2220,12 @@ impl Error {
     ///   ConnectRPC `unavailable` or HTTP 503 by an orders, triggers,
     ///   withdraw, internal transfer, ledger, alerts, market data, heatmap or
     ///   order book call ([`Error::AdmissionUnavailable`]), such as
-    ///   `ERROR_CODE_PAIR_BACKLOGGED` or an internal transfer's
-    ///   `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, and the price band read's
-    ///   `PRICE_BAND_STALE` and `PRICE_BAND_UNKNOWN` and the auction read's
-    ///   `AUCTION_STALE` and `AUCTION_UNKNOWN`, never as the answer to a
-    ///   write; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`, nor a withdraw code
-    ///   that leaves the outcome unknown ([`Self::mutation_outcome_unknown`]);
+    ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`,
+    ///   and the price band read's `PRICE_BAND_STALE` and `PRICE_BAND_UNKNOWN`
+    ///   and the auction read's `AUCTION_STALE` and `AUCTION_UNKNOWN`, never as
+    ///   the answer to a write; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`, nor a
+    ///   withdraw or internal transfer code that leaves the outcome unknown
+    ///   ([`Self::mutation_outcome_unknown`]);
     /// - rate refusals (replay capacity included), but not a rate limiter that
     ///   could not decide ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]),
     ///   and timestamp skew;
@@ -2336,8 +2338,10 @@ impl Error {
     /// `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
     /// `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, `ERROR_CODE_FEE_UNAVAILABLE`,
     /// `ERROR_CODE_SUPPLY_UNAVAILABLE`, `ERROR_CODE_STEP_UP_UNAVAILABLE` and
-    /// `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`, for which an earlier
-    /// attempt with the same idempotency key may have moved the funds. These are
+    /// `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`, and the internal
+    /// transfer codes `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
+    /// `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` and
+    /// `ERROR_CODE_STEP_UP_UNAVAILABLE`, for which an earlier attempt with the same idempotency key may have moved the funds. These are
     /// read before anything else the answer carries, so no backoff hint,
     /// field violation, other detail or status changes them. None of these
     /// is retryable. On a read they mean nothing was written, and the read
@@ -2907,12 +2911,14 @@ impl Error {
     }
 
     /// True for `ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED` (REST
-    /// `IDEMPOTENCY_KEY_ABANDONED`): a batch of internal transfers was refused
-    /// because its idempotency key was abandoned with
-    /// [`crate::services::InternalTransfersService::abandon_batch`] before any
-    /// batch was submitted under it. Nothing moved under the key and nothing
-    /// ever will. Final and not [`Self::is_retryable`], and not an unknown
-    /// outcome: submit the batch under a new idempotency key.
+    /// `IDEMPOTENCY_KEY_ABANDONED`): an internal transfer or batch was refused
+    /// because its idempotency key is finished. A batch's key was abandoned
+    /// with [`crate::services::InternalTransfersService::abandon_batch`] before
+    /// any batch was submitted under it; a single transfer's funds could not
+    /// be reserved, and another check then refused its retry. Nothing moved
+    /// under the key and nothing ever will. Final and not
+    /// [`Self::is_retryable`], and not an unknown outcome: submit the transfer
+    /// or batch under a new idempotency key.
     pub fn is_idempotency_key_abandoned(&self) -> bool {
         matches!(self, Self::Api { code, .. } if code == transfer_codes::IDEMPOTENCY_KEY_ABANDONED)
     }
@@ -5772,8 +5778,9 @@ mod tests {
                     ErrorDetail::from_message("transfer.v1.ErrorDetail", &detail),
                 ),
             );
-            // Only the generic SERVICE_UNAVAILABLE leaves a write unknown.
-            let generic = name == "ERROR_CODE_SERVICE_UNAVAILABLE";
+            // An earlier attempt with the same key may have moved the funds;
+            // a batch read wrote nothing.
+            let generic = name != "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE";
             assert_eq!(
                 matches!(mapped, Error::Server { .. }),
                 generic,

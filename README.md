@@ -1562,6 +1562,17 @@ refused before sending with `ERROR_CODE_TIME_RANGE_TOO_LONG`, an explicit
 `end_ts_ns: Some(0)` returns an empty page, and a start after any other end is
 `Error::Validation` before sending.
 
+`orders.list_history` and `orders.list_history_with` list the order that ended
+last first, however long it was open: by `terminal_ts_ns`, the time the window
+filters too, not by `created_ts_ns`. To stop paging at a date compare
+`terminal_ts_ns`, and to show the newest placed order first sort by
+`created_ts_ns` yourself. A page can hold fewer orders than the limit, or none,
+and not be the last: only an empty `next_page_token` ends the list. An order
+that ends while you page is not on the later pages, so read the first page again
+to see it. An order that ended without a fill is kept for at least 90 days after
+it ended, here, in `orders.get` and in an order history export, and may be gone
+from them after that. One with a filled quantity stays.
+
 `balances.list_transfers` and `transfers.list` take `ts_min_us` / `ts_max_us`
 (inclusive, UTC epoch microseconds) under another rule: without `ts_min_us` (or
 with 0) their pages lead through the whole transfer history up to `ts_max_us`
@@ -3114,7 +3125,9 @@ retry the code. An answer is read in one order, and the first step that applies 
    `ERROR_CODE_FUNDS_LOCK_CONFLICT`, `ERROR_CODE_WITHDRAWAL_UNRESOLVED`,
    `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`,
    `ERROR_CODE_FEE_UNAVAILABLE`, `ERROR_CODE_SUPPLY_UNAVAILABLE`, `ERROR_CODE_STEP_UP_UNAVAILABLE`
-   and `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE` (each an `Error::Server`, except at HTTP 504, where
+   and `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`, and the internal transfer codes
+   `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` and
+   `ERROR_CODE_STEP_UP_UNAVAILABLE` (each an `Error::Server`, except at HTTP 504, where
    it is an `Error::GatewayTimeout`, or an `Error::Transport` for a ConnectRPC `deadline_exceeded`
    there). No backoff hint, field violation,
    other detail or status (a REST 401, 403 or 501 included) changes that. Send a write again only
@@ -3144,8 +3157,7 @@ retry the code. An answer is read in one order, and the first step that applies 
    an orders, triggers, withdraw, internal transfer, ledger, alerts, market data, heatmap or order
    book call, changed nothing and is a retryable `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`,
    `ERROR_CODE_CELL_BACKLOGGED` and `ERROR_CODE_SHARD_BACKLOGGED`, the QuickSwap
-   broker codes, internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
-   `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, ledger `ERROR_CODE_UPSTREAM_ERROR`, and the
+   broker codes, internal transfer `ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE`, ledger `ERROR_CODE_UPSTREAM_ERROR`, and the
    market data and order book reads' `UNAVAILABLE`, and the price band read's `PRICE_BAND_STALE`. A market data or
    order book code counts only as the answer to a read of its own service: to any other call, a
    write above all, it is an unknown outcome. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
@@ -3183,6 +3195,13 @@ resolves it. A withdrawal refused with `ERROR_CODE_RATE_LIMIT_EXCEEDED` is retry
 delay, with the same key too. `ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED` (it will not be paid, and its
 reserved funds are given back) and `ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED` (nothing was taken) are
 final refusals for their key: send a new request with a new idempotency key.
+
+An internal transfer or dust conversion answered `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
+`ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` or `ERROR_CODE_STEP_UP_UNAVAILABLE` did not go through, or its
+outcome is not known yet: an unknown outcome too, so send the same request again with the same
+idempotency key, never a new one, and the same after an `ERROR_CODE_RATE_LIMIT_EXCEEDED` and its
+delay. `ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED` (`is_idempotency_key_abandoned()`) is final: nothing
+moved under the key and nothing ever will, so send the transfer again with a new one.
 
 An outcome is also unknown when nothing proves it: transport failures, deadlines, a 504 with or
 without a code (apart from step 4 and a withdraw or internal transfer

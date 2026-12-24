@@ -660,6 +660,8 @@ impl OrdersService {
         Ok(scale_orders(&self.ctx, list))
     }
 
+    /// The account's order history, the order that ended last first. See
+    /// [`Self::list_history_with`].
     pub async fn list_history(
         &self,
         subaccount_id: SubAccountScope,
@@ -673,6 +675,14 @@ impl OrdersService {
         .await
     }
 
+    /// Order history, the order that ended last first, however long it was open:
+    /// by `terminal_ts_ns`, the time the window filters too, not by
+    /// `created_ts_ns`. To stop paging at a date, compare `terminal_ts_ns`. A
+    /// page can hold fewer orders than `limit`, or none, and not be the last:
+    /// only an empty `next_page_token` ends the list. An order that ends while
+    /// you page is not on the later pages; read the first page again to see it.
+    /// An order that ended without a fill is kept for at least 90 days after it
+    /// ended, and may be gone after.
     pub async fn list_history_with(&self, opts: ListOrderHistoryOpts) -> Result<OrdersList> {
         crate::catalogs::Manager::check_optional_symbol(opts.symbol.as_deref())?;
         validate_time_range("orders.list_history", opts.start_ts_ns, opts.end_ts_ns)?;
@@ -812,6 +822,8 @@ impl OrdersService {
         Ok(markets.ids)
     }
 
+    /// One order by its key. An order that ended without a fill is found for at
+    /// least 90 days after it ended, and may be not found after.
     pub async fn get(
         &self,
         key: OrderKey,

@@ -196,14 +196,11 @@ fn typed_unavailable_codes_are_definite_and_retryable() {
             orders("ERROR_CODE_PAIR_BACKLOGGED"),
         ),
     ];
-    for code in [
-        "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE",
-        "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE",
-        "ERROR_CODE_STEP_UP_UNAVAILABLE",
-    ] {
-        cases.push((code, transfer(code)));
-    }
     cases.extend([
+        (
+            "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE",
+            transfer("ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE"),
+        ),
         (
             "ERROR_CODE_UPSTREAM_ERROR",
             ledger("ERROR_CODE_UPSTREAM_ERROR"),

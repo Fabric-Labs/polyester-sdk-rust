@@ -1497,6 +1497,12 @@ fn every_code_under_aborted_and_at_409() {
                         | "STEP_UP_UNAVAILABLE"
                         | "SUPPLY_UNAVAILABLE"
                 )
+                | (
+                    "transfer.v1",
+                    "ACCOUNT_SHARD_UNAVAILABLE"
+                        | "CAPITAL_VIEW_UNAVAILABLE"
+                        | "STEP_UP_UNAVAILABLE"
+                )
         )
     };
     // The rate codes, which read as a rate refusal by name.
@@ -1536,7 +1542,7 @@ fn every_code_under_aborted_and_at_409() {
                                 // Retryable whatever status carries them, as
                                 // the orders codes only: withdraw's and
                                 // internal transfers' CAPITAL_VIEW_UNAVAILABLE
-                                // under `aborted` is not.
+                                // is an unknown outcome.
                                 | "BORROW_CAPACITY_UNAVAILABLE"
                                 | "INDEX_PRICE_STALE"
                                 | "LENDING_POOL_UNAVAILABLE"

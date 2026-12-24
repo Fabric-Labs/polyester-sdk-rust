@@ -494,35 +494,53 @@ fn withdraw_answers(
     ]
 }
 
-/// Every typed internal transfer code answered as unavailable is definite
-/// and retryable, over a ConnectRPC detail and a REST 503 problem alike.
+/// An internal transfer answered with a code whose contract says to send the
+/// same request again with the same idempotency key did not go through or has
+/// an outcome not known yet: an unknown outcome over a ConnectRPC detail and a
+/// REST 503 problem alike.
 #[tokio::test(flavor = "multi_thread")]
-async fn typed_transfer_unavailable_codes_are_definite_and_retryable() {
-    let mut cases = Vec::new();
+async fn a_transfer_an_earlier_attempt_may_have_made_is_unknown() {
     for code in [
         "ACCOUNT_SHARD_UNAVAILABLE",
         "CAPITAL_VIEW_UNAVAILABLE",
         "STEP_UP_UNAVAILABLE",
     ] {
-        cases.push((Op::Transfer, code, transfer_body(code)));
-    }
-    for (op, code, connect) in cases {
-        let expected = format!("ERROR_CODE_{code}");
         for (shape, content_type, body) in [
-            ("connect", JSON, connect),
+            ("connect", JSON, transfer_body(code)),
             ("rest", PROBLEM, problem_body(503, code)),
         ] {
-            let case = format!("{}/{code}/{shape}", op.path());
-            let (err, calls) = call(op, 503, content_type, body, None).await;
+            let case = format!("{code}/{shape}");
+            let (err, calls) = call(Op::Transfer, 503, content_type, body, None).await;
             let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
-            assert!(
-                matches!(&err, Error::AdmissionUnavailable { code, .. } if *code == expected),
+            assert_eq!(
+                server_code(&err),
+                Some(format!("ERROR_CODE_{code}").as_str()),
                 "{case}: {err:?}"
             );
-            assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
-            assert!(err.is_retryable(), "{case}: {err:?}");
+            assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+            assert!(!err.is_retryable(), "{case}: {err:?}");
             assert_eq!(calls, 1, "{case}: the SDK never resends a write");
         }
+    }
+}
+
+/// An idempotency key that can never move funds again is final: the transfer
+/// goes out again under a new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transfer_under_an_abandoned_key_is_final() {
+    let code = "IDEMPOTENCY_KEY_ABANDONED";
+    let connect = transfer_body(code).replacen("unavailable", "failed_precondition", 1);
+    for (shape, content_type, body) in [
+        ("connect", JSON, connect),
+        ("rest", PROBLEM, problem_body(400, code)),
+    ] {
+        let (err, _) = call(Op::Transfer, 400, content_type, body, None).await;
+        let err = err.unwrap_or_else(|| panic!("{shape}: expected an error"));
+        assert!(err.is_idempotency_key_abandoned(), "{shape}: {err:?}");
+        assert!(
+            !err.mutation_outcome_unknown() && !err.is_retryable(),
+            "{shape}: {err:?}"
+        );
     }
 }
 

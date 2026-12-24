@@ -754,6 +754,14 @@ impl InternalTransfersService {
     /// destination ID is dropped. Two destinations, an amount
     /// that cannot be put on the wire and a sub-account of 0 are refused
     /// with [`crate::errors::Error::Validation`], where their field ranks.
+    ///
+    /// A retry with the same idempotency key and values is answered by the
+    /// transfer that key holds. While
+    /// [`crate::errors::Error::mutation_outcome_unknown`] is true of the error,
+    /// send the same request again with the same key, never a new one. When
+    /// [`crate::errors::Error::is_idempotency_key_abandoned`] is true nothing
+    /// moved under the key and nothing ever will: send the transfer again under
+    /// a new key.
     pub async fn create(
         &self,
         params: crate::models::CreateInternalTransferParams,
@@ -2102,7 +2110,12 @@ impl TransfersService {
     /// Subscribe to private transfer updates.
     ///
     /// Each publication batches transfer legs; every leg arrives on its own,
-    /// oldest first. `(transfer_id, account_code, is_debit)` identifies a leg.
+    /// oldest first. `(transfer_id, account_code, is_debit)` identifies a leg,
+    /// and a later leg with the same identity replaces the earlier one: do not
+    /// drop it as a duplicate, it can carry details the first one lacked. A
+    /// deposit or withdrawal leg whose details take longer than a few minutes
+    /// arrives without its flow ID, external chain or address, and usually
+    /// again once they are known.
     pub async fn subscribe(
         &self,
         account_id: Option<&str>,
