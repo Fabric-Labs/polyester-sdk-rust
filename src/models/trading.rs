@@ -1909,8 +1909,13 @@ pub struct DryRunTriggerEffect {
     /// which does not exist yet.
     pub trigger_id: String,
     /// `ends`, `moves_to_replacement`, `replaced`, `kept`, `changed`,
-    /// `paused`, `resumed`, `installed`, or `""` when unset or for an effect
-    /// this SDK does not know.
+    /// `paused`, `resumed`, `installed` or `ends_below_minimum`; `""` when
+    /// unset, and `UNKNOWN(<number>)` for an effect this SDK does not know,
+    /// to read as "cannot preview", never as "no effect".
+    ///
+    /// `ends_below_minimum`: the order's filled quantity is too small for
+    /// this exit to place an order. Once the fill has settled the exit ends
+    /// failed, and what was filled is left without it.
     pub effect: String,
     /// The attached leg's kind: `take_profit`, `stop_loss` or
     /// `trailing_stop`; `""` for a standalone trigger or a kind this SDK does
@@ -1925,6 +1930,14 @@ pub struct DryRunTriggerEffect {
     /// For an `installed` leg, the public ID of the leg it replaces; empty
     /// otherwise.
     pub replaces_trigger_id: String,
+    /// The trigger price a `resumed` stop-loss or take-profit resumes with.
+    /// `None` for any other effect, and for a trailing stop, whose trigger
+    /// price follows the market.
+    pub trigger_price: Option<Price>,
+    /// The self-trade prevention mode of the order a `resumed` trigger
+    /// places: `expire_taker`, `expire_maker`, `expire_both` or `decrement`;
+    /// `""` for any other effect.
+    pub self_trade_prevention_mode: String,
 }
 
 /// An attached leg the request declares that a submit would never place.

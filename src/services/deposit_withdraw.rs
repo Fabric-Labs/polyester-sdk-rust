@@ -675,6 +675,12 @@ impl WithdrawService {
     }
 
     /// Submit an already prepared request without rebuilding signed fields.
+    ///
+    /// While [`Error::mutation_outcome_unknown`] is true of the answer
+    /// (`ERROR_CODE_CONFLICT` and `ERROR_CODE_SUPPLY_UNAVAILABLE` among
+    /// others), submit the same prepared request again: its idempotency key
+    /// returns the withdrawal an earlier attempt made. Never prepare a new
+    /// one for it.
     pub async fn submit_prepared(
         &self,
         prepared: &PreparedTradingWithdraw,

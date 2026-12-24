@@ -115,9 +115,10 @@ pub struct Config {
     /// carries another pair's scale or symbol.
     pub pairs: Arc<dyn Pairs>,
     /// The cancel-on-disconnect grace period, whole seconds from 10 to 120:
-    /// once no session of the account that opted in has been connected for
-    /// this long, the account's open orders are cancelled with
-    /// [`super::CancelReason::CancelOnDisconnect`]. `None` opts out. Default:
+    /// once no session of this API key that opted in has been connected for
+    /// this long, the account's open orders are cancelled, whichever API key
+    /// placed them, with [`super::CancelReason::CancelOnDisconnect`]. Another
+    /// API key's session does not hold that off. `None` opts out. Default:
     /// 15 seconds. Every upgrade, reconnects included, opts in until
     /// [`TradeSender::disable_cancel_on_disconnect`] is called. The API key
     /// must allow every pair to opt in: a key limited to some pairs has its

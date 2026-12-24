@@ -2224,7 +2224,7 @@ fn rest_error_fixture_keeps_every_catalog_variant() {
     assert!(has("UNKNOWN_SYMBOL", 404, "not_found"));
     assert!(has("REQUEST_TOO_LARGE", 413, "resource_exhausted"));
     assert!(has("UPSTREAM_ERROR", 503, "unavailable"));
-    assert!(has("WALLET_RESOLUTION_UNAVAILABLE", 503, "unavailable"));
+    assert!(has("WITHDRAWAL_UNRESOLVED", 400, "failed_precondition"));
     assert!(has("ATTACHED_LEGS_EXCEEDED", 400, "failed_precondition"));
     assert!(has("INSUFFICIENT_FUNDS", 400, "failed_precondition"));
     assert!(has("BATCH_TOO_MANY_SOURCES", 400, "invalid_argument"));

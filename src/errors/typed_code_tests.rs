@@ -199,25 +199,11 @@ fn typed_unavailable_codes_are_definite_and_retryable() {
     for code in [
         "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE",
         "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE",
-        "ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE",
-        "ERROR_CODE_FEE_UNAVAILABLE",
-        "ERROR_CODE_STEP_UP_UNAVAILABLE",
-        "ERROR_CODE_SUPPLY_UNAVAILABLE",
-    ] {
-        cases.push((code, withdraw(code)));
-    }
-    for code in [
-        "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE",
-        "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE",
         "ERROR_CODE_STEP_UP_UNAVAILABLE",
     ] {
         cases.push((code, transfer(code)));
     }
     cases.extend([
-        (
-            "ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE",
-            ledger("ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE"),
-        ),
         (
             "ERROR_CODE_UPSTREAM_ERROR",
             ledger("ERROR_CODE_UPSTREAM_ERROR"),
@@ -410,7 +396,7 @@ fn recognised_code_off_its_own_status_keeps_its_reading() {
         (ErrorCode::Unavailable, withdraw("ERROR_CODE_CONFLICT")),
         (
             ErrorCode::Unavailable,
-            withdraw("ERROR_CODE_FAILED_PRECONDITION"),
+            withdraw("ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED"),
         ),
         (
             ErrorCode::Unavailable,
@@ -717,7 +703,7 @@ fn aborted_typed_code_reads_as_the_contract_says() {
         (
             "withdraw CONFLICT",
             withdraw("ERROR_CODE_CONFLICT"),
-            false,
+            true,
             false,
         ),
         (

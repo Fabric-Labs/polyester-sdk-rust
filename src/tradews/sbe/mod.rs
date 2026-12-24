@@ -84,7 +84,7 @@ pub mod working_reason;
 
 pub const SBE_SCHEMA_ID: u16 = 7;
 pub const SBE_SCHEMA_VERSION: u16 = 54;
-pub const SBE_SEMANTIC_VERSION: &str = "5.10.0";
+pub const SBE_SEMANTIC_VERSION: &str = "5.12.0";
 
 pub type SbeResult<T> = core::result::Result<T, SbeErr>;
 

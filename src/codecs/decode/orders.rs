@@ -769,6 +769,10 @@ pub fn dry_run_result_from_proto(operation: &str, msg: &ProtoDryRunResult) -> Re
                     f::dry_run_trigger_effect::REPLACES_TRIGGER_ID,
                     trigger.replaces_trigger_id,
                 ),
+                trigger_price: trigger
+                    .trigger_price_ticks
+                    .and_then(|ticks| decode_price_ticks_allow_zero(ticks, None)),
+                self_trade_prevention_mode: dry_run_label(trigger.self_trade_prevention_mode),
             })
             .collect(),
         ended_order_list_ids: msg

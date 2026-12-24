@@ -22,8 +22,8 @@ use polyester::proto::orders::v1::{
     DryRunHold as ProtoHold, DryRunOrderEffect as ProtoOrderEffect,
     DryRunResult as ProtoDryRunResult, DryRunTriggerEffect as ProtoTriggerEffect,
     DryRunUnplacedLeg as ProtoUnplacedLeg, ErrorCode, ErrorDetail, MarketCheck as ProtoMarketCheck,
-    ModifyActionTaken, ModifyOrderRequest, ModifyOrderResponse, cancel_order_request,
-    dry_run_order_effect, dry_run_trigger_effect, market_check,
+    ModifyActionTaken, ModifyOrderRequest, ModifyOrderResponse, SelfTradePreventionMode,
+    cancel_order_request, dry_run_order_effect, dry_run_trigger_effect, market_check,
 };
 use polyester::proto::triggers::v1::{
     CancelOcoRequest, CancelOcoResponse, CancelTriggerRequest, CancelTriggerResponse,
@@ -66,15 +66,37 @@ fn proto_result() -> ProtoDryRunResult {
             effect: dry_run_order_effect::Effect::CANCELED.into(),
             ..Default::default()
         }],
-        triggers: vec![ProtoTriggerEffect {
-            trigger_id: 0,
-            effect: dry_run_trigger_effect::Effect::INSTALLED.into(),
-            leg: dry_run_trigger_effect::Leg::TAKE_PROFIT.into(),
-            if_unfilled: true,
-            pause_kept: false,
-            replaces_trigger_id: 7,
-            ..Default::default()
-        }],
+        triggers: vec![
+            ProtoTriggerEffect {
+                trigger_id: 0,
+                effect: dry_run_trigger_effect::Effect::INSTALLED.into(),
+                leg: dry_run_trigger_effect::Leg::TAKE_PROFIT.into(),
+                if_unfilled: true,
+                pause_kept: false,
+                replaces_trigger_id: 7,
+                ..Default::default()
+            },
+            ProtoTriggerEffect {
+                trigger_id: 9,
+                effect: dry_run_trigger_effect::Effect::RESUMED.into(),
+                trigger_price_ticks: Some(67_000_000_000_000),
+                self_trade_prevention_mode: SelfTradePreventionMode::EXPIRE_MAKER.into(),
+                ..Default::default()
+            },
+            // A trailing stop has no trigger price of its own.
+            ProtoTriggerEffect {
+                trigger_id: 10,
+                effect: dry_run_trigger_effect::Effect::RESUMED.into(),
+                self_trade_prevention_mode: SelfTradePreventionMode::EXPIRE_TAKER.into(),
+                ..Default::default()
+            },
+            ProtoTriggerEffect {
+                trigger_id: 11,
+                effect: dry_run_trigger_effect::Effect::ENDS_BELOW_MINIMUM.into(),
+                leg: dry_run_trigger_effect::Leg::STOP_LOSS.into(),
+                ..Default::default()
+            },
+        ],
         ended_order_list_ids: vec![70],
         unplaced_legs: vec![ProtoUnplacedLeg {
             leg: dry_run_trigger_effect::Leg::STOP_LOSS.into(),
@@ -94,6 +116,19 @@ fn proto_result() -> ProtoDryRunResult {
     }
 }
 
+fn trigger_effect(trigger_id: &str, effect: &str, leg: &str) -> DryRunTriggerEffect {
+    DryRunTriggerEffect {
+        trigger_id: trigger_id.into(),
+        effect: effect.into(),
+        leg: leg.into(),
+        if_unfilled: false,
+        pause_kept: false,
+        replaces_trigger_id: String::new(),
+        trigger_price: None,
+        self_trade_prevention_mode: String::new(),
+    }
+}
+
 fn expected() -> DryRunResult {
     DryRunResult {
         admissible: true,
@@ -110,14 +145,23 @@ fn expected() -> DryRunResult {
             order_id: pid(IdKind::Order, 42),
             effect: "canceled".into(),
         }],
-        triggers: vec![DryRunTriggerEffect {
-            trigger_id: String::new(),
-            effect: "installed".into(),
-            leg: "take_profit".into(),
-            if_unfilled: true,
-            pause_kept: false,
-            replaces_trigger_id: pid(IdKind::Trigger, 7),
-        }],
+        triggers: vec![
+            DryRunTriggerEffect {
+                if_unfilled: true,
+                replaces_trigger_id: pid(IdKind::Trigger, 7),
+                ..trigger_effect("", "installed", "take_profit")
+            },
+            DryRunTriggerEffect {
+                trigger_price: Some(Price::from_ticks(67_000_000_000_000, None).unwrap()),
+                self_trade_prevention_mode: "expire_maker".into(),
+                ..trigger_effect(&pid(IdKind::Trigger, 9), "resumed", "")
+            },
+            DryRunTriggerEffect {
+                self_trade_prevention_mode: "expire_taker".into(),
+                ..trigger_effect(&pid(IdKind::Trigger, 10), "resumed", "")
+            },
+            trigger_effect(&pid(IdKind::Trigger, 11), "ends_below_minimum", "stop_loss"),
+        ],
         ended_order_list_ids: vec![pid(IdKind::OrderList, 70)],
         unplaced_legs: vec![DryRunUnplacedLeg {
             leg: "stop_loss".into(),

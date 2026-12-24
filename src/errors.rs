@@ -368,7 +368,8 @@ pub enum Error {
     /// backoff ([`Error::is_retryable`] lists the codes);
     /// [`Error::mutation_outcome_unknown`] is false. `code` is the code as the
     /// service's ConnectRPC detail names it, such as
-    /// `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`.
+    /// `ERROR_CODE_PAIR_BACKLOGGED` or an internal transfer's
+    /// `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`.
     #[error("{message}")]
     AdmissionUnavailable {
         /// The HTTP answer behind the error, when there was one: its status
@@ -1381,12 +1382,26 @@ const ORDERBOOK_PACKAGE: &str = "orderbook.v1";
 /// same request or idempotency key, or read it back. A read wrote nothing and
 /// may be sent again; the SDK's trigger reads retry these codes. The same
 /// name from any other service reads as that service's code.
-const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
+///
+/// The withdraw codes other than `SERVICE_UNAVAILABLE` and `INTERNAL_ERROR`
+/// are those whose contract says to send the same withdrawal again with the
+/// same idempotency key: an earlier attempt may have moved the funds. Internal
+/// transfers use some of the same names as refusals to retry.
+const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 21] = [
     (ORDERS_PACKAGE, "UNAVAILABLE"),
     (ORDERS_PACKAGE, "UPSTREAM_ERROR"),
     (ORDERS_PACKAGE, "INTERNAL_ERROR"),
     (WITHDRAW_PACKAGE, "SERVICE_UNAVAILABLE"),
     (WITHDRAW_PACKAGE, "INTERNAL_ERROR"),
+    (WITHDRAW_PACKAGE, "CONFLICT"),
+    (WITHDRAW_PACKAGE, "FUNDS_LOCK_CONFLICT"),
+    (WITHDRAW_PACKAGE, "WITHDRAWAL_UNRESOLVED"),
+    (WITHDRAW_PACKAGE, "ACCOUNT_SHARD_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "CAPITAL_VIEW_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "DESTINATION_VALIDATION_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "FEE_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "STEP_UP_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "SUPPLY_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "SERVICE_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "INTERNAL_ERROR"),
     (CLAIMS_PACKAGE, "INTERNAL_ERROR"),
@@ -1402,7 +1417,7 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 33] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 32] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
     "AUCTION_STALE",
@@ -1435,7 +1450,6 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 33] = [
     "TRIGGER_CONTROL_IN_PROGRESS",
     "UNAVAILABLE",
     "UPSTREAM_ERROR",
-    "WALLET_RESOLUTION_UNAVAILABLE",
 ];
 
 /// The services whose codes of [`UNAVAILABLE_STATUS_NAMES`] read as a
@@ -2204,11 +2218,12 @@ impl Error {
     ///   ConnectRPC `unavailable` or HTTP 503 by an orders, triggers,
     ///   withdraw, internal transfer, ledger, alerts, market data, heatmap or
     ///   order book call ([`Error::AdmissionUnavailable`]), such as
-    ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
-    ///   and the price band read's `PRICE_BAND_STALE` and
-    ///   `PRICE_BAND_UNKNOWN` and the auction read's `AUCTION_STALE` and
-    ///   `AUCTION_UNKNOWN`, never as the answer to a write; not
-    ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
+    ///   `ERROR_CODE_PAIR_BACKLOGGED` or an internal transfer's
+    ///   `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, and the price band read's
+    ///   `PRICE_BAND_STALE` and `PRICE_BAND_UNKNOWN` and the auction read's
+    ///   `AUCTION_STALE` and `AUCTION_UNKNOWN`, never as the answer to a
+    ///   write; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`, nor a withdraw code
+    ///   that leaves the outcome unknown ([`Self::mutation_outcome_unknown`]);
     /// - rate refusals (replay capacity included), but not a rate limiter that
     ///   could not decide ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]),
     ///   and timestamp skew;
@@ -2314,9 +2329,15 @@ impl Error {
     /// write it may have applied, under every status: orders and triggers
     /// `ERROR_CODE_UNAVAILABLE` and `ERROR_CODE_UPSTREAM_ERROR`,
     /// `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw, internal
-    /// transfers and claims, and `SERVICE_UNAVAILABLE` from withdraw,
-    /// internal transfers, swap, the AI assistant, strategies and price
-    /// alerts. These are
+    /// transfers and claims, `SERVICE_UNAVAILABLE` from withdraw, internal
+    /// transfers, swap, the AI assistant, strategies and price alerts, and
+    /// the withdraw codes `ERROR_CODE_CONFLICT`,
+    /// `ERROR_CODE_FUNDS_LOCK_CONFLICT`, `ERROR_CODE_WITHDRAWAL_UNRESOLVED`,
+    /// `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
+    /// `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, `ERROR_CODE_FEE_UNAVAILABLE`,
+    /// `ERROR_CODE_SUPPLY_UNAVAILABLE`, `ERROR_CODE_STEP_UP_UNAVAILABLE` and
+    /// `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`, for which an earlier
+    /// attempt with the same idempotency key may have moved the funds. These are
     /// read before anything else the answer carries, so no backoff hint,
     /// field violation, other detail or status changes them. None of these
     /// is retryable. On a read they mean nothing was written, and the read
@@ -5453,21 +5474,17 @@ mod tests {
                     ErrorDetail::from_message("chain.withdraw.v1.ErrorDetail", &detail),
                 ),
             );
-            // Only the generic SERVICE_UNAVAILABLE leaves a write unknown.
-            let generic = name == "ERROR_CODE_SERVICE_UNAVAILABLE";
-            assert_eq!(
-                matches!(mapped, Error::Server { .. }),
-                generic,
-                "{name}: {mapped:?}"
-            );
-            assert_eq!(mapped.is_retryable(), !generic, "{name}: {mapped:?}");
-            assert_eq!(mapped.mutation_outcome_unknown(), generic, "{name}");
+            // An earlier attempt with the same key may have moved the funds.
+            assert!(matches!(mapped, Error::Server { .. }), "{name}: {mapped:?}");
+            assert!(!mapped.is_retryable(), "{name}: {mapped:?}");
+            assert!(mapped.mutation_outcome_unknown(), "{name}");
         }
     }
 
     /// `ERROR_CODE_CONFLICT` is retryable only as the claims service's
-    /// refusal ("Retry the request."): withdraw uses the same code for a
-    /// conflict with existing state, which a retry repeats.
+    /// refusal ("Retry the request."): withdraw answers the same code for a
+    /// withdrawal still being processed, an unknown outcome, and a problem
+    /// that names no service is a refusal.
     #[test]
     fn only_a_claims_conflict_is_retryable() {
         let withdraw = WithdrawErrorDetail {
@@ -5488,10 +5505,12 @@ mod tests {
                 }),
             ),
         ] {
-            assert!(
-                matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_CONFLICT"),
-                "{err:?}"
-            );
+            let code = match &err {
+                Error::Server { code, .. } => code.as_deref(),
+                Error::Api { code, .. } => Some(code.as_str()),
+                _ => None,
+            };
+            assert_eq!(code, Some("ERROR_CODE_CONFLICT"), "{err:?}");
             assert!(!err.is_retryable(), "{err:?}");
         }
     }

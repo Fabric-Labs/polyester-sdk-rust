@@ -299,11 +299,6 @@ fn rest_unavailable_problems_read_as_the_services_connect_detail() {
             claims("CLAIM_PAYOUT_UNAVAILABLE"),
         ),
         (LEDGER, "UPSTREAM_ERROR", ledger("UPSTREAM_ERROR")),
-        (
-            LEDGER,
-            "WALLET_RESOLUTION_UNAVAILABLE",
-            ledger("WALLET_RESOLUTION_UNAVAILABLE"),
-        ),
         (OVERVIEW, "UNAVAILABLE", market_overview("UNAVAILABLE")),
         (
             OVERVIEW,
@@ -845,14 +840,14 @@ fn rest_5xx_code_the_paths_service_does_not_define_is_unknown() {
         (CREATE_ORDER, "CONFLICT"),
         (CREATE_TRIGGER, "CONFLICT"),
         (CREATE_ORDER, "ACCOUNT_SHARD_UNAVAILABLE"),
-        (CREATE_TRIGGER, "WALLET_RESOLUTION_UNAVAILABLE"),
+        (CREATE_TRIGGER, "BATCH_OUTCOME_UNAVAILABLE"),
         (WITHDRAW, "QUOTE_UNAVAILABLE"),
         (WITHDRAW, "ADDRESS_UNAVAILABLE"),
         (TRANSFER, "QUOTE_UNAVAILABLE"),
         (TRANSFER, "ADDRESS_UNAVAILABLE"),
         (WITHDRAW, "PAIR_BACKLOGGED"),
         (WITHDRAW, "OVERLOADED"),
-        (TRANSFER, "WALLET_RESOLUTION_UNAVAILABLE"),
+        (TRANSFER, "FEE_UNAVAILABLE"),
         ("/auth.v1.AuthService/Me", "PAIR_BACKLOGGED"),
         (
             "/fees.v1.FeeService/GetFeeSchedule",
@@ -1115,7 +1110,7 @@ fn rest_409_typed_code_reads_as_the_contract_says() {
         (CREATE_TRIGGER, "REQUEST_DEADLINE_EXCEEDED", true),
         (CREATE_ORDER, "PAIR_BACKLOGGED", false),
         (WITHDRAW, "RATE_LIMIT_EXCEEDED", true),
-        (WITHDRAW, "CONFLICT", false),
+        (WITHDRAW, "IDEMPOTENCY_CONFLICT", false),
         (TRANSFER, "CONFLICT", false),
         (DUST, "DUST_BUSY", true),
         (WITHDRAW, "DUST_BUSY", false),
@@ -1489,6 +1484,18 @@ fn every_code_under_aborted_and_at_409() {
                         | "strategies.v1"
                         | "alerts.v1",
                     "SERVICE_UNAVAILABLE"
+                )
+                | (
+                    "chain.withdraw.v1",
+                    "CONFLICT"
+                        | "FUNDS_LOCK_CONFLICT"
+                        | "WITHDRAWAL_UNRESOLVED"
+                        | "ACCOUNT_SHARD_UNAVAILABLE"
+                        | "CAPITAL_VIEW_UNAVAILABLE"
+                        | "DESTINATION_VALIDATION_UNAVAILABLE"
+                        | "FEE_UNAVAILABLE"
+                        | "STEP_UP_UNAVAILABLE"
+                        | "SUPPLY_UNAVAILABLE"
                 )
         )
     };

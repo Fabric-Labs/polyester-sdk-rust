@@ -422,21 +422,83 @@ async fn another_services_detail_leaves_a_write_unknown() {
     }
 }
 
-/// Every other typed fund-movement code answered as unavailable is definite
+/// A withdrawal answered with a code whose contract says to send the same
+/// request again with the same idempotency key may have been accepted by an
+/// earlier attempt: an unknown outcome over a ConnectRPC detail and a REST
+/// problem alike, never a refusal and never a plain retry.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawal_an_earlier_attempt_may_have_made_is_unknown() {
+    for (code, connect_code, status) in [
+        ("CONFLICT", "aborted", 409),
+        ("FUNDS_LOCK_CONFLICT", "aborted", 409),
+        ("WITHDRAWAL_UNRESOLVED", "failed_precondition", 400),
+        ("ACCOUNT_SHARD_UNAVAILABLE", "unavailable", 503),
+        ("CAPITAL_VIEW_UNAVAILABLE", "unavailable", 503),
+        ("DESTINATION_VALIDATION_UNAVAILABLE", "unavailable", 503),
+        ("FEE_UNAVAILABLE", "unavailable", 503),
+        ("STEP_UP_UNAVAILABLE", "unavailable", 503),
+        ("SUPPLY_UNAVAILABLE", "unavailable", 503),
+    ] {
+        for (shape, content_type, body) in withdraw_answers(code, connect_code, status) {
+            let case = format!("{code}/{shape}");
+            let (err, calls) = call(Op::Withdraw, status, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                server_code(&err),
+                Some(format!("ERROR_CODE_{code}").as_str()),
+                "{case}: {err:?}"
+            );
+            assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+            assert!(!err.is_retryable(), "{case}: {err:?}");
+            assert_eq!(calls, 1, "{case}: a write is sent once");
+        }
+    }
+}
+
+/// The codes that settle the withdrawal of an idempotency key stay refusals
+/// that are not retryable: only a new request, with a new key, can follow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawal_refused_for_its_key_is_final() {
+    for (code, connect_code, status) in [
+        ("WITHDRAWAL_NOT_ACCEPTED", "failed_precondition", 400),
+        ("WITHDRAWAL_CAPACITY_EXCEEDED", "failed_precondition", 400),
+        ("IDEMPOTENCY_CONFLICT", "already_exists", 409),
+    ] {
+        for (shape, content_type, body) in withdraw_answers(code, connect_code, status) {
+            let case = format!("{code}/{shape}");
+            let (err, _) = call(Op::Withdraw, status, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            let expected = format!("ERROR_CODE_{code}");
+            assert!(
+                matches!(&err, Error::Api { code, .. } if *code == expected),
+                "{case}: {err:?}"
+            );
+            assert!(
+                !err.mutation_outcome_unknown() && !err.is_retryable(),
+                "{case}: {err:?}"
+            );
+        }
+    }
+}
+
+/// A withdraw refusal as a ConnectRPC error and as a REST problem.
+fn withdraw_answers(
+    code: &str,
+    connect_code: &str,
+    status: u16,
+) -> [(&'static str, &'static str, String); 2] {
+    let connect = withdraw_body(code).replacen("unavailable", connect_code, 1);
+    [
+        ("connect", JSON, connect),
+        ("rest", PROBLEM, problem_body(status, code)),
+    ]
+}
+
+/// Every typed internal transfer code answered as unavailable is definite
 /// and retryable, over a ConnectRPC detail and a REST 503 problem alike.
 #[tokio::test(flavor = "multi_thread")]
-async fn typed_fund_movement_unavailable_codes_are_definite_and_retryable() {
+async fn typed_transfer_unavailable_codes_are_definite_and_retryable() {
     let mut cases = Vec::new();
-    for code in [
-        "ACCOUNT_SHARD_UNAVAILABLE",
-        "CAPITAL_VIEW_UNAVAILABLE",
-        "DESTINATION_VALIDATION_UNAVAILABLE",
-        "FEE_UNAVAILABLE",
-        "STEP_UP_UNAVAILABLE",
-        "SUPPLY_UNAVAILABLE",
-    ] {
-        cases.push((Op::Withdraw, code, withdraw_body(code)));
-    }
     for code in [
         "ACCOUNT_SHARD_UNAVAILABLE",
         "CAPITAL_VIEW_UNAVAILABLE",

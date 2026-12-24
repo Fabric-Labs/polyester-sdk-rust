@@ -687,8 +687,10 @@ missing supply is not known. `catalogs.zipped_asset_supply` returns the
 status, supply and observation time together; an available or stale supply
 without its observation time is refused with `Error::ResponseContract`. Size a withdrawal against the
 supply only while `supply_is_current()` (available): a withdrawal on a route
-whose supply is stale or missing is refused with
-`ERROR_CODE_SUPPLY_UNAVAILABLE`, and nothing is reserved for it.
+whose supply is stale or missing is answered `ERROR_CODE_SUPPLY_UNAVAILABLE`.
+That attempt reserves nothing, but an earlier one with the same idempotency
+key may have: its outcome is unknown, so send the same request again with the
+same key.
 
 Each variant of `zipper.get_deposit_withdraw_config` says whether its route
 accepts new deposits and new withdrawals: `deposit_status` and
@@ -3107,8 +3109,12 @@ retry the code. An answer is read in one order, and the first step that applies 
 3. Generic codes that a service can answer after it already sent a write on are an unknown outcome
    under every status, not retryable: orders and triggers `ERROR_CODE_UNAVAILABLE` and
    `ERROR_CODE_UPSTREAM_ERROR`, `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw,
-   internal transfers and claims, and `SERVICE_UNAVAILABLE` from withdraw, internal transfers, swap,
-   the AI assistant, strategies and price alerts (each an `Error::Server`, except at HTTP 504, where
+   internal transfers and claims, `SERVICE_UNAVAILABLE` from withdraw, internal transfers, swap,
+   the AI assistant, strategies and price alerts, and the withdraw codes `ERROR_CODE_CONFLICT`,
+   `ERROR_CODE_FUNDS_LOCK_CONFLICT`, `ERROR_CODE_WITHDRAWAL_UNRESOLVED`,
+   `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`,
+   `ERROR_CODE_FEE_UNAVAILABLE`, `ERROR_CODE_SUPPLY_UNAVAILABLE`, `ERROR_CODE_STEP_UP_UNAVAILABLE`
+   and `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE` (each an `Error::Server`, except at HTTP 504, where
    it is an `Error::GatewayTimeout`, or an `Error::Transport` for a ConnectRPC `deadline_exceeded`
    there). No backoff hint, field violation,
    other detail or status (a REST 401, 403 or 501 included) changes that. Send a write again only
@@ -3138,8 +3144,8 @@ retry the code. An answer is read in one order, and the first step that applies 
    an orders, triggers, withdraw, internal transfer, ledger, alerts, market data, heatmap or order
    book call, changed nothing and is a retryable `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`,
    `ERROR_CODE_CELL_BACKLOGGED` and `ERROR_CODE_SHARD_BACKLOGGED`, the QuickSwap
-   broker codes, withdraw and internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
-   `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, ledger `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`, and the
+   broker codes, internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
+   `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, ledger `ERROR_CODE_UPSTREAM_ERROR`, and the
    market data and order book reads' `UNAVAILABLE`, and the price band read's `PRICE_BAND_STALE`. A market data or
    order book code counts only as the answer to a read of its own service: to any other call, a
    write above all, it is an unknown outcome. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
@@ -3168,6 +3174,15 @@ idempotency key may have moved them. Send the same request again with the same i
 returns the earlier one if it was accepted; never use a new key. `internal_transfers.batch_create`
 keeps reading every failure of the server as an unknown outcome, this code included, with the same
 next step.
+
+A withdrawal answered with one of the withdraw codes of step 3 may have been accepted by an earlier
+attempt with the same idempotency key: send the same request again with the same key
+(`withdraw.submit_prepared` with the prepared request you stored), never a new one. After
+`ERROR_CODE_WITHDRAWAL_UNRESOLVED` keep the key and send no other withdrawal in its place: Polyester
+resolves it. A withdrawal refused with `ERROR_CODE_RATE_LIMIT_EXCEEDED` is retryable after its
+delay, with the same key too. `ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED` (it will not be paid, and its
+reserved funds are given back) and `ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED` (nothing was taken) are
+final refusals for their key: send a new request with a new idempotency key.
 
 An outcome is also unknown when nothing proves it: transport failures, deadlines, a 504 with or
 without a code (apart from step 4 and a withdraw or internal transfer
@@ -4065,7 +4080,7 @@ good-till-cancelled limit orders.
   (`X-Cancel-On-Disconnect: ACCOUNT`, 15 seconds by default,
   `Config::cancel_on_disconnect`). A server that accepts the upgrade without
   echoing the opt-in is refused (`TradeError::NotProtected`). Every reconnect
-  opts in again, which renews the account's cancel-on-disconnect, until
+  opts in again, which renews the API key's cancel-on-disconnect, until
   `disable_cancel_on_disconnect` turns it off (see the kill sequence below).
 - **Pairs.** `tradews::Config::new(url, credentials, pairs)` takes the pair
   scales and symbols every order is checked against, usually the client's
@@ -4223,15 +4238,15 @@ good-till-cancelled limit orders.
   ```
 
 - **Kill sequence.** A reconnect that opts into cancel-on-disconnect renews
-  the account's cancel-on-disconnect when the server accepts its upgrade, so
+  the API key's cancel-on-disconnect when the server accepts its upgrade, so
   during a shutdown it can postpone the cancel. Call
   `TradeSender::disable_cancel_on_disconnect` (also on `TradeSession`) first:
   it is shared by every clone, cannot be undone, and no upgrade that starts
   after it returns sends `X-Cancel-On-Disconnect`, including the one that ends
   a retry wait already pending. An upgrade already in flight keeps the opt-in
-  it started with, as does the connection open now; once the account's last
-  opted-in connection ends, its orders are cancelled after the grace period
-  unless another opted-in session is connected. Pair it with the dead-man
+  it started with, as does the connection open now; once the API key's last
+  opted-in connection ends, the account's orders are cancelled after the grace
+  period unless that key opens another opted-in session. Pair it with the dead-man
   switch as the backstop: arm a short `cancel_all_after` (do not disarm it),
   then cancel what must go and close. The timer cancels the account's orders
   when it expires even if no connection ever drops.
@@ -4312,7 +4327,7 @@ version stops the session with `TradeError::Schema`, and a message whose bytes
 do not match its layout ends the connection with `TradeError::Frame`. Version
 54 replaces version 53: a server that speaks it refuses frames of version 53
 or of any other version, so a client of an earlier release cannot trade
-against it. Within version 54 the semantic version (5.10.0 here) rises only
+against it. Within version 54 the semantic version (5.12.0 here) rises only
 for additions: templates, enum values and set choices. An `Execution`'s
 `liquidity` is `Liquidity::Maker`, `Taker` or `Auction`, an auction fill. Order entry names no integrator:
 `CreateOrder` and each `BatchCreateOrders` item send `integratorId` and

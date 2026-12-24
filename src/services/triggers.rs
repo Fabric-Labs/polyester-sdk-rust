@@ -2817,6 +2817,15 @@ impl TriggersService {
     /// settled fill, else `created`; an OCO leg `running`. A TWAP, ladder or
     /// POV cannot be paused or resumed.
     ///
+    /// The trigger is checked at once: when the latest price has already
+    /// passed its trigger price, it places its order immediately. A
+    /// standalone stop-loss, take-profit or trailing stop is refused on a
+    /// market that would refuse creating it now, with the code a create gets
+    /// there, such as `ERROR_CODE_MARKET_HALTED`, and stays paused. When the
+    /// answer to a resume is lost and it is sent again,
+    /// `ERROR_CODE_TRIGGER_STATUS_INVALID` can mean the trigger has already
+    /// placed its order: read the trigger before acting on it.
+    ///
     /// The trigger's own market is used: an API key limited to some markets
     /// is judged on that pair, and is refused `ERROR_CODE_API_KEY_MARKET_DENY`
     /// when it is outside the key's markets.

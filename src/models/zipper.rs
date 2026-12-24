@@ -83,8 +83,9 @@ pub(crate) fn supply_status_carries_supply(status: &str) -> bool {
 impl ZipperAssetChainVariant {
     /// True only while the route's supply is known and current
     /// ([`SUPPLY_STATUS_AVAILABLE`]). Size a withdrawal against `supply`
-    /// only then: stale and missing supplies refuse withdrawals on the route
-    /// with `ERROR_CODE_SUPPLY_UNAVAILABLE`.
+    /// only then: with a stale or missing supply a withdrawal on the route is
+    /// answered `ERROR_CODE_SUPPLY_UNAVAILABLE`, an unknown outcome to send
+    /// again with the same idempotency key.
     pub fn supply_is_current(&self) -> bool {
         self.supply_status == SUPPLY_STATUS_AVAILABLE
     }
