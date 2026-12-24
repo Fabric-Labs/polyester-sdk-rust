@@ -382,6 +382,9 @@ lending.v1.GetLendingAccountResponse.positions	omitted	lending is not wrapped ye
 lending.v1.GetLendingAccountResponse.version	omitted	lending is not wrapped yet
 lending.v1.GetLendingAccountResponse.health	omitted	lending is not wrapped yet
 lending.v1.GetLendingAccountResponse.health_status	omitted	lending is not wrapped yet
+lending.v1.GetLendingAccountResponse.liquidation_status	omitted	lending is not wrapped yet
+lending.v1.GetLendingAccountResponse.liquidation	omitted	lending is not wrapped yet
+lending.v1.GetLendingAccountResponse.last_liquidation	omitted	lending is not wrapped yet
 lending.v1.LendingPosition.asset_id	omitted	lending is not wrapped yet
 lending.v1.LendingPosition.borrowed_e18	omitted	lending is not wrapped yet
 lending.v1.LendingPosition.borrowed_unbooked_e18	omitted	lending is not wrapped yet
@@ -731,9 +734,9 @@ transfer.v1.QuoteDustConversionResponse.payout_e18	covered	DustQuote.payout
 transfer.v1.QuoteDustConversionResponse.prices	covered	DustQuote.prices
 transfer.v1.QuoteDustConversionResponse.quote_id	covered	DustQuote.quote_id
 transfer.v1.QuoteDustConversionResponse.target_asset_id	covered	DustQuote.target_asset_id
-transfer.v1.ResolvedDestination.root_account_public_id	covered	ResolvedDestination.root_account_public_id
+transfer.v1.ResolvedDestination.root_account_id	covered	ResolvedDestination.root_account_id
 transfer.v1.ResolvedDestination.smart_account_address	covered	ResolvedDestination.smart_account_address
-transfer.v1.ResolvedDestination.subaccount_public_id	covered	ResolvedDestination.subaccount_public_id
+transfer.v1.ResolvedDestination.account_id	covered	ResolvedDestination.account_id
 triggers.v1.LadderDetails.canceled_levels	covered	TriggerLadderDetails.canceled_levels
 triggers.v1.LadderDetails.custom_prices	covered	TriggerLadderDetails.custom_prices
 triggers.v1.LadderDetails.executed_levels	covered	TriggerLadderDetails.executed_levels

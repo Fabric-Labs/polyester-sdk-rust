@@ -367,7 +367,6 @@ async fn typed_fund_movement_unavailable_codes_are_definite_and_retryable() {
     for code in [
         "ACCOUNT_SHARD_UNAVAILABLE",
         "CAPITAL_VIEW_UNAVAILABLE",
-        "CHAIN_METADATA_UNAVAILABLE",
         "DESTINATION_VALIDATION_UNAVAILABLE",
         "FEE_UNAVAILABLE",
         "STEP_UP_UNAVAILABLE",

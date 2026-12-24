@@ -42,6 +42,7 @@ PACKAGE_FEATURES = {
     "marketoverview.v1": "marketoverview",
     "notifications.v1": "notifications",
     "orderbook.v1": "orderbook",
+    "partner.v1": "partner",
     "pnl.v1": "pnl",
     "privatews.v1": "privatews",
     "rewards.v1": "rewards",

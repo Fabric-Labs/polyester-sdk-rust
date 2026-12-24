@@ -868,8 +868,10 @@ fn classify_failed_response_inner(
     // a code, or an orders or claims detail's code), else
     // [`crate::Error::GatewayTimeout`]. No body, a ConnectRPC code, a
     // retryable rate-limit, admission or authentication code, or a typed
-    // detail included, changes that, with one exception read after the
-    // unknown outcome: a final order code (see crate::errors::final_resource_code)
+    // detail included, changes that, with two exceptions read after the
+    // unknown outcome: a withdraw or internal transfer detail that refuses
+    // this attempt alone (see crate::errors::attempt_refused), left to the
+    // ConnectRPC mapping, and a final order code (see crate::errors::final_resource_code)
     // in an orders detail, left to the ConnectRPC mapping, or as the code of
     // a problem from an orders or triggers call.
     if status == StatusCode::GATEWAY_TIMEOUT {
@@ -939,11 +941,12 @@ fn classify_failed_response_inner(
             });
         }
         // The ConnectRPC mapping reads a generic code first, then the final
-        // order code.
+        // order code or the refusal of this attempt alone.
         if body_details.iter().any(|detail| {
-            detail.type_url.ends_with("orders.v1.ErrorDetail")
-                && crate::errors::typed_detail_code(detail)
-                    .is_some_and(|code| crate::errors::final_resource_code(&code))
+            crate::errors::attempt_refused(detail)
+                || detail.type_url.ends_with("orders.v1.ErrorDetail")
+                    && crate::errors::typed_detail_code(detail)
+                        .is_some_and(|code| crate::errors::final_resource_code(&code))
         }) {
             return connect_reads(status, body_type, body);
         }
@@ -1098,8 +1101,8 @@ fn classify_failed_response_inner(
         // 5. A code whose reading the contract fixes: a final order code from
         //    an orders or triggers call, and ORDER_SEQUENCE_EXHAUSTED from any
         //    call that reaches here; a route that is not configured and
-        //    authentication briefly unavailable at 503; and the claims payout
-        //    delays.
+        //    authentication briefly unavailable at 503; a withdraw or internal
+        //    transfer REQUEST_DEADLINE_EXCEEDED; and the claims payout delays.
         if final_order_code || order_name == "ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED" {
             return read("api", order_name);
         }
@@ -1115,6 +1118,11 @@ fn classify_failed_response_inner(
                     message,
                 ));
             }
+        }
+        // This attempt was not committed in time, as its ConnectRPC detail
+        // reads.
+        if crate::errors::rest_attempt_refused(path, &code) {
+            return read("api", crate::errors::path_code_name(path, &code));
         }
         if order_name == crate::errors::claim_codes::CLAIM_TEMPORARILY_UNAVAILABLE
             || order_name == crate::errors::claim_codes::CLAIM_PAYOUT_UNAVAILABLE

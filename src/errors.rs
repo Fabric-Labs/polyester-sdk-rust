@@ -22,6 +22,9 @@ use crate::proto::claims::v1::{ErrorCode as ClaimErrorCode, ErrorDetail as Claim
 use crate::proto::ledger::read::v1::{
     ErrorCode as LedgerErrorCode, ErrorDetail as LedgerErrorDetail,
 };
+use crate::proto::marketdata::v1::{
+    ErrorCode as MarketDataErrorCode, ErrorDetail as MarketDataErrorDetail,
+};
 #[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::{
     ErrorCode as MarketOverviewErrorCode, ErrorDetail as MarketOverviewErrorDetail,
@@ -29,6 +32,10 @@ use crate::proto::marketoverview::v1::{
 #[cfg(feature = "notifications")]
 use crate::proto::notifications::v1::{
     ErrorCode as NotificationErrorCode, ErrorDetail as NotificationErrorDetail,
+};
+#[cfg(feature = "orderbook")]
+use crate::proto::orderbook::v1::{
+    ErrorCode as OrderBookErrorCode, ErrorDetail as OrderBookErrorDetail,
 };
 use crate::proto::orders::v1::{ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail};
 use crate::proto::polyester::api::v1::{RequestErrorCode, RequestErrorDetail};
@@ -1025,6 +1032,14 @@ pub mod order_codes {
     /// nothing changed and it is never an unknown outcome: it is retryable,
     /// and sending it again signs it with a fresh timestamp. See
     /// [`super::Error::is_request_deadline_exceeded`].
+    ///
+    /// A withdrawal, an auto-withdraw rule change, an internal transfer and a
+    /// dust conversion answer the same code (ConnectRPC `deadline_exceeded`,
+    /// REST 503) when their time limit passed before they were committed. It
+    /// is retryable too, but it speaks of this attempt alone: this attempt
+    /// moved no funds, and an earlier one with the same idempotency key may
+    /// have. Send the same request again with the same key, which returns the
+    /// earlier one if it was accepted; never use a new key.
     pub const REQUEST_DEADLINE_EXCEEDED: &str = "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED";
     /// An order or trigger write whose deadline, timestamp plus receive
     /// window plus 1 ms, lay more than 61001 ms ahead of the exchange clock
@@ -1351,6 +1366,8 @@ const TRANSFER_PACKAGE: &str = "transfer.v1";
 const LEDGER_PACKAGE: &str = "ledger.read.v1";
 const CLAIMS_PACKAGE: &str = "claims.v1";
 const ALERTS_PACKAGE: &str = "alerts.v1";
+const MARKETDATA_PACKAGE: &str = "marketdata.v1";
+const ORDERBOOK_PACKAGE: &str = "orderbook.v1";
 
 /// Generic codes that a service can answer after it already sent a write
 /// on, each with the proto package of the service's `ErrorDetail` (the
@@ -1385,7 +1402,7 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 33] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
     "AUCTION_STALE",
@@ -1394,7 +1411,6 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
     "CAPITAL_VIEW_UNAVAILABLE",
     "CELL_BACKLOGGED",
     "CELL_BOOK_FULL",
-    "CHAIN_METADATA_UNAVAILABLE",
     "DESTINATION_VALIDATION_UNAVAILABLE",
     "FEE_SCHEDULE_UNAVAILABLE",
     "FEE_UNAVAILABLE",
@@ -1422,28 +1438,45 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
     "WALLET_RESOLUTION_UNAVAILABLE",
 ];
 
-/// The price band and auction reads' codes, whose contract status is
-/// `unavailable` (with `Retry-After: 1`): a refusal to retry later. A REST
-/// problem is read by the path it answers ([`is_marketdata_refusal`]).
-/// ConnectRPC names the code in the message only, which says nothing of the
-/// call it answers: [`map_price_band_error`] reads the price band's for that
-/// read alone.
-const MARKETDATA_REST_UNAVAILABLE: [&str; 4] = [
-    "AUCTION_STALE",
-    "AUCTION_UNKNOWN",
-    "PRICE_BAND_STALE",
-    "PRICE_BAND_UNKNOWN",
-];
-
 /// The services whose codes of [`UNAVAILABLE_STATUS_NAMES`] read as a
 /// refusal to retry later when answered as `unavailable`.
-const UNAVAILABLE_REFUSAL_SERVICES: [&str; 5] = [
+const UNAVAILABLE_REFUSAL_SERVICES: [&str; 7] = [
     ORDERS_PACKAGE,
     WITHDRAW_PACKAGE,
     TRANSFER_PACKAGE,
     LEDGER_PACKAGE,
     ALERTS_PACKAGE,
+    MARKETDATA_PACKAGE,
+    ORDERBOOK_PACKAGE,
 ];
+
+/// Whether `code` of the service of proto package `service` refuses one
+/// attempt alone, under any status: a withdrawal or internal transfer whose
+/// time limit passed before it was committed. This attempt moved no funds and
+/// changed nothing, but an earlier one with the same idempotency key may have
+/// moved them, so the same request is sent again with the same key, never a
+/// new one. ConnectRPC answers it `deadline_exceeded` and REST HTTP 503. The
+/// orders code of the same name is a [`retryable_refusal_order_code`].
+fn is_attempt_refused_code(service: &str, code: &str) -> bool {
+    matches!(service, WITHDRAW_PACKAGE | TRANSFER_PACKAGE)
+        && code.trim_start_matches("ERROR_CODE_") == "REQUEST_DEADLINE_EXCEEDED"
+}
+
+/// Whether a typed detail refuses one attempt alone
+/// ([`is_attempt_refused_code`]).
+pub(crate) fn attempt_refused(detail: &ErrorDetail) -> bool {
+    typed_detail_code(detail).is_some_and(|code| {
+        detail_package(detail).is_some_and(|package| is_attempt_refused_code(package, &code))
+    })
+}
+
+/// Whether the REST problem `code`, answered by the service the request
+/// `path` calls, refuses one attempt alone ([`is_attempt_refused_code`]).
+pub(crate) fn rest_attempt_refused(path: &str, code: &str) -> bool {
+    path_package(path).is_some_and(|package| {
+        package_defines(package, code) && is_attempt_refused_code(package, code)
+    })
+}
 
 /// Whether `code` (with or without its `ERROR_CODE_` prefix) is a generic
 /// code of the service of proto package `service`.
@@ -1485,12 +1518,12 @@ pub(crate) fn generic_outcome_unknown_code(detail: &ErrorDetail) -> Option<Strin
 /// SDK reads; the triggers service answers with the orders codes.
 pub(crate) fn path_package(path: &str) -> Option<&'static str> {
     // The price band read's REST route, `/v1/spot/markets/{symbol}/price-band`,
-    // answers market data's REST-only codes.
+    // answers market data's codes.
     let parts: Vec<&str> = path.trim_end_matches('/').rsplit('/').take(5).collect();
     if let ["price-band", symbol, "markets", "spot", "v1"] = parts[..]
         && !symbol.is_empty()
     {
-        return Some("marketdata.v1");
+        return Some(MARKETDATA_PACKAGE);
     }
     let service = path.trim_end_matches('/').rsplit('/').nth(1)?;
     let (package, _) = service.rsplit_once('.')?;
@@ -1506,7 +1539,8 @@ pub(crate) fn path_package(path: &str) -> Option<&'static str> {
         "strategies.v1",
         "notifications.v1",
         "marketoverview.v1",
-        "marketdata.v1",
+        MARKETDATA_PACKAGE,
+        ORDERBOOK_PACKAGE,
         "auth.v1",
     ]
     .into_iter()
@@ -1549,9 +1583,9 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
         "notifications.v1" => named::<NotificationErrorCode>(code),
         #[cfg(feature = "marketoverview")]
         "marketoverview.v1" => named::<MarketOverviewErrorCode>(code),
-        "marketdata.v1" => MARKETDATA_REST_UNAVAILABLE
-            .contains(&code)
-            .then(|| code.to_owned()),
+        MARKETDATA_PACKAGE => named::<MarketDataErrorCode>(code),
+        #[cfg(feature = "orderbook")]
+        ORDERBOOK_PACKAGE => named::<OrderBookErrorCode>(code),
         "auth.v1" => named::<AuthErrorCode>(code)
             .or_else(|| named::<crate::proto::auth::v1::ProfileErrorCode>(code))
             .map(|_| code.to_owned()),
@@ -1585,28 +1619,33 @@ pub(crate) fn rest_generic_code(path: &str, code: &str) -> bool {
 /// Whether the REST problem `code`, answered at HTTP 503 by the service the
 /// request `path` calls, is a refusal to retry later.
 pub(crate) fn rest_unavailable_refusal(path: &str, code: &str) -> bool {
-    match path_package(path) {
-        Some("marketdata.v1") => is_marketdata_refusal(path, code),
-        Some(package) => package_defines(package, code) && is_unavailable_refusal(package, code),
-        None => false,
-    }
+    path_package(path).is_some_and(|package| {
+        package_defines(package, code)
+            && is_unavailable_refusal(package, code)
+            && market_read_answers(path, package, code)
+    })
 }
 
-/// Whether `code` is one of [`MARKETDATA_REST_UNAVAILABLE`] and the market
-/// data call `path` is the read that answers it: the price band read, by its
-/// procedure or its REST route, or the auction read. To any other call the
-/// code proves nothing.
-fn is_marketdata_refusal(path: &str, code: &str) -> bool {
-    let path = path.trim_end_matches('/');
+/// Whether the call `path` answers `code`, a code of the service of proto
+/// package `package`, as its own: the price band codes are the price band
+/// read's alone, by its procedure or its REST route, the auction codes the
+/// auction read's, and any other market data or order book code a read's of
+/// that service. As the answer to any other call, a write above all, they
+/// prove nothing, even in a typed detail. Any other service's code: true.
+fn market_read_answers(path: &str, package: &str, code: &str) -> bool {
+    if !matches!(package, MARKETDATA_PACKAGE | ORDERBOOK_PACKAGE) {
+        return true;
+    }
+    let called = path.trim_end_matches('/');
     match code {
         "PRICE_BAND_STALE" | "PRICE_BAND_UNKNOWN" => {
-            path.ends_with("/marketdata.v1.MarketDataService/GetPriceBand")
-                || path.ends_with("/price-band")
+            called.ends_with("/marketdata.v1.MarketDataService/GetPriceBand")
+                || called.ends_with("/price-band")
         }
         "AUCTION_STALE" | "AUCTION_UNKNOWN" => {
-            path.ends_with("/marketdata.v1.MarketDataService/GetAuction")
+            called.ends_with("/marketdata.v1.MarketDataService/GetAuction")
         }
-        _ => false,
+        _ => path_package(path) == Some(package),
     }
 }
 
@@ -1630,15 +1669,25 @@ pub(crate) fn is_status_echo_code(name: &str) -> bool {
 /// `unavailable`, a code of [`UNAVAILABLE_STATUS_NAMES`] is a definite
 /// refusal to retry later ([`Error::AdmissionUnavailable`]). `None`: the
 /// service's mapping reads it.
+///
+/// An error does not say which call it answers, and the price band and auction
+/// codes refuse only their own read ([`market_read_answers`]): here they prove
+/// nothing. [`map_price_band_error`] reads the price band's for that read, and
+/// [`Error::for_procedure`] takes back what a market data or order book detail
+/// says of another service's call.
 fn typed_code_error(service: &str, code: &str, connect: ErrorCode, message: &str) -> Option<Error> {
-    (connect == ErrorCode::Unavailable && is_unavailable_refusal(service, code)).then(|| {
-        Error::AdmissionUnavailable {
+    let own_read_only = service == MARKETDATA_PACKAGE
+        && matches!(
+            code,
+            "PRICE_BAND_STALE" | "PRICE_BAND_UNKNOWN" | "AUCTION_STALE" | "AUCTION_UNKNOWN"
+        );
+    (connect == ErrorCode::Unavailable && !own_read_only && is_unavailable_refusal(service, code))
+        .then(|| Error::AdmissionUnavailable {
             message: message.to_owned(),
             code: code.to_owned(),
             problem: None,
             answer: None,
-        }
-    })
+        })
 }
 
 /// Whether `code` is an enum's zero value: "no code was provided", never a code
@@ -1646,7 +1695,7 @@ fn typed_code_error(service: &str, code: &str, connect: ErrorCode, message: &str
 pub(crate) fn is_placeholder_code(code: &str) -> bool {
     matches!(
         code,
-        "UNSPECIFIED" | "ERROR_CODE_UNSPECIFIED" | "AUTH_UNSPECIFIED"
+        "UNSPECIFIED" | "ERROR_UNSPECIFIED" | "ERROR_CODE_UNSPECIFIED" | "AUTH_UNSPECIFIED"
     )
 }
 
@@ -2158,13 +2207,13 @@ impl Error {
     ///
     /// - a code whose own contract status is `unavailable`, answered
     ///   ConnectRPC `unavailable` or HTTP 503 by an orders, triggers,
-    ///   withdraw, internal transfer, ledger or alerts call
-    ///   ([`Error::AdmissionUnavailable`]), such as
+    ///   withdraw, internal transfer, ledger, alerts, market data, heatmap or
+    ///   order book call ([`Error::AdmissionUnavailable`]), such as
     ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
     ///   and the price band read's `PRICE_BAND_STALE` and
-    ///   `PRICE_BAND_UNKNOWN`, and over REST the auction read's
-    ///   `AUCTION_STALE` and `AUCTION_UNKNOWN`, never as the answer to a
-    ///   write; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
+    ///   `PRICE_BAND_UNKNOWN` and the auction read's `AUCTION_STALE` and
+    ///   `AUCTION_UNKNOWN`, never as the answer to a write; not
+    ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
     /// - rate refusals (replay capacity included), but not a rate limiter that
     ///   could not decide ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]),
     ///   and timestamp skew;
@@ -2173,6 +2222,8 @@ impl Error {
     ///   `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, and internal transfer
     ///   `ERROR_CODE_DUST_BUSY`, each from its own service and under any
     ///   status but `unavailable`;
+    /// - withdraw and internal transfer `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`,
+    ///   under any status, to send again with the same idempotency key;
     /// - orders `ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE`,
     ///   `ERROR_CODE_INDEX_PRICE_STALE`, `ERROR_CODE_LENDING_POOL_UNAVAILABLE`
     ///   and `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, from the orders or
@@ -2213,6 +2264,10 @@ impl Error {
                         || code == order_codes::REQUEST_TIMESTAMP_AHEAD)
                         && not_unavailable
                         && self.answered_by(&[ORDERS_PACKAGE, "triggers.v1"]))
+                    // This attempt was not committed in time: send the same
+                    // request again with the same idempotency key.
+                    || (code == order_codes::REQUEST_DEADLINE_EXCEEDED
+                        && self.answered_by(&[WITHDRAW_PACKAGE, TRANSFER_PACKAGE]))
                     || (code == transfer_codes::DUST_BUSY
                         && not_unavailable
                         && self.answered_by(&[TRANSFER_PACKAGE]))
@@ -2242,7 +2297,8 @@ impl Error {
     /// (trigger calls answer with the orders codes). True when nothing
     /// proves the outcome: transport, server and response-contract errors
     /// (a ConnectRPC error with a `null` detail included), deadlines, a 504
-    /// (apart from the final order codes below), any HTTP error with no
+    /// (apart from the final order codes below and a withdraw or internal
+    /// transfer detail's `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`), any HTTP error with no
     /// recognised code except a 401 or 403, a bare 404, and a code answered
     /// `unavailable` or 503 whose own contract status is another. True for a
     /// rate limiter that could not decide
@@ -2511,7 +2567,8 @@ impl Error {
     /// [`Error::PermissionDenied`] whose answer did not: a ConnectRPC error
     /// carries no request path. A batch create or batch cancel answered a
     /// code of [`batch_backlogged`] becomes an [`Error::Server`], whose
-    /// outcome is unknown.
+    /// outcome is unknown, and so does any call but a market data or order
+    /// book read answered with one of their codes.
     pub(crate) fn for_procedure(self, procedure: &str) -> Self {
         match self {
             Self::AdmissionUnavailable {
@@ -2525,11 +2582,15 @@ impl Error {
                 code: Some(code),
                 answer,
                 ..
-            } if batch_backlogged(procedure, &code) => Self::Server {
-                message,
-                code: Some(code),
-                answer,
-            },
+            } if batch_backlogged(procedure, &code)
+                || foreign_market_unavailable(procedure, &code) =>
+            {
+                Self::Server {
+                    message,
+                    code: Some(code),
+                    answer,
+                }
+            }
             Self::PermissionDenied {
                 message,
                 status,
@@ -2608,9 +2669,10 @@ impl Error {
         matches!(self, Self::RateLimit { code: Some(code), .. } if code == auth_codes::REPLAY_CAPACITY_EXHAUSTED)
     }
 
-    /// True when a write's receive window ended before admission
-    /// ([`order_codes::REQUEST_DEADLINE_EXCEEDED`]). Nothing changed;
-    /// retryable.
+    /// True when a write's time limit passed before it was admitted or
+    /// committed ([`order_codes::REQUEST_DEADLINE_EXCEEDED`]). This attempt
+    /// changed nothing; retryable. Send a withdrawal or an internal transfer
+    /// again with the same idempotency key, never a new one.
     pub fn is_request_deadline_exceeded(&self) -> bool {
         match self {
             Self::Api { code, .. } => code == order_codes::REQUEST_DEADLINE_EXCEEDED,
@@ -2741,8 +2803,9 @@ impl Error {
     /// Why a market data request the caller can correct was refused (a bad
     /// page token, an unknown symbol, a timeframe a series lacks), from its
     /// `marketdata.v1.ErrorDetail`: for display, never to branch on, since
-    /// its wording can change. Branch on the stable code in the message (for
-    /// example `PAGE_TOKEN_INVALID`). `None` for every other error, and over
+    /// its wording can change. Branch on the error's `code` (for example
+    /// `PAGE_TOKEN_INVALID`), or on the message of a server that sends no
+    /// code. `None` for every other error, and over
     /// REST, whose problem `detail` carries the same text.
     pub fn market_data_reason(&self) -> Option<&str> {
         self.api_metadata(MARKET_DATA_REASON_METADATA)
@@ -3122,7 +3185,8 @@ fn decode_claim_error_detail(detail: &ErrorDetail) -> Option<ClaimErrorDetail> {
 
 /// The code of a published service's `ErrorDetail` that carries no field this
 /// SDK reads beyond its code: the AI assistant, strategies, swap,
-/// notifications, market overview and profile details.
+/// notifications, market overview, market data, order book and profile
+/// details.
 struct ServiceCode {
     /// The proto package of the service's `ErrorDetail`, such as `ai.v1`.
     package: &'static str,
@@ -3191,6 +3255,23 @@ fn decode_service_code(detail: &ErrorDetail) -> Option<ServiceCode> {
         "marketoverview.v1",
         "marketoverview.v1.ErrorDetail",
         |d: &MarketOverviewErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
+    #[cfg(feature = "orderbook")]
+    if let Some(code) = read(
+        detail,
+        ORDERBOOK_PACKAGE,
+        "orderbook.v1.ErrorDetail",
+        |d: &OrderBookErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
+    if let Some(code) = read(
+        detail,
+        MARKETDATA_PACKAGE,
+        "marketdata.v1.ErrorDetail",
+        |d: &MarketDataErrorDetail| &d.code,
     ) {
         return Some(code);
     }
@@ -3504,6 +3585,17 @@ pub(crate) fn retryable_refusal_order_code(code: &str) -> bool {
 /// key disarms its timer or the timer fires.
 fn never_retried_code(code: &str) -> bool {
     code.trim_start_matches("ERROR_CODE_") == "CANCEL_ALL_AFTER_KEY_LIMIT_REACHED"
+}
+
+/// Whether `procedure` is no market data or order book read and `code` is the
+/// `UNAVAILABLE` only their details name as a refusal: every other service's
+/// carries the `ERROR_CODE_` prefix or leaves the outcome unknown.
+fn foreign_market_unavailable(procedure: &str, code: &str) -> bool {
+    code == "UNAVAILABLE"
+        && !matches!(
+            path_package(procedure),
+            Some(MARKETDATA_PACKAGE | ORDERBOOK_PACKAGE)
+        )
 }
 
 /// Whether `procedure` is a batch create or batch cancel answered with a
@@ -3846,29 +3938,38 @@ pub fn map_connect_error(err: ConnectError) -> Error {
 
 /// [`map_connect_error`] for an answer to the price band read
 /// (`/marketdata.v1.MarketDataService/GetPriceBand`) and no other call: a
-/// ConnectRPC `unavailable` whose message is `PRICE_BAND_STALE` or
-/// `PRICE_BAND_UNKNOWN` is that read's refusal to retry after a second. The
-/// same message proves nothing of any other call, least of all a write, whose
-/// outcome stays unknown.
+/// ConnectRPC `unavailable` whose message or typed detail is
+/// `PRICE_BAND_STALE` or `PRICE_BAND_UNKNOWN` is that read's refusal to retry
+/// after a second. The same answer proves nothing of any other call, least of
+/// all a write, whose outcome stays unknown.
 #[cfg(feature = "marketdata")]
 pub(crate) fn map_price_band_error(err: ConnectError) -> Error {
     let named = ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"]
         .into_iter()
-        .find(|code| err.code == ErrorCode::Unavailable && err.message.as_deref() == Some(code));
+        .find(|code| {
+            err.code == ErrorCode::Unavailable
+                && (err.message.as_deref() == Some(code)
+                    || err.details.iter().any(|detail| {
+                        detail_package(detail) == Some(MARKETDATA_PACKAGE)
+                            && typed_detail_code(detail).as_deref() == Some(code)
+                    }))
+        });
     match (map_connect_error(err), named) {
         (
             Error::Server {
                 message,
-                code: None,
+                code: kept,
                 answer: Some(answer),
             },
             Some(code),
-        ) if answer.status == 503 => Error::AdmissionUnavailable {
-            message,
-            code: code.to_owned(),
-            problem: None,
-            answer: Some(answer),
-        },
+        ) if answer.status == 503 && kept.as_deref().is_none_or(|kept| kept == code) => {
+            Error::AdmissionUnavailable {
+                message,
+                code: code.to_owned(),
+                problem: None,
+                answer: Some(answer),
+            }
+        }
         (mapped, _) => mapped,
     }
 }
@@ -5235,7 +5336,6 @@ mod tests {
             "ERROR_CODE_SERVICE_UNAVAILABLE",
             "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE",
             "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE",
-            "ERROR_CODE_CHAIN_METADATA_UNAVAILABLE",
             "ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE",
             "ERROR_CODE_FEE_UNAVAILABLE",
             "ERROR_CODE_STEP_UP_UNAVAILABLE",
@@ -5263,24 +5363,15 @@ mod tests {
     }
 
     /// `ERROR_CODE_CONFLICT` is retryable only as the claims service's
-    /// refusal ("Retry the request."): withdraw and internal-transfer use the
-    /// same code for a conflict with existing state, which a retry repeats.
+    /// refusal ("Retry the request."): withdraw uses the same code for a
+    /// conflict with existing state, which a retry repeats.
     #[test]
     fn only_a_claims_conflict_is_retryable() {
-        let transfer = TransferErrorDetail {
-            code: buffa::EnumValue::Known(TransferErrorCode::ERROR_CODE_CONFLICT),
-            ..Default::default()
-        };
         let withdraw = WithdrawErrorDetail {
             code: buffa::EnumValue::Known(WithdrawErrorCode::ERROR_CODE_CONFLICT),
             ..Default::default()
         };
         for err in [
-            map_connect_error(
-                ConnectError::new(ErrorCode::Aborted, "conflict").with_detail(
-                    ErrorDetail::from_message("transfer.v1.ErrorDetail", &transfer),
-                ),
-            ),
             map_connect_error(
                 ConnectError::new(ErrorCode::Aborted, "conflict").with_detail(
                     ErrorDetail::from_message("chain.withdraw.v1.ErrorDetail", &withdraw),

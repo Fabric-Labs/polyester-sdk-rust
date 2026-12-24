@@ -854,9 +854,11 @@ impl TradeSender {
         }
     }
 
-    /// Arms the account's cancel-all-after timer for `timeout` (10 to 120
-    /// whole seconds), refreshes an armed one, or disarms it with
-    /// [`Duration::ZERO`]. The timer covers every pair and side. Writing a
+    /// Arms the calling API key's cancel-all-after timer for `timeout` (10 to
+    /// 120 whole seconds), refreshes an armed one, or disarms it with
+    /// [`Duration::ZERO`]. Each API key has its own timer on an account, and
+    /// one that expires cancels the account's orders whichever key placed
+    /// them. The timer covers every pair and side. Writing a
     /// disarm closes this connection's timer gate at once, and writing an arm
     /// or refresh bounds it by `timeout` from now; an armed acknowledgement
     /// then opens it until the acknowledged expiry. A lost answer is [`TradeError::OutcomeUnknown`]:

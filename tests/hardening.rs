@@ -6551,7 +6551,6 @@ async fn l2_rest_order_unavailable_classification() {
         ("CAPITAL_VIEW_UNAVAILABLE", 503),
         ("INDEX_PRICE_STALE", 503),
         ("LENDING_POOL_UNAVAILABLE", 503),
-        ("CHAIN_METADATA_UNAVAILABLE", 503),
         ("DESTINATION_VALIDATION_UNAVAILABLE", 503),
         ("FEE_UNAVAILABLE", 503),
         ("STEP_UP_UNAVAILABLE", 503),
@@ -6572,7 +6571,6 @@ async fn l2_rest_order_unavailable_classification() {
             code,
             "SERVICE_UNAVAILABLE"
                 | "ACCOUNT_SHARD_UNAVAILABLE"
-                | "CHAIN_METADATA_UNAVAILABLE"
                 | "DESTINATION_VALIDATION_UNAVAILABLE"
                 | "FEE_UNAVAILABLE"
                 | "STEP_UP_UNAVAILABLE"

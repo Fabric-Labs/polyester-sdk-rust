@@ -202,10 +202,9 @@ pub fn internal_transfer_from_proto(
 }
 
 #[cfg(feature = "transfers")]
-/// A credited leg's resolved destination: its root account as the canonical
-/// bare base58 ID the wire carries, its sub-account, when it names one, the
-/// same way, and
-/// its smart-account address as `0x` and 40 hex digits.
+/// A credited leg's resolved destination: the account that receives it and
+/// that account's main account, both always set, and its smart-account address
+/// as `0x` and 40 hex digits.
 fn credited_destination(
     op: &str,
     index: usize,
@@ -214,20 +213,11 @@ fn credited_destination(
     let refuse = |what: String| {
         Error::response_contract(op, format!("credited leg {index} destination {what}"))
     };
-    let public_id = |field: &str, value: &str| {
-        crate::codecs::scalars::id_to_u64(value, field)
-            .map(drop)
-            .map_err(|_| refuse(format!("has an invalid {field} {value:?}")))
-    };
-    if destination.root_account_public_id.is_empty() {
-        return Err(refuse("has no root_account_public_id".into()));
+    if destination.root_account_id == 0 {
+        return Err(refuse("has no root_account_id".into()));
     }
-    public_id(
-        "root_account_public_id",
-        &destination.root_account_public_id,
-    )?;
-    if !destination.subaccount_public_id.is_empty() {
-        public_id("subaccount_public_id", &destination.subaccount_public_id)?;
+    if destination.account_id == 0 {
+        return Err(refuse("has no account_id".into()));
     }
     let address = &destination.smart_account_address;
     if address.is_empty() {
@@ -477,15 +467,11 @@ fn internal_transfer_batch(
                 asset_code: leg.asset_code.clone(),
                 quantity,
                 destination: leg.destination.as_option().map(|d| ResolvedDestination {
-                    // The wire carries these bare: the prefix is put before them.
-                    root_account_public_id: pid::bare_text(
-                        f::resolved_destination::ROOT_ACCOUNT_PUBLIC_ID,
-                        &d.root_account_public_id,
+                    root_account_id: pid::text(
+                        f::resolved_destination::ROOT_ACCOUNT_ID,
+                        d.root_account_id,
                     ),
-                    subaccount_public_id: pid::bare_text(
-                        f::resolved_destination::SUBACCOUNT_PUBLIC_ID,
-                        &d.subaccount_public_id,
-                    ),
+                    account_id: pid::text(f::resolved_destination::ACCOUNT_ID, d.account_id),
                     smart_account_address: d.smart_account_address.clone(),
                 }),
                 error_code: super::dust::transfer_reason_label(&leg.error_code),
@@ -824,7 +810,8 @@ mod tests {
         leg.credited_at_ts_ns = 1_763_330_000_000_000_000 + u64::from(index);
         leg.asset_code = "BTC".into();
         leg.destination = crate::proto::transfer::v1::ResolvedDestination {
-            root_account_public_id: "AAo8yKqygTg".into(),
+            root_account_id: 4940726176876722577,
+            account_id: 4940726176876722577,
             smart_account_address: "0x2222222222222222222222222222222222222222".into(),
             ..Default::default()
         }
@@ -864,8 +851,8 @@ mod tests {
                 {
                     let mut leg = credited(0);
                     leg.destination = ProtoDestination {
-                        root_account_public_id: "AAo8yKqygTg".into(),
-                        subaccount_public_id: "Bht3tfQZv8E".into(),
+                        root_account_id: 4940726176876722577,
+                        account_id: 17736512160136953005,
                         smart_account_address: "0x2222222222222222222222222222222222222222".into(),
                         ..Default::default()
                     }
@@ -884,8 +871,8 @@ mod tests {
         assert_eq!(
             got.legs[0].destination,
             Some(ResolvedDestination {
-                root_account_public_id: "acc_AAo8yKqygTg".into(),
-                subaccount_public_id: "acc_Bht3tfQZv8E".into(),
+                root_account_id: "acc_CUBQmfueYNk".into(),
+                account_id: "acc_iAuFFcyniuz".into(),
                 smart_account_address: "0x2222222222222222222222222222222222222222".into(),
             })
         );
@@ -1084,20 +1071,7 @@ mod tests {
             ),
             (
                 "credited destination without root ID",
-                reply(
-                    4,
-                    "7",
-                    vec![credited_to(|d| d.root_account_public_id.clear())],
-                ),
-                1,
-            ),
-            (
-                "credited destination with a non-base58 root ID",
-                reply(
-                    4,
-                    "7",
-                    vec![credited_to(|d| d.root_account_public_id = "0OIl".into())],
-                ),
+                reply(4, "7", vec![credited_to(|d| d.root_account_id = 0)]),
                 1,
             ),
             (
@@ -1119,14 +1093,8 @@ mod tests {
                 1,
             ),
             (
-                "credited destination with a non-base58 sub-account ID",
-                reply(
-                    4,
-                    "7",
-                    vec![credited_to(|d| {
-                        d.subaccount_public_id = "not base58!".into()
-                    })],
-                ),
+                "credited destination without account ID",
+                reply(4, "7", vec![credited_to(|d| d.account_id = 0)]),
                 1,
             ),
             (

@@ -191,7 +191,7 @@ fn every_kind_has_a_prefix() {
     );
     assert_eq!(fields::triggers_v1::trigger::SUBACCOUNT_ID, IdKind::Account);
     assert_eq!(
-        fields::transfer_v1::resolved_destination::ROOT_ACCOUNT_PUBLIC_ID,
+        fields::transfer_v1::resolved_destination::ROOT_ACCOUNT_ID,
         IdKind::Account
     );
     // A field is named with its message: the same field name takes each
@@ -219,11 +219,6 @@ fn ids_are_written_with_their_prefix_and_zero_as_nothing() {
     assert_eq!(decimal_text(IdKind::Transfer, "77001"), "xfr_Ptc");
     assert_eq!(decimal_text(IdKind::Transfer, ""), "");
     assert_eq!(decimal_text(IdKind::Transfer, "xfr_Ptc"), "xfr_Ptc");
-    assert_eq!(bare_text(IdKind::Account, "RAi47sggXAD"), "acc_RAi47sggXAD");
-    assert_eq!(bare_text(IdKind::Account, ""), "");
-    for odd in ["1", "acc_RAi47sggXAD", "0x12", " RAi47sggXAD"] {
-        assert_eq!(bare_text(IdKind::Account, odd), odd);
-    }
 }
 
 #[test]

@@ -449,7 +449,12 @@ async fn through_trade_id_newer_than_the_trades_available_is_retried() {
                         // Still unavailable once the backoff budget is spent:
                         // the read answers its error.
                         let err = got.unwrap_err();
-                        assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+                        // The problem names the service's own code; a message
+                        // alone names no service.
+                        let refusal = matches!(&err, Error::AdmissionUnavailable { code, .. }
+                            if code == "UNAVAILABLE");
+                        assert_eq!(refusal, rest, "{case}: {err:?}");
+                        assert_eq!(err.is_retryable(), rest, "{case}: {err:?}");
                         assert!(sent.len() > 2, "{case}: {} attempts", sent.len());
                     }
                     (None, _) => {

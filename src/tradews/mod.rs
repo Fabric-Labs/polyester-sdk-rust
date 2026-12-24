@@ -1136,7 +1136,8 @@ pub struct CancelAllAck {
     pub acked_at: SystemTime,
 }
 
-/// The account's cancel-all-after timer after a [`TradeSession::cancel_all_after`].
+/// The calling API key's cancel-all-after timer after a
+/// [`TradeSession::cancel_all_after`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TimerAck {

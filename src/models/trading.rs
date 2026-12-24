@@ -2100,9 +2100,10 @@ pub struct InternalTransferBatchResult {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResolvedDestination {
     /// Public ID of the destination's main account.
-    pub root_account_public_id: String,
-    /// Public ID of the destination sub-account, when the destination is one.
-    pub subaccount_public_id: String,
+    pub root_account_id: String,
+    /// Public ID of the account that receives the transfer: a sub-account, or
+    /// the main account itself, and then it equals `root_account_id`.
+    pub account_id: String,
     /// The destination's smart account address.
     pub smart_account_address: String,
 }

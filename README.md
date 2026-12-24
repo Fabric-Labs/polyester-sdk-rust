@@ -245,7 +245,7 @@ that holds it. A feature turns on the ones whose types it uses.
 | `vip` | `client.vip` | |
 | `fees` | `client.fees` | |
 | `changelog` | `client.changelog` | |
-| `ai`, `checkpoints`, `integrators`, `lending`, `notifications`, `rewards`, `strategies`, `swap` | the generated types and Connect clients only, with no SDK wrapper | `ai`: `alerts`, `deposit`, `triggers`; `notifications`: `alerts`, `strategies`, `quickswap`, `lending`; `strategies`: `triggers` |
+| `ai`, `checkpoints`, `integrators`, `lending`, `notifications`, `partner`, `rewards`, `strategies`, `swap` | the generated types and Connect clients only, with no SDK wrapper | `ai`: `alerts`, `deposit`, `triggers`; `notifications`: `alerts`, `strategies`, `quickswap`, `lending`; `strategies`: `triggers` |
 | `quickswap` | the generated message types only (`polyester::proto::swap::quickswap::v1`), which notifications carry, with no Connect client and no SDK wrapper | `withdraw`, `swap` |
 | `full` (default) | every feature above | |
 
@@ -433,7 +433,8 @@ with `Error::Validation` before anything is sent. `None`, the default, sends no 
 server applies 5000. A request that arrives after its window is the retryable
 `Error::TimestampSkew`; one that waited past it before admission is an `Error::Api` with code
 `order_codes::REQUEST_DEADLINE_EXCEEDED`, also retryable. Both changed nothing, and a retry signs
-again with a fresh timestamp. A write whose deadline, its timestamp plus its window plus 1 ms, lay
+again with a fresh timestamp. A withdrawal or an internal transfer is retried with the same
+idempotency key, since an earlier attempt may have been accepted. A write whose deadline, its timestamp plus its window plus 1 ms, lay
 more than 61001 ms ahead of the exchange clock when it would have been recorded is an `Error::Api`
 with code `order_codes::REQUEST_TIMESTAMP_AHEAD`, retryable too: nothing was executed, and
 `Error::deadline_horizon()` states what decided. This attempt was refused and nothing executed. If an
@@ -806,8 +807,9 @@ none. An order ID key that is
 0 or does not decode fails on those writes with `ERROR_CODE_INVALID_ORDER_ID`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create or preview, over REST or the trade WebSocket, with
 a client order ID that starts with it fails locally as `Error::Api` with code
-`ERROR_CODE_INVALID_CLIENT_ORDER_ID`; a batch create item's is sent, and the
-API rejects that item alone with that code. A modify's or
+`ERROR_CODE_INVALID_CLIENT_ORDER_ID` and, over REST, the violation the API
+answers (`order.client_order_id` / `reserved_prefix`); a batch create item's is
+sent, and the API rejects that item alone with that code. A modify's or
 batch replace's new client order ID is sent as given and the API answers for
 it: an order a trigger placed may keep its own `trg:` name when modified.
 The API also reserves `liq:` (lowercase, as written) for the orders the
@@ -3129,12 +3131,14 @@ says to retry the code. An answer is read in one order, and the first step that 
    `RateLimitDetail` whose reason is `AUTHORITY_UNAVAILABLE`, is an `Error::Server` with that
    code. Wait `retry_after()`, then reconcile before sending the write again.
 7. A code whose own contract status is unavailable, answered ConnectRPC `unavailable` or HTTP 503 by
-   an orders, triggers, withdraw, internal transfer, ledger or alerts call, changed nothing and is a
-   retryable `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`,
+   an orders, triggers, withdraw, internal transfer, ledger, alerts, market data, heatmap or order
+   book call, changed nothing and is a retryable `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`,
    `ERROR_CODE_CELL_BACKLOGGED` and `ERROR_CODE_SHARD_BACKLOGGED`, the QuickSwap
    broker codes, withdraw and internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
-   `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, withdraw `ERROR_CODE_CHAIN_METADATA_UNAVAILABLE` and ledger
-   `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
+   `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, ledger `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`, and the
+   market data and order book reads' `UNAVAILABLE`, and the price band read's `PRICE_BAND_STALE`. A market data or
+   order book code counts only as the answer to a read of its own service: to any other call, a
+   write above all, it is an unknown outcome. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
    answered `unavailable` or 503 proves nothing. One exception: `ERROR_CODE_PAIR_BACKLOGGED`,
    `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED` answering a whole
    `orders.batch_create` or `orders.batch_cancel` is an unknown outcome (an `Error::Server`), since
@@ -3144,15 +3148,26 @@ says to retry the code. An answer is read in one order, and the first step that 
 8. Any other code is a definite refusal. Answered `aborted` or HTTP 409 it is not retryable, unless
    the contract says to retry it: an orders `ERROR_CODE_ACCOUNT_REPAIRING`,
    `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` or `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, an internal transfer `ERROR_CODE_DUST_BUSY` (each only
-   from its own service), the alert service's `PRICE_UNAVAILABLE` from its ConnectRPC detail, and
+   from its own service), a withdraw or internal transfer `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`
+   under any status, the alert service's `PRICE_UNAVAILABLE` from its ConnectRPC detail, and
    the claims service's `ERROR_CODE_CONFLICT` (only answered `aborted` or HTTP 409) and
    `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE`. A REST problem that lists field violations with a
    recognised code carries them. Swap `INTERNAL_ERROR`, answered ConnectRPC `internal`, is such a
    refusal too: it changed nothing (no Swap was created, reserved or canceled), and it is not
    retryable.
 
+A withdrawal, an auto-withdraw rule change, an internal transfer or a dust conversion answers
+`ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` (ConnectRPC `deadline_exceeded`, REST 503) when its time limit
+passed before it was committed; `Error::is_request_deadline_exceeded()` and `is_retryable()` report
+it. It speaks of this attempt alone, which moved no funds: an earlier attempt with the same
+idempotency key may have moved them. Send the same request again with the same idempotency key, which
+returns the earlier one if it was accepted; never use a new key. `internal_transfers.batch_create`
+keeps reading every failure of the server as an unknown outcome, this code included, with the same
+next step.
+
 An outcome is also unknown when nothing proves it: transport failures, deadlines, a 504 with or
-without a code (apart from step 4), `unavailable` or `internal` without a typed code, a REST
+without a code (apart from step 4 and a withdraw or internal transfer
+`ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` detail), `unavailable` or `internal` without a typed code, a REST
 502 with no code or with a code its service defines, and, at a status other than 401 and 403, an
 error body with no code of its own whose content type is not exactly `application/json` or
 `application/json; charset=utf-8`, case included (such as a problem's `application/problem+json`):
@@ -3192,8 +3207,9 @@ service code and REST problem when present.
 A REST 504 returns `Error::GatewayTimeout` whatever code its body names, a
 retryable rate-limit or admission code included: `is_retryable()` is false and
 `mutation_outcome_unknown()` is true. An `*_OUTCOME_UNKNOWN` code keeps its
-`Error::Api`, still an unknown outcome, and a final order code of step 4 is
-a definite `Error::Api` that is not retryable. Every error that comes from an answer
+`Error::Api`, still an unknown outcome, a final order code of step 4 is
+a definite `Error::Api` that is not retryable, and a withdraw or internal
+transfer `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` detail is a retryable one. Every error that comes from an answer
 carries its answer in `answer()` (the HTTP status and the delay its
 `Retry-After` asked for) and the delay in `retry_after()`, seconds,
 `None` when none; the SDK's own read retries wait at least that long.
@@ -3335,7 +3351,7 @@ malformed client order ID answers `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. A
 mistake the account's trading engine refuses after the order check answers
 last: a sell's slippage cap of 10000, an attached trailing stop's cap of
 10000 or maximum below its activation price, a `MarkPrice` trigger price
-source, a `trg:` client order ID. A batch answers too many items,
+source. A batch answers too many items,
 then a batch replace's items naming the same order twice, then its request
 ID, then its items. A sub-account of 0 answers after a mistake of the
 schema and before one only the handler refuses, such as a market the
@@ -3493,9 +3509,11 @@ returns the limit it names (`None` on REST, which names none). Only that typed d
 message says. A typed refusal that names no limit breaks the contract and is an
 `Error::ResponseContract`.
 
-A market data request the caller can correct (candles, trades and the other `client.market_data`
-reads) is refused with its stable code in the error's message: `BAD_REQUEST`, `INVALID_ARGUMENT`,
-`UNKNOWN_SYMBOL`, `NOT_FOUND` or `PAGE_TOKEN_INVALID`. Branch on that.
+A market data, heatmap or order book error names its code in `code`: `INVALID_ARGUMENT`,
+`INVALID_DEPTH`, `UNKNOWN_SYMBOL` or `PAGE_TOKEN_INVALID` for a request the caller can correct, and
+`UNAVAILABLE`, `PRICE_BAND_STALE`, `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` or `AUCTION_UNKNOWN` for one
+to read again shortly (`is_retryable()`). Branch on that. A server older than these codes sends none:
+a `client.market_data` read then has the code in the error's message only.
 `Error::market_data_reason()` returns the server's text for it, from its
 `marketdata.v1.ErrorDetail`, for display: for example `bad page_token` against `page_token does
 not match request`; either way, request the first page again. Its wording can change. It is
@@ -4057,7 +4075,7 @@ good-till-cancelled limit orders.
   does a write the server does not take by then, and the session reconnects
   with backoff, starting again at `seq` 1.
 - **Dead-man switch.** `TradeSession::cancel_all_after` arms, refreshes
-  (10 to 120 seconds) or disarms (`Duration::ZERO`) the account's
+  (10 to 120 seconds) or disarms (`Duration::ZERO`) the calling API key's
   cancel-all-after timer. By default (`Config::timer_gate`) a create, modify,
   batch create or batch replace is sent only while the timer acknowledged on
   this connection is armed past the command's deadline plus a margin. Writing

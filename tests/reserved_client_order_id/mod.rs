@@ -109,8 +109,11 @@ fn preview(client_order_id: &str) -> PreviewOrderParams {
 
 fn assert_reserved(err: &Error, label: &str) {
     assert!(
-        matches!(err, Error::Api { code, message, .. }
-            if code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID" && message.contains("trg:")),
+        matches!(err, Error::Api { code, message, violations, .. }
+            if code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID" && message.contains("trg:")
+                && violations.len() == 1
+                && violations[0].field_path == "order.client_order_id"
+                && violations[0].rule_id == "reserved_prefix"),
         "{label}: {err:?}"
     );
     assert!(!err.is_retryable(), "{label}: {err:?}");
