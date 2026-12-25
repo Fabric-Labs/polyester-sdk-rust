@@ -23,6 +23,7 @@ pub enum CancelReason {
     PRICE_BAND = 0x14_u8,
     CANCEL_ON_DISCONNECT = 0x15_u8,
     LIQUIDATION = 0x16_u8,
+    MARGIN_GUARD = 0x17_u8,
     BORROW_PAUSED = 0x18_u8,
     #[default]
     NullVal = 0xff_u8,
@@ -53,6 +54,7 @@ impl From<u8> for CancelReason {
             0x14_u8 => Self::PRICE_BAND,
             0x15_u8 => Self::CANCEL_ON_DISCONNECT,
             0x16_u8 => Self::LIQUIDATION,
+            0x17_u8 => Self::MARGIN_GUARD,
             0x18_u8 => Self::BORROW_PAUSED,
             _ => Self::NullVal,
         }
@@ -84,6 +86,7 @@ impl From<CancelReason> for u8 {
             CancelReason::PRICE_BAND => 0x14_u8,
             CancelReason::CANCEL_ON_DISCONNECT => 0x15_u8,
             CancelReason::LIQUIDATION => 0x16_u8,
+            CancelReason::MARGIN_GUARD => 0x17_u8,
             CancelReason::BORROW_PAUSED => 0x18_u8,
             CancelReason::NullVal => 0xff_u8,
         }
@@ -117,6 +120,7 @@ impl core::str::FromStr for CancelReason {
             "PRICE_BAND" => Ok(Self::PRICE_BAND),
             "CANCEL_ON_DISCONNECT" => Ok(Self::CANCEL_ON_DISCONNECT),
             "LIQUIDATION" => Ok(Self::LIQUIDATION),
+            "MARGIN_GUARD" => Ok(Self::MARGIN_GUARD),
             "BORROW_PAUSED" => Ok(Self::BORROW_PAUSED),
             _ => Ok(Self::NullVal),
         }
@@ -148,6 +152,7 @@ impl core::fmt::Display for CancelReason {
             Self::PRICE_BAND => write!(f, "PRICE_BAND"),
             Self::CANCEL_ON_DISCONNECT => write!(f, "CANCEL_ON_DISCONNECT"),
             Self::LIQUIDATION => write!(f, "LIQUIDATION"),
+            Self::MARGIN_GUARD => write!(f, "MARGIN_GUARD"),
             Self::BORROW_PAUSED => write!(f, "BORROW_PAUSED"),
             Self::NullVal => write!(f, "NullVal"),
         }

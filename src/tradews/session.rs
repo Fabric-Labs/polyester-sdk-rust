@@ -64,11 +64,11 @@ type Ws = WebSocketStream<super::upgrade::Recoverable>;
 /// Commands that may wait to be written; a full queue refuses the next one
 /// ([`NotSent::QueueFull`]).
 pub const COMMAND_QUEUE: usize = 1024;
-/// Commands that may await an answer; the server takes up to 1024 in flight
-/// before TCP pushes back, and the session stops at half of that, so a slow
-/// server shows as refusals ([`NotSent::InFlightFull`]) rather than a stalled
-/// writer.
-pub const MAX_IN_FLIGHT: usize = 512;
+/// Commands that may await an answer. The server allows at most 32 unanswered
+/// commands per connection and reads no further one until it has answered, so
+/// the session refuses the next one ([`NotSent::InFlightFull`]) rather than
+/// leave it unread on the connection.
+pub const MAX_IN_FLIGHT: usize = 32;
 
 const DEFAULT_QUEUE: usize = 1000;
 const DEFAULT_PING: Duration = Duration::from_secs(5);

@@ -11,6 +11,11 @@ pub struct VIPTier {
     pub aop_threshold_usd: Option<String>,
     pub maker_fee_rate_percent: String,
     pub taker_fee_rate_percent: String,
+    /// How many sub-accounts a main account at this tier may create for
+    /// itself, 1 to 10000. It is the tier's limit, not the caller's: one main
+    /// account's own limit can be higher or lower, as `sub_accounts.list`
+    /// returns it. 0 from a server that predates it.
+    pub subaccount_limit: u32,
 }
 
 /// Complete active VIP policy catalog.

@@ -673,5 +673,6 @@ triggers.v1.TriggerEvent.child_order_id	not_required	reference to another order,
 triggers.v1.TriggerEvent.subaccount_id	not_required	reference to an account; 0 or empty where the contract allows
 triggers.v1.TriggerEvent.symbol_id	not_required	reference to a market
 triggers.v1.TriggerEvent.trigger_id	required	
+triggers.v1.TriggerHold.asset_id	not_required	reference to an asset
 triggers.v1.TriggerIntent.client_trigger_id	not_required	client correlation ID; empty when none was supplied
 triggers.v1.TriggerIntent.symbol_id	not_required	reference to a market

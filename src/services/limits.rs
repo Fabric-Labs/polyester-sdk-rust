@@ -99,6 +99,9 @@ pub(crate) const CANDLES_LIMIT_MAX: u32 = 10_000;
 /// Most delta buckets one heatmap page returns: the `uint32 {gte: 1, lte:
 /// 20000}` rule on `GetOrderbookHeatmapRequest.limit`.
 pub(crate) const HEATMAP_LIMIT_MAX: u32 = 20_000;
+/// Most delta buckets one heatmap page returns at the one-second interval: the
+/// message's `limit_1s` rule.
+pub(crate) const HEATMAP_LIMIT_1S_MAX: u32 = 5_000;
 /// Fewest delta buckets one heatmap page asks for: the `gte: 1` of the same
 /// rule. The field has no presence, so 0 is on the wire and refused there.
 pub(crate) const HEATMAP_LIMIT_MIN: u32 = 1;
@@ -501,7 +504,9 @@ mod tests {
             (
                 marketdata,
                 "GetOrderbookHeatmapRequest",
-                format!("(min {HEATMAP_LIMIT_MIN}, max {HEATMAP_LIMIT_MAX})"),
+                format!(
+                    "at least {HEATMAP_LIMIT_MIN}, and at most {HEATMAP_LIMIT_1S_MAX} at INTERVAL_1S or {HEATMAP_LIMIT_MAX} at the other intervals"
+                ),
             ),
             (
                 ledger,

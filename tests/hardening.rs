@@ -8356,6 +8356,13 @@ async fn margin_and_new_order_codes_read_as_the_contract_says() {
             false,
         ),
         (360, "CAPITAL_VIEW_UNAVAILABLE", "unavailable", 503, true),
+        (
+            361,
+            "BORROW_APR_ABOVE_LIMIT",
+            "failed_precondition",
+            400,
+            false,
+        ),
         // The retryable four are retryable whatever status carries them.
         (351, "BORROW_CAPACITY_UNAVAILABLE", "unavailable", 503, true),
         (356, "INDEX_PRICE_STALE", "failed_precondition", 400, true),

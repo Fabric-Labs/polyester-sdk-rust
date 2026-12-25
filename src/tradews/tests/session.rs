@@ -1674,6 +1674,13 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             false,
             false,
         ),
+        // A borrow APR above the account's limit: not at once.
+        (
+            reject_code::RejectCode::BORROW_APR_ABOVE_LIMIT,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
         // Margin that cannot be checked right now: retry shortly.
         (
             reject_code::RejectCode::CAPITAL_VIEW_UNAVAILABLE,
@@ -2323,6 +2330,55 @@ fn the_sender_is_shared_across_tasks() {
     send::<crate::tradews::TradeEvents>();
 }
 
+/// The server allows 32 unanswered commands on a connection: the 33rd is
+/// refused here, unsent, and room is made by an answer or a lost connection.
+#[tokio::test]
+async fn a_command_past_the_unanswered_limit_is_refused_unsent() {
+    assert_eq!(crate::tradews::session::MAX_IN_FLIGHT, 32);
+    let silent = Script {
+        answer_commands: false,
+        ..serve()
+    };
+    let (url, record) = stand_in(vec![silent]).await;
+    let mut cfg = config(url);
+    cfg.answer_timeout = Duration::from_secs(30);
+    let session = connect(cfg).await.unwrap();
+    ready(&session).await;
+    let (sender, events) = session.split();
+    let calls: Vec<_> = (1..=33u64)
+        .map(|id| {
+            let sender = sender.clone();
+            tokio::spawn(async move {
+                sender
+                    .cancel_order(7, &OrderRef::Id(id), within(20_000))
+                    .await
+            })
+        })
+        .collect();
+    // Every command is written or refused by now.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(events);
+    let mut refused = 0;
+    for call in calls {
+        let result = tokio::time::timeout(WAIT, call).await.unwrap().unwrap();
+        match trade_error(result) {
+            TradeError::NotSent {
+                reason: NotSent::InFlightFull,
+                ..
+            } => refused += 1,
+            TradeError::OutcomeUnknown { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(refused, 1);
+    let sent = record.lock().unwrap()[0]
+        .frames
+        .iter()
+        .filter(|(t, _, _)| *t == 3)
+        .count();
+    assert_eq!(sent, 32);
+}
+
 #[tokio::test]
 async fn dropping_the_events_ends_the_connection_and_its_commands_are_unknown() {
     let silent = Script {
@@ -2487,17 +2543,18 @@ async fn queued_commands_at_close_are_refused_or_unknown_never_written_after() {
             })
         })
         .collect();
-    // Some are written, the rest wait behind them.
+    // Some are written; the rest wait behind them, or are refused past the
+    // most that may be unanswered.
     tokio::time::sleep(Duration::from_millis(2)).await;
     drop(events);
-    let mut closed = Vec::new();
+    let mut refused = Vec::new();
     for call in calls {
         let (i, result) = tokio::time::timeout(WAIT, call).await.unwrap().unwrap();
         match trade_error(result) {
             TradeError::NotSent {
-                reason: NotSent::Closed,
+                reason: NotSent::Closed | NotSent::InFlightFull,
                 ..
-            } => closed.push(i),
+            } => refused.push(i),
             TradeError::OutcomeUnknown { .. } => {}
             other => panic!("{i}: {other:?}"),
         }
@@ -2510,8 +2567,8 @@ async fn queued_commands_at_close_are_refused_or_unknown_never_written_after() {
         .map(|(_, _, corr)| *corr)
         .collect();
     assert!(
-        closed.iter().all(|i| !written.contains(i)),
-        "a command refused as closed reached the server"
+        refused.iter().all(|i| !written.contains(i)),
+        "a refused command reached the server"
     );
 }
 

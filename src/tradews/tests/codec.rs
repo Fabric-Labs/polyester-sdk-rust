@@ -1384,7 +1384,7 @@ fn named_codes_and_reasons_are_the_schemas() {
     assert_eq!(RejectCode::from_raw(9999).name(), None);
 
     assert_eq!(CancelReason::from_raw(0), None);
-    for raw in (1..=22u8).chain([24]) {
+    for raw in 1..=24u8 {
         let reason = CancelReason::from_raw(raw).unwrap();
         assert!(!matches!(reason, CancelReason::Unknown(_)), "{raw}");
         assert_eq!(reason.raw(), raw);
@@ -1409,8 +1409,8 @@ fn named_codes_and_reasons_are_the_schemas() {
     assert_eq!(CancelReason::Liquidation.name(), "LIQUIDATION");
     assert_eq!(CancelReason::from_raw(24), Some(CancelReason::BorrowPaused));
     assert_eq!(CancelReason::BorrowPaused.name(), "BORROW_PAUSED");
-    // 23 is in no version of the schema.
-    assert_eq!(CancelReason::from_raw(23), Some(CancelReason::Unknown(23)));
+    assert_eq!(CancelReason::from_raw(23), Some(CancelReason::MarginGuard));
+    assert_eq!(CancelReason::MarginGuard.name(), "MARGIN_GUARD");
     assert_eq!(CancelReason::from_raw(25), Some(CancelReason::Unknown(25)));
 
     assert_eq!(WorkingReason::from_raw(0), None);
@@ -1842,7 +1842,9 @@ fn backlog_and_not_in_service_refusals_are_named() {
 
 /// Semantic version 5.10.0 names the margin and liquidation refusals: 347 to
 /// 353, answered only for an order that sets `allowBorrow`, and 355 to 360.
-/// 5.12.0 adds 358, a modify or replace of an order funded by borrowing.
+/// 5.12.0 adds 358, a modify or replace of an order funded by borrowing, and
+/// 5.13.0 adds 361, a borrow APR above the account's limit, and 339 and 362,
+/// why a trigger's exit waits.
 /// Each is a definite refusal that changed nothing.
 #[test]
 fn margin_and_liquidation_refusals_are_named() {
@@ -1860,6 +1862,9 @@ fn margin_and_liquidation_refusals_are_named() {
         (358, "CREDIT_ORDER_NOT_MODIFIABLE"),
         (359, "ACCOUNT_LIQUIDATING"),
         (360, "CAPITAL_VIEW_UNAVAILABLE"),
+        (361, "BORROW_APR_ABOVE_LIMIT"),
+        (339, "EXIT_PRICE_OUT_OF_BOUNDS"),
+        (362, "EXIT_MARGIN_INSUFFICIENT"),
     ] {
         let reject = RejectCode::from_raw(raw);
         assert_eq!(reject.name().as_deref(), Some(name));
@@ -1921,6 +1926,21 @@ fn margin_and_liquidation_refusals_are_named() {
             360,
             "CAPITAL_VIEW_UNAVAILABLE",
         ),
+        (
+            RejectCode::BORROW_APR_ABOVE_LIMIT,
+            361,
+            "BORROW_APR_ABOVE_LIMIT",
+        ),
+        (
+            RejectCode::EXIT_PRICE_OUT_OF_BOUNDS,
+            339,
+            "EXIT_PRICE_OUT_OF_BOUNDS",
+        ),
+        (
+            RejectCode::EXIT_MARGIN_INSUFFICIENT,
+            362,
+            "EXIT_MARGIN_INSUFFICIENT",
+        ),
     ] {
         assert_eq!(code.raw(), raw, "{name}");
         assert_eq!(code.name().as_deref(), Some(name));
@@ -1947,12 +1967,12 @@ fn oco_exit_working_is_named() {
     );
 }
 
-/// Version 54, semantic version 5.12.0: a breaking version, since the server
-/// reads exactly one. Up to 5.12.0 the semantic versions only add templates,
+/// Version 54, semantic version 5.13.0: a breaking version, since the server
+/// reads exactly one. Up to 5.13.0 the semantic versions only add templates,
 /// enum values and set choices, and keep every layout.
 #[test]
 fn the_schema_is_version_54() {
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "5.12.0");
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "5.13.0");
     assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 54);
     assert_eq!(codec::SCHEMA_VERSION, 54);
 }

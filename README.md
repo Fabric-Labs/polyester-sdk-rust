@@ -2413,7 +2413,10 @@ it arrived (for example `post_only_cross`) is reported the same way while the
 ladder keeps working its other levels: it follows that level's `fired` event,
 with the same `child_seq` and the level's price as `fire_price`, and that level
 was not placed, so do not count it. For every other reason `child_seq` is an
-attempt that placed no order and `child_order_id` is empty. A refusal
+attempt that placed no order and `child_order_id` is empty. When a price,
+balance, lending pool or margin check delays a fire, one event reports the start
+of the wait and one each change of its reason; retries for the same reason take
+attempt numbers without an event, so `child_seq` can have gaps. A refusal
 that ends the trigger is still `failed` with `failure_reason`. A ladder whose
 levels were all canceled before any filled ends `canceled` with
 `user_request`.
@@ -2497,6 +2500,22 @@ the same state; list results can briefly lag realtime updates, and a realtime
 update can repeat an earlier state after a reconnect. Keep the copy with the
 highest version and ignore a copy whose version is not higher than the one you
 hold. It is `None` from a server that predates trigger versions.
+
+`Trigger.hold` is what a live trigger itself holds of the trading balance at the
+time of the read: `asset_id` and an exact `amount`, which open orders do not
+count. `triggers.get` and `triggers.list` set it. It can change without a new
+`version` and realtime updates do not carry it (`None` there means not reported,
+not zero), so always keep the latest read's, and read the trigger again when the
+account's reserved balance changes, or on a realtime update of the trigger or of
+an order it placed. The two triggers of an OCO (the same `order_list_id`) and the
+triggers attached to one order (the same `parent_order_id`) share one hold: each
+shows the whole amount, so count it once.
+
+`Trigger.fire_refusal_reason` is why a live trigger's latest fire was refused,
+with the `failure_reason` labels. With `exit_price_out_of_bounds` (the market
+price is too far from the index price) or `exit_margin_insufficient` (not enough
+margin now) the trigger waits and tries again: do not place a replacement order.
+It is empty again after the next accepted fire.
 
 ## Qty / price rules
 
@@ -2599,7 +2618,8 @@ SDK notes:
 - **Giving up a batch:** `client.internal_transfers.abandon_batch(key)` makes
   the absence of a batch under an idempotency key final, for a `batch_create`
   whose answer was lost. If a batch was submitted under the key, it answers
-  that batch and changes nothing; otherwise its status is `abandoned`, with no
+  that batch and changes nothing; if there is none, or the batch still waits
+  for an MFA proof it needs, its status is `abandoned`, with no
   `request_id` and no legs: nothing moved under the key and nothing ever will.
   A later `batch_create` under that key, a retry included, is refused with an
   `Error::Api` for which `is_idempotency_key_abandoned()` is true
@@ -3543,8 +3563,9 @@ Connect refusal (`resource_exhausted`, "rate limit exceeded, retry later") has n
 `retry_after` prefers `detail.retry_after_ms`, then a delta-seconds `Retry-After` /
 `Retry-After-Ms` / `grpc-retry-pushback-ms` header, then an HTTP-date `Retry-After`, and is
 `None` when the server gave no hint, as for a refusal of too many concurrent requests: back off on your own schedule
-then. A 429 problem with another code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be
-created), is an `Error::Api` that waiting does not resolve.
+then. A 429 problem with another code, such as `AUTH_ACCOUNT_CAPACITY_REACHED` (Polyester cannot
+take another account right now, which is no limit of the caller's), is an `Error::Api` that is not
+retryable: sending it again at once does not help.
 
 A request body over an endpoint's size limit is refused with HTTP 413 and the problem
 `REQUEST_TOO_LARGE` on every service, before the request is authenticated. It is an `Error::Api`
@@ -4234,7 +4255,10 @@ good-till-cancelled limit orders.
   method, so many tasks can keep commands in flight, each awaiting its own
   answer, while one task drains `TradeEvents::recv`. No lock is needed, and a
   lock around the whole session would hold commands behind `recv` and let the
-  bounded event queue overflow. The events half owns the session: dropping it
+  bounded event queue overflow. The server allows at most 32 unanswered
+  commands per connection, so at 32 the next one is refused
+  unsent with `NotSent::InFlightFull` until an answer arrives; a batch counts
+  as one command. The events half owns the session: dropping it
   closes the session, so every command sent and unanswered becomes
   `TradeError::OutcomeUnknown` and later ones `NotSent::Closed`. Dropping every
   sender ends nothing. The unsplit `TradeSession` keeps every method.
@@ -4357,7 +4381,7 @@ version stops the session with `TradeError::Schema`, and a message whose bytes
 do not match its layout ends the connection with `TradeError::Frame`. Version
 54 replaces version 53: a server that speaks it refuses frames of version 53
 or of any other version, so a client of an earlier release cannot trade
-against it. Within version 54 the semantic version (5.12.0 here) rises only
+against it. Within version 54 the semantic version (5.13.0 here) rises only
 for additions: templates, enum values and set choices. An `Execution`'s
 `liquidity` is `Liquidity::Maker`, `Taker` or `Auction`, an auction fill. Order entry names no integrator:
 `CreateOrder` and each `BatchCreateOrders` item send `integratorId` and

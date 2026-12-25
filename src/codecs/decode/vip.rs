@@ -83,6 +83,7 @@ pub fn vip_tier_from_proto(msg: &ProtoVIPTier) -> Result<VIPTier> {
         aop_threshold_usd: msg.aop_threshold_usd.clone(),
         maker_fee_rate_percent: msg.maker_fee_rate_percent.clone(),
         taker_fee_rate_percent: msg.taker_fee_rate_percent.clone(),
+        subaccount_limit: msg.subaccount_limit,
     })
 }
 
@@ -282,6 +283,7 @@ mod tests {
                     aop_threshold_usd: (tier > 0).then(|| format!("{}.5", tier * 10_000)),
                     maker_fee_rate_percent: "0.02".into(),
                     taker_fee_rate_percent: "0.05".into(),
+                    subaccount_limit: tier * 100,
                     ..Default::default()
                 })
                 .collect(),
@@ -314,7 +316,11 @@ mod tests {
     /// breach is refused as a response contract violation, never returned.
     #[test]
     fn vip_catalog_and_status_refuse_what_the_contract_forbids() {
-        assert!(vip_tiers_list_from_proto(&catalog()).is_ok());
+        let tiers = vip_tiers_list_from_proto(&catalog()).unwrap().tiers;
+        assert_eq!(
+            (tiers[0].subaccount_limit, tiers[10].subaccount_limit),
+            (0, 1000)
+        );
         assert!(vip_status_from_proto(&status()).is_ok());
         type Edit = fn(&mut ListVIPTiersResponse);
         let breaches: [(&str, Edit); 12] = [

@@ -581,14 +581,16 @@ impl RejectCode {
     /// borrow end, or the order is made smaller. Answered only for an order
     /// that sets `allowBorrow`.
     pub const ACCOUNT_DEBT_LIMIT_REACHED: Self = Self(353);
-    /// The account has borrowed, and the order, which adds risk, would leave
-    /// its collateral below the initial margin its debt needs. The order was
+    /// The account has borrowed, has credit reserved for an order, or this
+    /// order would borrow, and the order, which adds risk, would leave its
+    /// collateral below the initial margin its debt needs. The order was
     /// not placed and nothing changed. A definite refusal, not retryable: a
     /// smaller order, a repayment, more collateral or a price move lets a
     /// later order pass.
     pub const INSUFFICIENT_MARGIN: Self = Self(355);
-    /// The account has borrowed, and a price needed to check its margin is
-    /// not available or not current right now (semantic version 5.10.0).
+    /// The account has borrowed, has credit reserved for an order, or this
+    /// order would borrow, and a price needed to check its margin is not
+    /// available or not current right now (semantic version 5.10.0).
     /// Nothing was placed and nothing changed: a definite refusal,
     /// retryable. Retry shortly.
     pub const INDEX_PRICE_STALE: Self = Self(356);
@@ -609,11 +611,26 @@ impl RejectCode {
     /// retryable: the same command answers the same while the liquidation
     /// runs.
     pub const ACCOUNT_LIQUIDATING: Self = Self(359);
-    /// The account has borrowed and the order adds risk, but the account's
-    /// balance cannot be confirmed right now, so its margin cannot be
-    /// checked (semantic version 5.10.0). Nothing was placed and nothing
+    /// The account has borrowed, has credit reserved for an order, or this
+    /// order would borrow, and the order adds risk, but the account's balance
+    /// or the lending pool's figures cannot be confirmed right now, so its
+    /// margin cannot be checked (semantic version 5.10.0). Nothing was placed and nothing
     /// changed: a definite refusal, retryable. Retry shortly.
     pub const CAPITAL_VIEW_UNAVAILABLE: Self = Self(360);
+    /// The estimated borrow APR of the asset is above the highest the account's
+    /// lending settings accept (semantic version 5.13.0). The order was not
+    /// placed. A definite refusal, not retryable at once: raise the limit, or
+    /// place a new order once the APR is lower. The limit is checked only when
+    /// an order is placed. Answered only for an order that sets `allowBorrow`.
+    pub const BORROW_APR_ABOVE_LIMIT: Self = Self(361);
+    /// A trigger's fire waits because the market price is too far from the
+    /// index price (semantic version 5.13.0). The trigger stays active and
+    /// tries again. Never the answer to an order.
+    pub const EXIT_PRICE_OUT_OF_BOUNDS: Self = Self(339);
+    /// A trigger's fire waits because there is not enough margin for it now
+    /// (semantic version 5.13.0). The trigger stays active and tries again.
+    /// Never the answer to an order.
+    pub const EXIT_MARGIN_INSUFFICIENT: Self = Self(362);
     pub const SEQUENCE_OUT_OF_ORDER: Self = Self(1001);
 
     pub const fn from_raw(raw: u16) -> Self {
@@ -692,6 +709,12 @@ pub enum CancelReason {
     /// The account was being liquidated: the exchange cancels its open orders
     /// before it sells any collateral. Fills before the cancel stand.
     Liquidation,
+    /// The account's margin may not cover the order: if its open orders
+    /// filled, the account could fall below its maintenance level. The
+    /// exchange cancels a borrowing account's open orders that add risk before
+    /// any liquidation. Fills before the cancel stand. Do not place the same
+    /// order again: it is refused while the account stays below that level.
+    MarginGuard,
     /// Borrowing for the order's asset was paused. Once borrowing resumes, a
     /// new order may be sent for the remaining quantity.
     BorrowPaused,
@@ -726,6 +749,7 @@ impl CancelReason {
             20 => Self::PriceBand,
             21 => Self::CancelOnDisconnect,
             22 => Self::Liquidation,
+            23 => Self::MarginGuard,
             24 => Self::BorrowPaused,
             other => Self::Unknown(other),
         })
@@ -766,6 +790,7 @@ impl CancelReason {
             Self::PriceBand => 20,
             Self::CancelOnDisconnect => 21,
             Self::Liquidation => 22,
+            Self::MarginGuard => 23,
             Self::BorrowPaused => 24,
             Self::Unknown(raw) => raw,
         }

@@ -117,6 +117,10 @@ impl HeatmapService {
     /// limit. In `peak` mode the base keyframe is only the replay's starting
     /// point: do not render it as a bucket. The newest buckets can be read
     /// again with more updates and a higher `book_seq_end`.
+    ///
+    /// `limit` is the most buckets one page returns, 1 to 20000, and at most
+    /// 5000 at the one-second interval. A limit outside that is a validation
+    /// error before any request; follow the page token for more.
     pub async fn get(
         &self,
         symbol: &str,
@@ -152,7 +156,9 @@ impl HeatmapService {
             heatmap_depth_for_levels, resolve_heatmap_interval, resolve_heatmap_quantity_mode,
         };
         use crate::errors::Error;
-        use crate::proto::marketdata::v1::{GetOrderbookHeatmapRequest, HeatmapTimeRange};
+        use crate::proto::marketdata::v1::{
+            GetOrderbookHeatmapRequest, HeatmapInterval, HeatmapTimeRange,
+        };
         use buffa::Enumeration as _;
         use buffa_types::google::protobuf::Timestamp;
         use std::time::{SystemTime, UNIX_EPOCH};
@@ -163,6 +169,15 @@ impl HeatmapService {
             super::limits::HEATMAP_LIMIT_MIN,
             super::limits::HEATMAP_LIMIT_MAX,
         )?;
+        let interval_enum = resolve_heatmap_interval(interval)?;
+        if interval_enum == HeatmapInterval::Interval1s {
+            super::limits::check_limit_range(
+                "heatmap.get",
+                limit,
+                super::limits::HEATMAP_LIMIT_MIN,
+                super::limits::HEATMAP_LIMIT_1S_MAX,
+            )?;
+        }
         self.ctx.wait_for_catalogs().await?;
         let symbol_id = self
             .ctx
@@ -173,7 +188,6 @@ impl HeatmapService {
                     "unknown symbol {symbol}; call hydrate_catalogs / get_spot_config first"
                 ))
             })?;
-        let interval_enum = resolve_heatmap_interval(interval)?;
         let depth_enum = heatmap_depth_for_levels(depth)?;
         let qty_mode = resolve_heatmap_quantity_mode(quantity_mode)?;
         let page_token = opts.page_token.unwrap_or_default();
@@ -1046,7 +1060,8 @@ impl InternalTransfersService {
     ///
     /// If a batch was submitted under the key, it answers that batch's
     /// outcome (`accepted`, `processing` or `refused`, as [`Self::get_batch`]
-    /// reads it) and changes nothing. Otherwise it records the key as
+    /// reads it) and changes nothing. If there is none, or the batch still
+    /// waits for an MFA proof it needs, it records the key as
     /// abandoned and answers status `abandoned`, with no `request_id` and no
     /// legs: no funds moved under the key and none ever will. Every later
     /// [`Self::batch_create`] under the key, a retry included, is then refused

@@ -810,3 +810,53 @@ triggers.v1.TriggerIntent.symbol_id	covered	CreateTriggerParams.symbol
 triggers.v1.TriggerIntent.take_profit	covered	CreateTriggerParams (CreateTriggerType::TakeProfit): side, trigger_price, trigger_price_source, order_type, time_in_force, limit_price, post_only, max_slippage_ticks, max_slippage_bps
 triggers.v1.TriggerIntent.trailing_stop	covered	CreateTriggerParams (CreateTriggerType::TrailingStop): side, trailing_distance_ticks, trailing_distance_bps, activation_price, limit_price, trigger_price_source, max_slippage_ticks, max_slippage_bps
 triggers.v1.TriggerIntent.twap	covered	CreateTriggerParams (CreateTriggerType::Twap): side, twap_duration_ms, twap_slice_interval_ms, order_type, limit_price, max_slippage_ticks, max_slippage_bps
+# Public contract 0.94.16.
+ai.v1.BalancesTable.balances	omitted	the assistant accepts only interactive session tokens; not wrapped (sdk-coverage.toml)
+ai.v1.BalancesTable.account_id	omitted	the assistant accepts only interactive session tokens; not wrapped (sdk-coverage.toml)
+ai.v1.BalancesTable.side	omitted	the assistant accepts only interactive session tokens; not wrapped (sdk-coverage.toml)
+ai.v1.BalancesTable.total_value	omitted	the assistant accepts only interactive session tokens; not wrapped (sdk-coverage.toml)
+lending.v1.AccountLiquidation.receipt_id	omitted	lending is not wrapped yet
+lending.v1.AccountLiquidation.started_at	omitted	lending is not wrapped yet
+lending.v1.AccountLiquidation.ended_at	omitted	lending is not wrapped yet
+lending.v1.AccountLiquidation.end_reason	omitted	lending is not wrapped yet
+marketdata.v1.ErrorDetail.code	covered	Error::Api code
+orderbook.v1.ErrorDetail.code	covered	Error::Api code
+marketdata.v1.ErrorDetail.reason	covered	Error::market_data_reason
+orders.v1.DryRunTriggerEffect.trigger_id	covered	DryRunTriggerEffect.trigger_id
+orders.v1.DryRunTriggerEffect.effect	covered	DryRunTriggerEffect.effect
+orders.v1.DryRunTriggerEffect.leg	covered	DryRunTriggerEffect.leg
+orders.v1.DryRunTriggerEffect.if_unfilled	covered	DryRunTriggerEffect.if_unfilled
+orders.v1.DryRunTriggerEffect.pause_kept	covered	DryRunTriggerEffect.pause_kept
+orders.v1.DryRunTriggerEffect.replaces_trigger_id	covered	DryRunTriggerEffect.replaces_trigger_id
+orders.v1.DryRunTriggerEffect.trigger_price_ticks	covered	DryRunTriggerEffect.trigger_price
+orders.v1.DryRunTriggerEffect.self_trade_prevention_mode	covered	DryRunTriggerEffect.self_trade_prevention_mode
+partner.v1.SubmitAmbassadorApplicationRequest.name	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitAmbassadorApplicationRequest.email	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitAmbassadorApplicationRequest.telegram	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitAmbassadorApplicationRequest.discord	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitAmbassadorApplicationRequest.audience_channels	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitAmbassadorApplicationRequest.other_audience	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitAmbassadorApplicationRequest.audience_size	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitAmbassadorApplicationRequest.pitch	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitAmbassadorApplicationRequest.links	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.full_name	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.email	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.telegram	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.discord	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.company_or_project	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.about	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.quickswap_integration	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.x_profile_url	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.launch_timeframe	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+partner.v1.SubmitBrokerApplicationRequest.links	omitted	the website's application form; not wrapped (sdk-coverage.toml)
+triggers.v1.TriggerHold.asset_id	covered	TriggerHold.asset_id
+triggers.v1.TriggerHold.amount	covered	TriggerHold.amount
+vip.v1.VIPTier.tier	covered	VIPTier.tier
+vip.v1.VIPTier.volume_threshold_usd	covered	VIPTier.volume_threshold_usd
+vip.v1.VIPTier.aop_threshold_usd	covered	VIPTier.aop_threshold_usd
+vip.v1.VIPTier.maker_fee_rate_percent	covered	VIPTier.maker_fee_rate_percent
+vip.v1.VIPTier.taker_fee_rate_percent	covered	VIPTier.taker_fee_rate_percent
+vip.v1.VIPTier.subaccount_limit	covered	VIPTier.subaccount_limit
+auth.v1.LoginWithWalletRequest.invitation_code	omitted	the code a new account needs while signup requires an invitation; wallet sign-in takes an interactive session and is not wrapped
+triggers.v1.Trigger.hold	covered	Trigger.hold
+triggers.v1.Trigger.fire_refusal_reason	covered	Trigger.fire_refusal_reason
