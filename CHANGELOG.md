@@ -57,6 +57,7 @@
 - Documentation: a repeated `request_id` on `triggers.batch_cancel` returns the original results for 90 seconds from the first attempt, not 2 minutes; after that a repeat is a new request.
 - Documentation: the paths in `BatchReplaceAdmissionItem::violations` and `BatchCreateResultItem::violations` name the item's field under its index in the request, for example `items[1].new_price_ticks` and `items[1].limit_gtc.price_ticks` (REST: `items[1].newPrice`). The comments said the index was left out. The values are unchanged.
 - Documentation: `lifecycle.get_flow` also finds the flows the ledger settled without a chain transaction, such as a transfer between Trading accounts. The docs said such a transfer is not found. `list_flows` and `list_flows_by_tx` still list only flows that carry a chain transaction.
+- Documentation: a `sub_accounts.get` that asks for balances (`GetSubaccountOpts::include_balances`) the key may not read fails with `Error::Api`, code `AUTH_SUBACCOUNT_ACCESS_DENIED`, which `err.auth_code()` reads. The docs said `PermissionDenied`. A main account's API key is refused so, and another sub-account's key gets `AUTH_RESOURCE_NOT_FOUND`.
 
 ## 0.34.0
 

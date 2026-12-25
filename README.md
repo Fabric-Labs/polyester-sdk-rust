@@ -2870,10 +2870,12 @@ A sub-account read can include the sub-account's balances in the same shape:
 set `GetSubaccountOpts::include_balances`, and `GetSubaccountResult.balances`
 is the balances list (`None` when not asked for). It needs the
 `READ_BALANCES` action on the sub-account (its role, its attached policy and,
-for an API key, the key's policy), or the read fails with `PermissionDenied`
-(`AUTH_SUBACCOUNT_ACCESS_DENIED`). An API key bound to a sub-account reads only
-that sub-account, and a root-scoped API key cannot read a sub-account's
-balances. When balances cannot be read right now the read fails with the
+for an API key, the key's policy), or the read fails with `Error::Api`, code
+`AUTH_SUBACCOUNT_ACCESS_DENIED`: read it with `err.auth_code()`, or
+`err.auth_error_code()` for the code's text. A main account's API key is refused
+so too: only a key of the sub-account itself reads its balances. Another
+sub-account's key cannot read the sub-account at all and gets
+`AUTH_RESOURCE_NOT_FOUND`. When balances cannot be read right now the read fails with the
 retryable `AUTH_TEMPORARILY_UNAVAILABLE`.
 
 ```rust,no_run

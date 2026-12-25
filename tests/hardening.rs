@@ -6341,6 +6341,52 @@ async fn l2_subaccount_get_requests_and_parses_balances_only_when_asked() {
     assert_eq!(*seen.lock().unwrap(), [true, false]);
 }
 
+// A key that may not read a sub-account's balances gets the auth code on an
+// `Error::Api`: a main account's key is denied, and another sub-account's key
+// is told of no such sub-account.
+#[tokio::test]
+async fn l2_subaccount_get_refused_for_balances_carries_the_auth_code() {
+    use polyester::proto::auth::v1::AuthErrorCode;
+    use polyester::services::GetSubaccountOpts;
+    for (status, connect_code, code, text) in [
+        (
+            403,
+            "permission_denied",
+            AuthErrorCode::AUTH_SUBACCOUNT_ACCESS_DENIED,
+            "AUTH_SUBACCOUNT_ACCESS_DENIED",
+        ),
+        (
+            404,
+            "not_found",
+            AuthErrorCode::AUTH_RESOURCE_NOT_FOUND,
+            "AUTH_RESOURCE_NOT_FOUND",
+        ),
+    ] {
+        let body = connect_auth_error(connect_code, code, "refused");
+        let http = MockHttpServer::spawn(move |_| hardening_support::HttpScript::Raw {
+            status,
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: body.clone().into_bytes(),
+        })
+        .await;
+        let err = api_key_client(&http)
+            .sub_accounts
+            .get(
+                &pid(IdKind::Account, 42),
+                GetSubaccountOpts {
+                    include_balances: true,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Api { .. }), "{err:?}");
+        assert_eq!(err.auth_code(), Some(code));
+        assert_eq!(err.auth_error_code(), Some(text));
+        assert!(!err.is_retryable(), "{err:?}");
+    }
+}
+
 #[tokio::test]
 async fn l2_execution_pages_pin_the_returned_generation() {
     use polyester::models::OrderKey;
