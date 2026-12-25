@@ -421,7 +421,10 @@ pub struct MarketOverviewEntry {
     pub version: u64,
 }
 
-/// A pair's live price band. Prices are exact price ticks (quote units
+/// A pair's live price band, as
+/// [`crate::services::MarketDataService::get_price_band`] reads it,
+/// [`crate::services::MarketDataService::subscribe_price_band`] streams it and
+/// a market overview row copies it. Prices are exact price ticks (quote units
 /// scaled by 1e9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LivePriceBand {

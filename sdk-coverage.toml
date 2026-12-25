@@ -204,10 +204,6 @@ procedure = "/chain.withdraw.v1.WithdrawService/CreateWalletTradingToFundingBatc
 reason = "The Trading to Funding withdraw batch takes an interactive session with a wallet signature and recent MFA or a fresh step-up; API keys are not accepted."
 
 [[allowlist]]
-procedure = "/marketdata.v1.MarketDataService/GetPriceBand"
-reason = "The public live price band read is not wrapped in this SDK yet; call it with the generated MarketDataServiceClient."
-
-[[allowlist]]
 service = "strategies.v1.StrategiesService"
 reason = "Preview; not wrapped in this SDK yet. ReportCommunityStrategy accepts only the user's own session, never an API key."
 

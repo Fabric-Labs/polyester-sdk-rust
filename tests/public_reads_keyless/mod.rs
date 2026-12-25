@@ -332,6 +332,15 @@ async fn call_public(client: &Client, procedure: &str) -> Vec<(&'static str, Res
             "market_data.get_trades",
             done(client.market_data.get_trades("BTC-USDT", Some(5)).await),
         )],
+        "/marketdata.v1.MarketDataService/GetPriceBand" => vec![(
+            "market_data.get_price_band",
+            done(
+                client
+                    .market_data
+                    .get_price_band(Some("BTC-USDT"), None)
+                    .await,
+            ),
+        )],
         "/marketdata.v1.MarketDataService/GetCandles" => vec![(
             "market_data.get_candles",
             done(

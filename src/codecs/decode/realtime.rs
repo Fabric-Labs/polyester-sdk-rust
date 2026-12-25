@@ -20,9 +20,9 @@ use super::{decode_price_ticks, decode_qty_scaled, order_cancel_reason, order_re
 use crate::errors::{Error, Result};
 use crate::models::{
     AccountIdentity, AddressBookViewInvalidation, ApiData, ApiKeySummary, ApiPolicy, BalanceUpdate,
-    Candle, LedgerTransfer, LifecycleFlowDetail, LifecycleFlowSummary, MarketOverviewList,
-    MarketTrade, OrderBookDeltaUpdate, PriceQtyPair, SubAccount, SubaccountPolicy, Trigger,
-    TriggerEvent, UserTrade, ZippedAssetSupplyBatch,
+    Candle, LedgerTransfer, LifecycleFlowDetail, LifecycleFlowSummary, LivePriceBand,
+    MarketOverviewList, MarketTrade, OrderBookDeltaUpdate, PriceQtyPair, SubAccount,
+    SubaccountPolicy, Trigger, TriggerEvent, UserTrade, ZippedAssetSupplyBatch,
 };
 #[cfg(feature = "privatews")]
 use crate::models::{
@@ -36,7 +36,9 @@ use crate::proto::auth::v1::{
 use crate::proto::chain::lifecycle::v1::{FlowDetailView, FlowSummaryView};
 use crate::proto::chain::zipper::v1::ZippedAssetSupplyBatch as ProtoZippedAssetSupplyBatch;
 use crate::proto::ledger::read::v1::{BalanceUpdate as ProtoBalanceUpdate, TransferRowBatch};
-use crate::proto::marketdata::v1::{CandlePoint, HeatmapLiveBucket, MarketTradeBatch};
+use crate::proto::marketdata::v1::{
+    CandlePoint, GetPriceBandResponse, HeatmapLiveBucket, MarketTradeBatch,
+};
 #[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::MarketOverviewBatch;
 #[cfg(feature = "orderbook")]
@@ -141,6 +143,18 @@ pub fn market_trade_batch_from_bytes(
             .iter()
             .map(|trade| market_trade_from_proto(trade, quantity_scale))
             .collect())
+    }
+}
+
+/// Decoder for a price band publication of the pair `symbol_id`, a
+/// `GetPriceBandResponse`. One without a band, or with another pair's, is
+/// refused.
+pub fn price_band_from_bytes(
+    symbol_id: u32,
+) -> impl Fn(&[u8]) -> Result<LivePriceBand> + Send + Sync + 'static {
+    move |payload: &[u8]| {
+        let msg = decode_proto::<GetPriceBandResponse>(payload)?;
+        super::price_band_from_response(&msg, symbol_id)
     }
 }
 

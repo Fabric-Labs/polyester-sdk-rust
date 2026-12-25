@@ -3,19 +3,91 @@
 use serde_json::Value;
 
 use super::common::api_data_from_proto;
-use super::money::{decode_price_ticks, decode_qty_scaled};
+use super::money::{decode_price_ticks, decode_price_ticks_allow_zero, decode_qty_scaled};
 use crate::codecs::scalars::{TsNs, format_price_ticks, format_qty_scaled};
 use crate::errors::{Error, Result};
 use crate::models::{
-    Candle, CandlesResult, IndexPriceCandle, IndexPriceCandlesResult, MarketTrade,
+    Candle, CandlesResult, IndexPriceCandle, IndexPriceCandlesResult, LivePriceBand, MarketTrade,
     MarketTradesResult, PairOrderLimits, PriceBand, SpotAsset, SpotConfig, TradeEpochEnd,
 };
 use crate::proto::marketdata::v1::{
     CandlePoint, GetCandlesColumnsResponse, GetCandlesResponse, GetIndexPriceCandlesResponse,
-    GetSpotConfigResponse, GetTradesResponse, IndexPriceCandleSource,
-    MarketTrade as ProtoMarketTrade, PairConfig, Timeframe,
+    GetPriceBandResponse, GetSpotConfigResponse, GetTradesResponse, IndexPriceCandleSource,
+    LivePriceBand as ProtoLivePriceBand, MarketTrade as ProtoMarketTrade, PairConfig, Timeframe,
     market_trade::{AggressorSide, TradeType},
 };
+
+/// Decode a live price band, as the price band read and stream and a market
+/// overview row carry it.
+pub fn live_price_band_from_proto(band: &ProtoLivePriceBand) -> LivePriceBand {
+    use crate::proto::marketdata::v1::{
+        PriceBandReferenceSource as Source, PriceBandState as State,
+    };
+    let price = |ticks: Option<i64>| ticks.and_then(|t| decode_price_ticks_allow_zero(t, None));
+    let state = match band.state.as_known() {
+        Some(State::ACTIVE) => "active".to_owned(),
+        Some(State::OFF) => "off".to_owned(),
+        Some(State::EMPTY) => "empty".to_owned(),
+        Some(State::UNKNOWN) => "unknown".to_owned(),
+        Some(State::BAND_STATE_UNSPECIFIED) => String::new(),
+        None => format!("unknown({})", band.state.to_i32()),
+    };
+    let reference_source = match band.reference_source.as_known() {
+        Some(Source::LAST_TRADE) => "last_trade".to_owned(),
+        Some(Source::LISTING_REFERENCE) => "listing_reference".to_owned(),
+        Some(Source::INDEX_PRICE) => "index_price".to_owned(),
+        Some(Source::REFERENCE_SOURCE_UNSPECIFIED) => String::new(),
+        None => format!("unknown({})", band.reference_source.to_i32()),
+    };
+    LivePriceBand {
+        symbol_id: band.symbol_id,
+        state,
+        reference_price: price(band.reference_price_ticks),
+        reference_source,
+        max_buy_price: price(band.max_buy_price_ticks),
+        min_sell_price: price(band.min_sell_price_ticks),
+        min_buy_price: price(band.min_buy_price_ticks),
+        max_sell_price: price(band.max_sell_price_ticks),
+        updated_ts_ns: band.updated_ts_ns,
+        reanchor_eligible_ts_ns: band.reanchor_eligible_ts_ns,
+        reanchor_pending: band.reanchor_pending,
+        parameters: band.parameters.as_option().map(|p| PriceBand {
+            lower_bps: p.lower_bps,
+            upper_bps: p.upper_bps,
+            reference_window_ms: p.reference_window_ms,
+        }),
+        epoch: band.epoch,
+        update_id: band.update_id,
+        as_of_ts_ns: band.as_of_ts_ns,
+        valid_until_ts_ns: band.valid_until_ts_ns,
+    }
+}
+
+/// Decode a `GetPriceBandResponse`, the price band read's reply and the price
+/// band stream's publication, for the pair `symbol_id`.
+///
+/// # Errors
+///
+/// [`Error::ResponseContract`] when it carries no band, or another pair's.
+pub fn price_band_from_response(
+    msg: &GetPriceBandResponse,
+    symbol_id: u32,
+) -> Result<LivePriceBand> {
+    let band = msg
+        .band
+        .as_option()
+        .ok_or_else(|| Error::response_contract("GetPriceBand", "missing band"))?;
+    if band.symbol_id != symbol_id {
+        return Err(Error::response_contract(
+            "GetPriceBand",
+            format!(
+                "reply names symbol_id {}, not the requested {symbol_id}",
+                band.symbol_id
+            ),
+        ));
+    }
+    Ok(live_price_band_from_proto(band))
+}
 
 /// Decode a spot config. Fails when an order limit is not a decimal string.
 pub fn spot_config_from_proto(msg: &GetSpotConfigResponse) -> Result<SpotConfig> {

@@ -11,7 +11,8 @@ use crate::codecs::decode::{
 #[cfg(feature = "marketdata")]
 use crate::codecs::decode::{
     asset_info_list_from_proto, candles_columns_from_proto, candles_from_proto,
-    index_price_candles_from_proto, market_trades_from_proto, spot_config_from_proto,
+    index_price_candles_from_proto, market_trades_from_proto, price_band_from_response,
+    spot_config_from_proto,
 };
 #[cfg(feature = "marketoverview")]
 use crate::codecs::decode::{
@@ -28,13 +29,13 @@ use crate::errors::{Error, Result};
 use crate::models::{
     AssetInfo, Candle, CandlesResult, CreateSide, CurrencyConversionConfig,
     CurrencyConversionRates, GetCandlesOpts, GetIndexPriceCandlesOpts, GetTradesOpts,
-    IndexPriceCandlesResult, MarketOverviewList, MarketTradesResult, OrderbookData, SpotConfig,
-    SpotVolumeHistory,
+    IndexPriceCandlesResult, LivePriceBand, MarketOverviewList, MarketTradesResult, OrderbookData,
+    SpotConfig, SpotVolumeHistory,
 };
 use crate::models::{MarketOverviewEntry, MarketTrade, OrderBookDeltaUpdate};
 use crate::proto::marketdata::v1::{
-    GetCandlesColumnsRequest, GetCandlesRequest, GetIndexPriceCandlesRequest, GetSpotConfigRequest,
-    GetTradesRequest, ListAssetInfoRequest, SideFilter, Timeframe,
+    GetCandlesColumnsRequest, GetCandlesRequest, GetIndexPriceCandlesRequest, GetPriceBandRequest,
+    GetSpotConfigRequest, GetTradesRequest, ListAssetInfoRequest, SideFilter, Timeframe,
 };
 #[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::{
@@ -536,6 +537,78 @@ impl MarketDataService {
             ..Default::default()
         };
         Ok((req, volume_scale))
+    }
+
+    /// One pair's live price band, by `symbol` or `symbol_id`
+    /// (`marketdata.v1.MarketDataService/GetPriceBand`): its reference price
+    /// and the limit prices the pair admits now. Public: no API key is needed
+    /// and the request is never signed. An ID alone needs no catalogs.
+    ///
+    /// The band was confirmed current within the last 5 seconds, and is known
+    /// until its `valid_until_ts_ns` ([`LivePriceBand::is_fresh_at`]). When none
+    /// was, the read fails with a retryable [`Error::AdmissionUnavailable`],
+    /// code `PRICE_BAND_STALE` or `PRICE_BAND_UNKNOWN`: read again after a
+    /// second. It never means that the pair has no band, whose `state` is
+    /// `off`. The band is advisory: each order is checked against the pair's
+    /// own band when it arrives.
+    pub async fn get_price_band(
+        &self,
+        symbol: Option<&str>,
+        symbol_id: Option<u32>,
+    ) -> Result<LivePriceBand> {
+        let symbol_id = self
+            .price_band_symbol_id(symbol, symbol_id, "get_price_band")
+            .await?;
+        let req = GetPriceBandRequest {
+            symbol_id,
+            ..Default::default()
+        };
+        let resp = unary::await_public(self.client().get_price_band(req))
+            .await?
+            .into_owned();
+        price_band_from_response(&resp, symbol_id)
+    }
+
+    /// Subscribe to one pair's live price band, by `symbol` or `symbol_id`
+    /// (requires the `realtime` feature). An ID alone needs no catalogs.
+    ///
+    /// A changed band arrives at once, and an unchanged one again about every
+    /// 2 seconds while it stays current. When no band was confirmed within the
+    /// last 5 seconds, one whose `state` is `unknown`, without prices, arrives
+    /// once, then nothing until the band returns. A new subscription receives
+    /// no earlier band: read [`Self::get_price_band`] for the current one. Each
+    /// band replaces the one before. Between the two, keep the one with the
+    /// greater `epoch`, then `update_id`, then `as_of_ts_ns`, and at equal ones
+    /// the `unknown` one.
+    pub async fn subscribe_price_band(
+        &self,
+        symbol: Option<&str>,
+        symbol_id: Option<u32>,
+    ) -> Result<crate::realtime::TypedSubscription<LivePriceBand>> {
+        let symbol_id = self
+            .price_band_symbol_id(symbol, symbol_id, "subscribe_price_band")
+            .await?;
+        self.ctx
+            .realtime
+            .subscribe_proto(
+                &format!("public:spot:market:price_band:{symbol_id}:proto"),
+                crate::codecs::decode::price_band_from_bytes(symbol_id),
+            )
+            .await
+    }
+
+    /// The pair a price band call names. Its prices need no catalog scale, so
+    /// only a name waits for the catalogs.
+    async fn price_band_symbol_id(
+        &self,
+        symbol: Option<&str>,
+        symbol_id: Option<u32>,
+        label: &str,
+    ) -> Result<u32> {
+        if symbol.is_some_and(|symbol| !symbol.is_empty()) {
+            self.ctx.wait_for_catalogs().await?;
+        }
+        self.resolve_symbol_id(symbol, symbol_id, label)
     }
 
     /// Subscribe to public spot trades for a symbol (requires `realtime` feature + hydrated catalogs).

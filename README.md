@@ -1305,8 +1305,8 @@ the limits are `ceil(R * (1 - lower_bps / 10000) / T) * T` and
 `floor(R * (1 + upper_bps / 10000) / T) * T`. A limit buy above the upper
 limit or a limit sell below the lower one is refused `ERROR_CODE_PRICE_BAND_VIOLATION`; a
 market order trades only to the limit and the rest is canceled with
-`cancel_reason` `price_band`. R is not published; the last trade price is a
-close estimate.
+`cancel_reason` `price_band`. `market_data.get_price_band` reads R and the limits
+in effect now (see [Public market data](#public-market-data)).
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
@@ -3723,6 +3723,39 @@ loop {
     }
     // Older candles: the same symbol, timeframe and bounds, with the token.
     opts.page_token = Some(page.next_page_token);
+}
+# Ok(())
+# }
+```
+
+`market_data.get_price_band` reads a pair's live price band
+(`marketdata.v1.MarketDataService/GetPriceBand`), by symbol or symbol ID, public
+and unsigned: its `reference_price` and the limit prices the pair admits now
+(`max_buy_price`, `min_sell_price`, and `min_buy_price` and `max_sell_price` when
+the band limits passive prices too), as a `LivePriceBand`.
+`market_data.subscribe_price_band` streams it: a changed band at once, and an
+unchanged one again about every 2 seconds. The stream starts with the next band,
+so read the current one first. A band is known for 5 seconds after it was
+confirmed (`band.is_fresh_at(now)`). When none was confirmed in that time, the
+read is a retryable `Error::AdmissionUnavailable` with code `PRICE_BAND_STALE` or
+`PRICE_BAND_UNKNOWN`, so read again after a second, and the stream sends one band
+with `state` `unknown`. Neither means that the pair has no band: that is `state`
+`off`. A market overview row's `price_band` is a copy that is not refreshed on
+every confirmation.
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use polyester::realtime::SubscriptionEvent;
+
+let band = client.market_data.get_price_band(Some("BTC-USDT"), None).await?;
+println!("{} {:?} {:?}", band.state, band.min_sell_price, band.max_buy_price);
+
+let mut bands = client
+    .market_data
+    .subscribe_price_band(Some("BTC-USDT"), None)
+    .await?;
+if let Some(SubscriptionEvent::Publication(band)) = bands.recv_result().await? {
+    println!("{} fresh: {}", band.state, band.is_fresh_at(std::time::SystemTime::now()));
 }
 # Ok(())
 # }

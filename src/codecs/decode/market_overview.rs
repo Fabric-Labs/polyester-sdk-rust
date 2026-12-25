@@ -1,15 +1,15 @@
 //! Market overview decoders.
 
 use super::common::require_id;
+use super::live_price_band_from_proto;
 use super::money::{
     decode_price_ticks, decode_price_ticks_allow_zero, decode_qty_scaled_allow_zero,
 };
 use crate::errors::Result;
 use crate::models::{
     CurrencyConversionConfig, CurrencyConversionRates, CurrencyMetadata, FiatConversionRate,
-    FiatConversionSnapshot, LivePriceBand, MarketOverviewEntry, MarketOverviewList,
-    MarketOverviewSparkline, PriceBand, RollingWindowStats, SpotPairVolumeSeries,
-    SpotVolumeHistory, StablecoinConversionRate,
+    FiatConversionSnapshot, MarketOverviewEntry, MarketOverviewList, MarketOverviewSparkline,
+    RollingWindowStats, SpotPairVolumeSeries, SpotVolumeHistory, StablecoinConversionRate,
 };
 use crate::proto::marketoverview::v1::{
     CurrencyMetadata as ProtoCurrencyMetadata,
@@ -92,53 +92,6 @@ pub fn rolling_window_stats_from_proto(
         high: decode_price_ticks(stats.high_ticks, None),
         low: decode_price_ticks(stats.low_ticks, None),
         change_bps: stats.change_bps,
-    }
-}
-
-/// Decode a live price band, as the market overview row carries it.
-pub fn live_price_band_from_proto(
-    band: &crate::proto::marketdata::v1::LivePriceBand,
-) -> LivePriceBand {
-    use crate::proto::marketdata::v1::{
-        PriceBandReferenceSource as Source, PriceBandState as State,
-    };
-    let price = |ticks: Option<i64>| ticks.and_then(|t| decode_price_ticks_allow_zero(t, None));
-    let state = match band.state.as_known() {
-        Some(State::ACTIVE) => "active".to_owned(),
-        Some(State::OFF) => "off".to_owned(),
-        Some(State::EMPTY) => "empty".to_owned(),
-        Some(State::UNKNOWN) => "unknown".to_owned(),
-        Some(State::BAND_STATE_UNSPECIFIED) => String::new(),
-        None => format!("unknown({})", band.state.to_i32()),
-    };
-    let reference_source = match band.reference_source.as_known() {
-        Some(Source::LAST_TRADE) => "last_trade".to_owned(),
-        Some(Source::LISTING_REFERENCE) => "listing_reference".to_owned(),
-        Some(Source::INDEX_PRICE) => "index_price".to_owned(),
-        Some(Source::REFERENCE_SOURCE_UNSPECIFIED) => String::new(),
-        None => format!("unknown({})", band.reference_source.to_i32()),
-    };
-    LivePriceBand {
-        symbol_id: band.symbol_id,
-        state,
-        reference_price: price(band.reference_price_ticks),
-        reference_source,
-        max_buy_price: price(band.max_buy_price_ticks),
-        min_sell_price: price(band.min_sell_price_ticks),
-        min_buy_price: price(band.min_buy_price_ticks),
-        max_sell_price: price(band.max_sell_price_ticks),
-        updated_ts_ns: band.updated_ts_ns,
-        reanchor_eligible_ts_ns: band.reanchor_eligible_ts_ns,
-        reanchor_pending: band.reanchor_pending,
-        parameters: band.parameters.as_option().map(|p| PriceBand {
-            lower_bps: p.lower_bps,
-            upper_bps: p.upper_bps,
-            reference_window_ms: p.reference_window_ms,
-        }),
-        epoch: band.epoch,
-        update_id: band.update_id,
-        as_of_ts_ns: band.as_of_ts_ns,
-        valid_until_ts_ns: band.valid_until_ts_ns,
     }
 }
 
