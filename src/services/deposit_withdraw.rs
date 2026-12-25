@@ -963,7 +963,7 @@ impl ZipperService {
         deposit_withdraw_config_from_proto(&resp)
     }
 
-    /// Subscribe to zipped-asset supply updates (requires `realtime` feature).
+    /// Subscribe to zipped-asset supply updates.
     ///
     /// When `patch_catalog` is true, each batch updates
     /// [`crate::catalogs::Manager::patch_zipper_supply`] (`zipped_asset_id` → supply string).

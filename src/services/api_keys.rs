@@ -91,7 +91,7 @@ impl ApiKeysService {
         }
     }
 
-    /// Subscribe to private API key updates (requires `realtime` feature).
+    /// Subscribe to private API key updates.
     pub async fn subscribe(
         &self,
         account_id: Option<&str>,

@@ -230,7 +230,7 @@ impl HeatmapService {
         Ok(api_data_from_proto(&resp))
     }
 
-    /// Subscribe to live heatmap buckets (requires `realtime` feature + hydrated catalogs)
+    /// Subscribe to live heatmap buckets (requires hydrated catalogs)
     /// on the channel the server publishes `interval` on (`1s`, `1m`, `5m` or `1h`,
     /// or `INTERVAL_1S`). Any other interval is a validation error before connecting.
     ///
@@ -1413,7 +1413,7 @@ impl SubAccountsService {
             .await
     }
 
-    /// Subscribe to private API key updates for an account (requires `realtime` feature).
+    /// Subscribe to private API key updates for an account.
     pub async fn subscribe_api_keys(
         &self,
         account_id: Option<&str>,
@@ -2099,7 +2099,7 @@ impl TransfersService {
         transfers_list_from_proto(&resp)
     }
 
-    /// Subscribe to private transfer updates (requires `realtime` feature).
+    /// Subscribe to private transfer updates.
     ///
     /// Each publication batches transfer legs; every leg arrives on its own,
     /// oldest first. `(transfer_id, account_code, is_debit)` identifies a leg.
@@ -2557,7 +2557,7 @@ impl LifecycleService {
     }
 
     /// Subscribe to a single flow's detail updates, each its summary and its
-    /// observed steps (requires `realtime` feature).
+    /// observed steps.
     pub async fn subscribe_flow_detail(
         &self,
         flow_id: &str,

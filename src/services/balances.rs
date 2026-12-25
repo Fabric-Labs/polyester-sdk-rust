@@ -215,7 +215,7 @@ impl BalancesService {
     /// `subscribe` with the main account's public ID and `list` with no
     /// `subaccount_id` on a client without a default sub-account.
     ///
-    /// Requires the `realtime` feature. An API key needs `READ_BALANCES` on
+    /// An API key needs `READ_BALANCES` on
     /// its policy.
     ///
     /// The example below runs the whole loop for one sub-account. It is
