@@ -1438,13 +1438,13 @@ async fn the_timer_gate_does_not_cross_a_reconnect() {
 
 /// A whole batch create or batch cancel refused as backlogged may already have
 /// other items in effect: an unknown outcome, not retryable. The same refusal
-/// of any other command keeps its reading: nothing changed.
+/// of any other command changed nothing and is retryable.
 #[tokio::test]
 async fn backlogged_leaves_only_a_batch_create_or_cancel_outcome_unknown() {
-    for (code, retryable) in [
-        (reject_code::RejectCode::PAIR_BACKLOGGED, false),
-        (reject_code::RejectCode::CELL_BACKLOGGED, true),
-        (reject_code::RejectCode::SHARD_BACKLOGGED, true),
+    for code in [
+        reject_code::RejectCode::PAIR_BACKLOGGED,
+        reject_code::RejectCode::CELL_BACKLOGGED,
+        reject_code::RejectCode::SHARD_BACKLOGGED,
     ] {
         for command in [
             Command::BatchCreateOrders,
@@ -1509,7 +1509,53 @@ async fn backlogged_leaves_only_a_batch_create_or_cancel_outcome_unknown() {
             );
             assert_eq!(
                 (err.mutation_outcome_unknown(), err.is_retryable()),
-                (unknown, retryable && !unknown),
+                (unknown, !unknown),
+                "{code:?} on {command}: {err:?}"
+            );
+        }
+    }
+}
+
+/// A create or a cancel refused with an orders code to retry later changed
+/// nothing and is retryable, as the same code is over ConnectRPC and REST.
+#[tokio::test]
+async fn admission_refusals_of_a_create_and_a_cancel_are_retryable() {
+    for code in [
+        reject_code::RejectCode::PAIR_BACKLOGGED,
+        reject_code::RejectCode::SETTLEMENT_BACKLOGGED,
+        reject_code::RejectCode::POLICY_UNAVAILABLE,
+        reject_code::RejectCode::FEE_SCHEDULE_UNAVAILABLE,
+        reject_code::RejectCode::RATE_LIMIT_POLICY_UNAVAILABLE,
+        reject_code::RejectCode::ORDER_MODIFY_IN_PROGRESS,
+        reject_code::RejectCode::ORDER_PLACEMENT_PENDING,
+    ] {
+        let (url, _) = stand_in(vec![Script {
+            reject: Some(code),
+            ..serve()
+        }])
+        .await;
+        let mut gate_off = config(url);
+        gate_off.timer_gate = None;
+        let session = connect(gate_off).await.unwrap();
+        ready(&session).await;
+        let create = session.create_order(&order("r1"), within(500)).await.err();
+        let cancel = session
+            .cancel_order(7, &OrderRef::Id(1), within(500))
+            .await
+            .err();
+        for (command, err) in [
+            (Command::CreateOrder, create),
+            (Command::CancelOrder, cancel),
+        ] {
+            let err = err.expect("refused");
+            assert!(
+                matches!(&err, Error::TradeSession(TradeError::Rejected(r))
+                    if r.command == command && r.code == RejectCode::from_raw(u16::from(code))),
+                "{code:?} on {command}: {err:?}"
+            );
+            assert_eq!(
+                (err.mutation_outcome_unknown(), err.is_retryable()),
+                (false, true),
                 "{code:?} on {command}: {err:?}"
             );
         }

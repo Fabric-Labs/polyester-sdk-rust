@@ -2161,6 +2161,10 @@ impl Error {
     ///   `ERROR_CODE_CONFLICT`, the latter only answered `aborted` or HTTP
     ///   409.
     ///
+    /// A trading WebSocket refusal is retryable by the same orders codes, such
+    /// as `PAIR_BACKLOGGED`, `SETTLEMENT_BACKLOGGED` and `POLICY_UNAVAILABLE`,
+    /// and `UNAVAILABLE`, unless its outcome is unknown.
+    ///
     /// Any other code answered `aborted` or HTTP 409 is a definite refusal
     /// that is not retryable.
     pub fn is_retryable(&self) -> bool {
@@ -3494,8 +3498,9 @@ fn batch_backlogged(procedure: &str, code: &str) -> bool {
 }
 
 /// The orders admission refusals a code-only ConnectRPC `unavailable`
-/// message names.
-fn known_admission_refusal(code: &str) -> bool {
+/// message names, and a trading WebSocket reject carries: the request was not
+/// admitted and nothing changed, so it can be retried later.
+pub(crate) fn known_admission_refusal(code: &str) -> bool {
     matches!(
         code.trim_start_matches("ERROR_CODE_"),
         "FEE_SCHEDULE_UNAVAILABLE"
