@@ -1438,9 +1438,11 @@ sent as given and never generated. A create with identical terms under the
 same key recovers the original receipt until 90 seconds after the list's
 obligations close. The OCO's legs are `RiskLeg`s, as an order's attached
 take-profit and stop-loss. Neither or both pending members, `Decrement`
-self-trade prevention and a `client_list_id` that breaks its rule are refused
-before sending, `Decrement` with `ERROR_CODE_STP_MODE_NOT_ALLOWED` as the API
-answers it. Until the feature opens, the API answers `create_order_list`
+self-trade prevention, a `client_list_id` that breaks its rule and a member's
+zero quantity or price are refused before sending: `Decrement` with
+`ERROR_CODE_STP_MODE_NOT_ALLOWED`, and a zero quantity or price with
+`ERROR_CODE_BAD_QTY` or `ERROR_CODE_BAD_PRICE` and the member's field, as the
+API answers them. Until the feature opens, the API answers `create_order_list`
 and `cancel_order_list` with `ERROR_CODE_ORDER_LIST_NOT_SUPPORTED`
 (`Error::Api`).
 
