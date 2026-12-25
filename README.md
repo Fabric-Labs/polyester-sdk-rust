@@ -1979,7 +1979,7 @@ can come after the write committed, so under every status, HTTP 503 included,
 it leaves a create, update or cancel outcome unknown and is not retryable
 (`mutation_outcome_unknown()` true, `is_retryable()` false). It is an
 `Error::Server`, except at HTTP 504, where it is an `Error::GatewayTimeout`
-(an `Error::Transport` for a ConnectRPC `deadline_exceeded` there). Send it
+with that code. Send it
 again with the same idempotency key (`cancel` is idempotent) or read the
 alerts back.
 
@@ -2625,8 +2625,9 @@ SDK notes:
   `Error::Api` for which `is_idempotency_key_abandoned()` is true
   (`ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED`): the one batch create failure that
   is final, not retryable and not an unknown outcome, so submit under a new
-  key. Abandoning needs `INTERNAL_TRANSFER` on the API key's policy but no
-  MFA, and calling it again with the same key is always safe.
+  key. Answered as a server failure (HTTP 5xx) it is an unknown outcome like
+  any other. Abandoning needs `INTERNAL_TRANSFER` on the API key's policy but
+  no MFA, and calling it again with the same key is always safe.
   `abandon_batch_matching(params)` does the same only for the batch those
   `params` created: pass what you gave `batch_create`, and it sends the
   request's fingerprint (`codecs::internal_transfer_batch_request_hash`). A
@@ -3128,15 +3129,25 @@ before retrying and reuse the same logical request identity.
 A service error code is read by the service that answered it: over ConnectRPC the typed detail
 names the service, over REST the service the request path names (trigger calls answer with the
 orders codes). A typed detail is a refusal, final or retryable, only as the answer to a call of its
-own service: alone in the answer to any other call, a write above all, it proves nothing, so the
+own service: in the answer to any other call, a write above all, it proves nothing, so the
 outcome is unknown, never retryable, and the error is an `Error::Server` that keeps the code.
 Authentication, rate-limit and request-size details are answered for every service. A code its
 service defines and whose reading proves the outcome is a definite server decision:
 `mutation_outcome_unknown()` is false, and the error is retryable only where the contract says to
-retry the code. An answer is read in one order, and the first step that applies decides:
+retry the code.
+
+The typed details of a ConnectRPC error are read together, each by the steps below as if it came
+alone, and their order never matters. When any leaves the outcome unknown, the outcome is unknown:
+another service's detail, whatever it says or without a code, and one whose bytes do not decode
+always do. Otherwise the refusal is final when any detail's is, and retryable only when every detail
+says so. Neither the status nor the message makes a retry of an unknown outcome or a final refusal.
+An unknown outcome names the called procedure's own `*_OUTCOME_UNKNOWN` code, else the called
+service's, else the one with the lowest value. One answer or detail is read in one order, and the
+first step that applies decides:
 
 1. A ConnectRPC error with a `null` detail is a malformed answer, an `Error::ResponseContract` with
-   an unknown outcome. A REST problem is read by its code, whatever its details hold.
+   an unknown outcome. A REST problem is read by its code, which counts as one more detail of the
+   called service when typed details come with it.
 2. An `*_OUTCOME_UNKNOWN` code, in an orders or claims detail or as the whole message, is an unknown
    outcome that keeps its code. A REST problem names it as its code; at a 504 also in an orders or
    claims detail, or as the whole of its `message`.
@@ -3144,15 +3155,15 @@ retry the code. An answer is read in one order, and the first step that applies 
    under every status, not retryable: orders and triggers `ERROR_CODE_UNAVAILABLE` and
    `ERROR_CODE_UPSTREAM_ERROR`, `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw,
    internal transfers and claims, `SERVICE_UNAVAILABLE` from withdraw, internal transfers, swap,
-   the AI assistant, strategies and price alerts, and the withdraw codes `ERROR_CODE_CONFLICT`,
+   the AI assistant, strategies and price alerts, swap `REQUEST_DEADLINE_EXCEEDED`, lending
+   `OUTCOME_UNKNOWN`, and the withdraw codes `ERROR_CODE_CONFLICT`,
    `ERROR_CODE_FUNDS_LOCK_CONFLICT`, `ERROR_CODE_WITHDRAWAL_UNRESOLVED`,
    `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`,
    `ERROR_CODE_FEE_UNAVAILABLE`, `ERROR_CODE_SUPPLY_UNAVAILABLE`, `ERROR_CODE_STEP_UP_UNAVAILABLE`
    and `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`, and the internal transfer codes
    `ERROR_CODE_FUNDS_LOCK_CONFLICT`, `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`, `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` and
    `ERROR_CODE_STEP_UP_UNAVAILABLE` (each an `Error::Server`, except at HTTP 504, where
-   it is an `Error::GatewayTimeout`, or an `Error::Transport` for a ConnectRPC `deadline_exceeded`
-   there). No backoff hint, field violation,
+   it is an `Error::GatewayTimeout` with that code). No backoff hint, field violation,
    other detail or status (a REST 401, 403 or 501 included) changes that. Send a write again only
    with the same request or idempotency key, or read it back. A read wrote nothing and may be sent
    again; trigger reads retry them.
@@ -3173,8 +3184,8 @@ retry the code. An answer is read in one order, and the first step that applies 
    then decide. Authentication codes are answered for every service.
 6. A rate refusal (a backoff hint, a `RateLimitDetail`, a rate code) is a retryable
    `Error::RateLimit`. A rate limiter that could not decide is no refusal but an unknown outcome:
-   REST `RATE_LIMIT_AUTHORITY_UNAVAILABLE` (HTTP 503), or ConnectRPC `unavailable` with a
-   `RateLimitDetail` whose reason is `AUTHORITY_UNAVAILABLE`, is an `Error::Server` with that
+   REST `RATE_LIMIT_AUTHORITY_UNAVAILABLE` (HTTP 503), or a ConnectRPC `RateLimitDetail` whose
+   reason is `AUTHORITY_UNAVAILABLE` under any status, is an `Error::Server` with that
    code. Wait `retry_after()`, then reconcile before sending the write again.
 7. A code whose own contract status is unavailable, answered ConnectRPC `unavailable` or HTTP 503 by
    an orders, triggers, withdraw, internal transfer, ledger, alerts, market data, heatmap or order
@@ -3186,7 +3197,8 @@ retry the code. An answer is read in one order, and the first step that applies 
    write above all, it is an unknown outcome. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
    answered `unavailable` or 503 proves nothing. One exception: `ERROR_CODE_PAIR_BACKLOGGED`,
    `ERROR_CODE_CELL_BACKLOGGED` or `ERROR_CODE_SHARD_BACKLOGGED` answering a whole
-   `orders.batch_create` or `orders.batch_cancel` is an unknown outcome (an `Error::Server`), since
+   `orders.batch_create` or `orders.batch_cancel` is an unknown outcome under every status (an
+   `Error::Server`, or an `Error::GatewayTimeout` at HTTP 504), since
    other items may be in effect: resend the same request ID and items within 90 seconds of the first
    attempt, otherwise read the orders back. Pass your own `request_id` to be able to resend it,
    because a generated one is not returned.
@@ -3278,7 +3290,9 @@ retryable rate-limit or admission code included: `is_retryable()` is false and
 `mutation_outcome_unknown()` is true. An `*_OUTCOME_UNKNOWN` code keeps its
 `Error::Api`, still an unknown outcome, a final order code of step 4 is
 a definite `Error::Api` that is not retryable, and a withdraw or internal
-transfer `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` detail is a retryable one. Every error that comes from an answer
+transfer `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` detail is a retryable one, unless another detail
+beside them says anything else. A 504 keeps the code a typed detail names: a ConnectRPC
+`deadline_exceeded` that names none is an `Error::Transport`. Every error that comes from an answer
 carries its answer in `answer()` (the HTTP status and the delay its
 `Retry-After` asked for) and the delay in `retry_after()`, seconds,
 `None` when none; the SDK's own read retries wait at least that long.

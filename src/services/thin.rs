@@ -935,7 +935,8 @@ impl InternalTransfersService {
     /// [`crate::errors::Error::is_idempotency_key_abandoned`] is true
     /// (`ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED`). Nothing moved under the key
     /// and it is final, not retryable and not an unknown outcome: submit the
-    /// batch under a new key.
+    /// batch under a new key. Answered as a server failure (HTTP 5xx) it is an
+    /// unknown outcome like any other.
     pub async fn batch_create(
         &self,
         params: crate::models::BatchCreateInternalTransfersParams,
@@ -3031,11 +3032,13 @@ fn batch_create_failure(err: connectrpc::ConnectError, procedure: &str) -> crate
     use crate::errors::Error;
     let mapped = crate::transport::Factory::map_error(err.clone()).for_procedure(procedure);
     // An abandoned key is the one refusal that proves nothing moved and
-    // nothing ever will under the key: it stays the final refusal it maps to.
+    // nothing ever will under the key: it stays the final refusal it maps to,
+    // unless a server failure answers it, which proves nothing of a batch.
     // A call that got no answer, such as a refused connection or a deadline
     // that passed before any answer, is already an unknown outcome, and stays
     // the transport error it is. An answered deadline keeps its answer below.
-    if mapped.is_idempotency_key_abandoned()
+    let server_failure = mapped.answer().is_some_and(|answer| answer.status >= 500);
+    if (mapped.is_idempotency_key_abandoned() && !server_failure)
         || matches!(mapped, Error::Transport { answer: None, .. })
     {
         return mapped;

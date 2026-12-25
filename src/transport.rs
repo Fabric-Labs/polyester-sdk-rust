@@ -428,10 +428,16 @@ pub(crate) const BARE_HTTP_ERROR_TYPE: &str = "polyester.sdk.BareHttpError";
 /// It never leaves the transport.
 const BY_STATUS_TYPE: &str = "polyester.sdk.ByStatus";
 
-/// Type URL of the SDK-local Connect error detail that keeps, for diagnosis
-/// only, the code a typed detail of a plain 504 named (in `debug.code`). The
-/// 504 stays an unknown outcome whatever it says; see
-/// [`crate::errors::answer_error_code`].
+/// Type URL of the SDK-local Connect error detail that keeps the typed details
+/// (in `debug`, a list) of a REST problem, which is read by its code: read
+/// together with that reading, they can only take a refusal or a retry back
+/// (see [`crate::errors::map_connect_error`]).
+pub(crate) const BESIDE_TYPE: &str = "polyester.sdk.beside";
+
+/// Type URL of the SDK-local Connect error detail that keeps the code a typed
+/// detail of a 504 named (in `debug.code`), and whether another service named it
+/// (`debug.foreign`). The 504 stays an unknown outcome whatever
+/// it says; see [`crate::errors::answer_error_code`].
 pub(crate) const DIAGNOSTIC_CODE_TYPE: &str = "polyester.sdk.diagnostic_code";
 
 /// Type URL of the SDK-local Connect error detail that carries the
@@ -738,6 +744,13 @@ fn classify_failed_response(
     path: &str,
 ) -> Option<ConnectError> {
     let mut err = classify_failed_response_inner(status, body_type, body, path)?;
+    if let Some(beside) = details_beside(body) {
+        err = err.with_detail(ErrorDetail {
+            type_url: BESIDE_TYPE.into(),
+            value: None,
+            debug: Some(beside),
+        });
+    }
     let by_status = err.details.len();
     err.details
         .retain(|detail| detail.type_url != BY_STATUS_TYPE);
@@ -776,6 +789,20 @@ fn classify_failed_response(
         });
     }
     Some(err)
+}
+
+/// The typed details of a REST problem, a body that names a REST code of its
+/// own. Any other body that is no ConnectRPC error reads by its status alone.
+fn details_beside(body: &[u8]) -> Option<serde_json::Value> {
+    let mut body: serde_json::Value = serde_json::from_slice(body).ok()?;
+    body.get("code")
+        .and_then(serde_json::Value::as_str)
+        .filter(|code| {
+            crate::errors::is_rest_code(code) && !crate::errors::is_placeholder_code(code)
+        })?;
+    let details = body.get_mut("details")?.as_array_mut()?;
+    details.retain(|detail| !detail.is_null());
+    (!details.is_empty()).then(|| std::mem::take(details).into())
 }
 
 fn classify_failed_response_inner(
@@ -839,9 +866,10 @@ fn classify_failed_response_inner(
                 .collect()
         })
         .unwrap_or_default();
+    // The status never makes a refusal of an answer that carries one of these.
     let has_service_detail = body_details
         .iter()
-        .any(crate::errors::carries_contract_code);
+        .any(|detail| crate::errors::detail_counts(path, detail));
     let body_message = parsed
         .as_ref()
         .and_then(|body| {
@@ -879,31 +907,41 @@ fn classify_failed_response_inner(
     // is an unknown outcome that safe reads retry: the outcome-unknown code
     // the answer names (a problem's code, its message when that is only such
     // a code, or an orders or claims detail's code), else
-    // [`crate::Error::GatewayTimeout`]. No body, a ConnectRPC code, a
+    // [`crate::Error::GatewayTimeout`], which keeps the code of a typed
+    // detail. No body, a ConnectRPC code, a
     // retryable rate-limit, admission or authentication code, or a typed
     // detail included, changes that, with two exceptions read after the
-    // unknown outcome: a withdraw or internal transfer detail that refuses
-    // this attempt alone (see crate::errors::attempt_refused), left to the
-    // ConnectRPC mapping, and a final order code (see crate::errors::final_resource_code)
-    // in an orders detail, left to the ConnectRPC mapping, or as the code of
-    // a problem from an orders or triggers call.
+    // unknown outcome: details of the called service that all stand under
+    // every status (see crate::errors::details_stand_at_504), left to the
+    // ConnectRPC mapping, and a final order code (see
+    // crate::errors::final_resource_code) as the code of a problem from an
+    // orders or triggers call.
     if status == StatusCode::GATEWAY_TIMEOUT {
-        let outcome = code
-            .clone()
-            .filter(|code| code.ends_with("_OUTCOME_UNKNOWN"))
-            .or_else(|| {
-                parsed
-                    .as_ref()
-                    .and_then(|body| body.message.as_deref())
-                    .map(str::trim)
-                    .filter(|message| message.ends_with("_OUTCOME_UNKNOWN"))
-                    .map(str::to_owned)
-            })
-            .or_else(|| {
-                body_details
-                    .iter()
-                    .find_map(crate::errors::outcome_unknown_code)
-            });
+        // A problem's code, and its message when that is only an outcome-unknown
+        // code, rank with the typed details that come with it: one names the
+        // outcome, in whatever order they came.
+        let outcome_message = parsed
+            .as_ref()
+            .and_then(|body| body.message.as_deref())
+            .map(str::trim)
+            .filter(|message| message.ends_with("_OUTCOME_UNKNOWN"));
+        let rest_code = code
+            .as_deref()
+            .filter(|code| crate::errors::is_rest_code(code));
+        let codes: Vec<&str> = rest_code
+            .into_iter()
+            .chain(outcome_message)
+            .filter(|_| !body_details.is_empty())
+            .collect();
+        let ranked = crate::errors::with_problem_codes(path, &codes, &body_details);
+        let naming = crate::errors::naming_detail_at_504(path, &ranked);
+        let outcome = match naming {
+            Some(naming) => crate::errors::outcome_unknown_code(naming),
+            None => rest_code
+                .filter(|code| code.ends_with("_OUTCOME_UNKNOWN"))
+                .or(outcome_message)
+                .map(str::to_owned),
+        };
         let message = parsed
             .as_ref()
             .and_then(|body| {
@@ -917,9 +955,7 @@ fn classify_failed_response_inner(
             .unwrap_or_else(|| bare_http_message(status, body));
         // A typed claims outcome-unknown detail travels as it is, so its
         // claim ID survives the 504 (see crate::errors::claim_error).
-        if let Some(claim) = body_details
-            .iter()
-            .find(|detail| crate::errors::is_claim_outcome_unknown(detail))
+        if let Some(claim) = naming.filter(|detail| crate::errors::is_claim_outcome_unknown(detail))
         {
             return Some(
                 ConnectError::new(ErrorCode::DeadlineExceeded, message)
@@ -953,17 +989,14 @@ fn classify_failed_response_inner(
                 }
             });
         }
-        // The ConnectRPC mapping reads a generic code first, then the final
-        // order code or the refusal of this attempt alone.
-        if body_details.iter().any(|detail| {
-            crate::errors::attempt_refused(detail)
-                || detail.type_url.ends_with("orders.v1.ErrorDetail")
-                    && crate::errors::typed_detail_code(detail)
-                        .is_some_and(|code| crate::errors::final_resource_code(&code))
-        }) {
+        // The ConnectRPC mapping reads the details that stand at a 504. Beside
+        // any other detail, another service's included, or a REST problem's
+        // own code, none does.
+        let details_stand = crate::errors::details_stand_at_504(path, &body_details);
+        if details_stand && !code.as_deref().is_some_and(crate::errors::is_rest_code) {
             return connect_reads(status, body_type, body);
         }
-        if final_order_code {
+        if final_order_code && naming.is_none() && (details_stand || !has_service_detail) {
             let code = code.unwrap_or_default();
             let message = parsed
                 .as_ref()
@@ -995,7 +1028,9 @@ fn classify_failed_response_inner(
                     format!("deadline exceeded: {message}"),
                 )
                 .with_http_status(status),
-                &body_details,
+                path,
+                None,
+                &ranked,
             ));
         }
         return Some(with_diagnostic_code(
@@ -1005,7 +1040,9 @@ fn classify_failed_response_inner(
                 status,
                 BARE_HTTP_ERROR_TYPE,
             ),
-            &body_details,
+            path,
+            rest_code.filter(|_| body_details.is_empty()),
+            &ranked,
         ));
     }
     if let Some(code) = code {
@@ -1039,6 +1076,9 @@ fn classify_failed_response_inner(
             Some(rest_reading(status, message.clone(), reading, named, None))
         };
         // 1. An explicit unknown outcome, kept with its code.
+        if code == "OUTCOME_UNKNOWN" {
+            return read("server", code.clone());
+        }
         if order_name.ends_with("_OUTCOME_UNKNOWN") {
             use crate::proto::orders::v1::{
                 ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail,
@@ -1587,14 +1627,28 @@ fn auth_problem(
         ))
 }
 
-/// `err` with the typed reason `details` name, if any, kept for diagnosis
-/// only ([`DIAGNOSTIC_CODE_TYPE`]): it never changes how `err` is classified.
-fn with_diagnostic_code(err: ConnectError, details: &[ErrorDetail]) -> ConnectError {
-    match details.iter().find_map(crate::errors::typed_detail_code) {
-        Some(code) => err.with_detail(ErrorDetail {
+/// `err`, a 504 to the call `path`, with the `code` of a REST problem without
+/// details when it leaves the outcome unknown by itself, else the code `details`
+/// name, if any, and
+/// whether it is another service's ([`crate::errors::code_at_504`]): kept on the
+/// error ([`DIAGNOSTIC_CODE_TYPE`]), whose outcome stays unknown.
+fn with_diagnostic_code(
+    err: ConnectError,
+    path: &str,
+    code: Option<&str>,
+    details: &[ErrorDetail],
+) -> ConnectError {
+    let own = code
+        .filter(|code| {
+            crate::errors::rest_generic_code(path, code)
+                || crate::errors::batch_backlogged(path, code)
+        })
+        .map(|code| (crate::errors::path_code_name(path, code), false));
+    match own.or_else(|| crate::errors::code_at_504(path, details)) {
+        Some((code, foreign)) => err.with_detail(ErrorDetail {
             type_url: DIAGNOSTIC_CODE_TYPE.to_owned(),
             value: None,
-            debug: Some(serde_json::json!({ "code": code })),
+            debug: Some(serde_json::json!({ "code": code, "foreign": foreign })),
         }),
         None => err,
     }
@@ -1858,6 +1912,8 @@ pub(crate) const PROBLEM_SERVICE_TYPE: &str = "polyester.sdk.problem_service";
 pub(crate) const PROBLEM_CLAIM_ID_TYPE: &str = "polyester.sdk.problem_claim_id";
 
 #[cfg(test)]
+mod combined_detail_tests;
+#[cfg(test)]
 mod typed_code_tests;
 
 #[cfg(test)]
@@ -1865,12 +1921,10 @@ mod tests {
     use super::*;
     use crate::user_agent::user_agent;
 
-    /// A 504 with a typed detail keeps the detail's code for diagnosis only,
-    /// whichever 504 branch reads it, and its classification does not move:
-    /// `deadline_exceeded` stays the transport deadline it was, and any other
-    /// 504 the gateway timeout.
+    /// A 504 with a typed detail keeps the detail's code, whichever 504 branch
+    /// reads it, and stays the gateway timeout it is, whose outcome is unknown.
     #[test]
-    fn a_504_keeps_its_typed_reason_for_diagnosis_only() {
+    fn a_504_keeps_the_code_of_its_typed_detail() {
         use crate::proto::transfer::v1::{ErrorCode as TransferCode, ErrorDetail as Detail};
         use base64::Engine as _;
         let value = base64::engine::general_purpose::STANDARD_NO_PAD.encode(
@@ -1880,7 +1934,7 @@ mod tests {
             }
             .encode_to_vec(),
         );
-        for (connect, deadline) in [("deadline_exceeded", true), ("unavailable", false)] {
+        for connect in ["deadline_exceeded", "unavailable"] {
             let body = serde_json::json!({
                 "code": connect,
                 "message": "try again",
@@ -1900,17 +1954,11 @@ mod tests {
                 "{connect}"
             );
             let mapped = crate::errors::map_connect_error(err);
-            if deadline {
-                assert!(
-                    matches!(mapped, Error::Transport { .. }),
-                    "{connect}: {mapped:?}"
-                );
-            } else {
-                assert!(
-                    matches!(mapped, Error::GatewayTimeout { .. }),
-                    "{connect}: {mapped:?}"
-                );
-            }
+            assert!(
+                matches!(&mapped, Error::GatewayTimeout { code: Some(code), .. }
+                    if code == "ERROR_CODE_SERVICE_UNAVAILABLE"),
+                "{connect}: {mapped:?}"
+            );
             assert!(mapped.mutation_outcome_unknown(), "{connect}: {mapped:?}");
         }
     }

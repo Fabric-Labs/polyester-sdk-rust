@@ -490,12 +490,22 @@ async fn only_the_exact_size_detail_type_is_read() {
         .to_string();
         let err = me_error(move || response(429, JSON, &body, &[])).await;
         assert_eq!(err.is_request_too_large(), sized, "{type_name}: {err:?}");
-        if !sized {
-            assert!(
-                matches!(&err, Error::RateLimit { .. }),
-                "{type_name}: {err:?}"
-            );
-        }
+        // A type of another package is another service's detail, which leaves
+        // the outcome unknown.
+        let foreign = matches!(
+            type_name,
+            "evilpolyester.api.v1.RequestErrorDetail" | "other.polyester.api.v1.RequestErrorDetail"
+        );
+        assert_eq!(
+            matches!(&err, Error::Server { .. }),
+            foreign,
+            "{type_name}: {err:?}"
+        );
+        assert_eq!(
+            matches!(&err, Error::RateLimit { .. }),
+            !sized && !foreign,
+            "{type_name}: {err:?}"
+        );
     }
 }
 

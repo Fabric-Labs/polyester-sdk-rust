@@ -586,70 +586,25 @@ fn a_refusal_of_another_service_is_never_final() {
     }
 }
 
-/// Beside a detail that speaks for the call, another service's is passed over,
-/// in either order: the called service's own refusal, and an authentication
-/// detail, which every service answers. A detail this SDK does not decode is
-/// another service's by its type name.
+/// A detail this SDK does not decode is another service's by its type name.
 #[test]
-fn a_detail_that_speaks_for_the_call_decides() {
-    use crate::proto::auth::v1::{AuthErrorCode, AuthErrorDetail};
-    let auth = detail(
-        "auth.v1.AuthErrorDetail",
-        &AuthErrorDetail {
-            code: AuthErrorCode::AUTH_API_KEY_NOT_ACCEPTED.into(),
-            ..Default::default()
-        },
-    );
-    for (connect, own, unknown, retryable) in [
-        (
-            ErrorCode::FailedPrecondition,
-            orders("INSUFFICIENT_FUNDS"),
-            false,
-            false,
-        ),
-        (
-            ErrorCode::ResourceExhausted,
-            orders("ORDER_SEQUENCE_EXHAUSTED"),
-            false,
-            false,
-        ),
-        (
-            ErrorCode::Unavailable,
-            orders("PAIR_BACKLOGGED"),
-            false,
-            true,
-        ),
-        (
-            ErrorCode::FailedPrecondition,
-            orders("ORDER_CREATE_OUTCOME_UNKNOWN"),
-            true,
-            false,
-        ),
-        (ErrorCode::PermissionDenied, auth, false, false),
+fn a_detail_of_an_unnamed_type_is_another_services() {
+    for type_url in [
+        "newer.v1.ErrorDetail",
+        "integrators.v1.IntegratorErrorDetail",
+        "type.googleapis.com/transfer.v1.DustNotEligibleDetail",
     ] {
-        let foreign = ledger("NOT_FOUND");
-        for details in [
-            vec![own.clone()],
-            vec![own.clone(), foreign.clone()],
-            vec![foreign.clone(), own.clone()],
-        ] {
-            let mut err = ConnectError::new(connect, "d");
-            for detail in details {
-                err = err.with_detail(detail);
-            }
-            let status = err.http_status().as_u16();
-            let err = map_connect_error(called(answered(err, status), CREATE_ORDER));
-            assert_eq!(err.mutation_outcome_unknown(), unknown, "{err:?}");
-            assert_eq!(err.is_retryable(), retryable, "{err:?}");
-        }
+        let newer = ErrorDetail {
+            type_url: type_url.into(),
+            value: Some("CAU".into()),
+            debug: None,
+        };
+        let err = answer_to(CREATE_ORDER, ErrorCode::NotFound, newer);
+        assert!(
+            err.mutation_outcome_unknown() && !err.is_retryable(),
+            "{type_url}: {err:?}"
+        );
     }
-    let newer = ErrorDetail {
-        type_url: "newer.v1.ErrorDetail".into(),
-        value: Some("CAU".into()),
-        debug: None,
-    };
-    let err = answer_to(CREATE_ORDER, ErrorCode::NotFound, newer);
-    assert!(err.mutation_outcome_unknown(), "{err:?}");
 }
 
 /// Any other market data or order book code reads by its ConnectRPC status,
@@ -1485,6 +1440,7 @@ fn every_code_under_aborted_and_at_409() {
                         | "alerts.v1",
                     "SERVICE_UNAVAILABLE"
                 )
+                | ("swap.v1", "REQUEST_DEADLINE_EXCEEDED")
                 | (
                     "chain.withdraw.v1",
                     "CONFLICT"
