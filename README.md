@@ -3669,7 +3669,10 @@ if let Some(SubscriptionEvent::Publication(trade)) = sub.recv_result().await? {
 `trades.list` takes them). The nanosecond fields are sent to the nanosecond, so
 a trade's `ts_ns` bounds the range at that trade. Give each bound in one form;
 both forms of one bound, or a start after the end when either is in
-nanoseconds, is an `Error::Validation` before anything is sent.
+nanoseconds, is an `Error::Validation` before anything is sent. `side`
+(`CreateSide::Buy` or `Sell`) keeps the trades whose aggressor traded that side,
+so it leaves auction prints out; `None` returns every print. It cannot be
+combined with `after_trade_id` or `through_trade_id`.
 
 `orderbook.get` returns `OrderbookData`. Its `available` is true when the
 book is current, so an empty side means no liquidity. When it is false the

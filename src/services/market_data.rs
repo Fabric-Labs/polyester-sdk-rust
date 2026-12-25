@@ -26,14 +26,15 @@ use crate::connect::marketoverview::v1::MarketOverviewServiceClient;
 use crate::connect::orderbook::v1::OrderbookServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::{
-    AssetInfo, Candle, CandlesResult, CurrencyConversionConfig, CurrencyConversionRates,
-    GetCandlesOpts, GetIndexPriceCandlesOpts, GetTradesOpts, IndexPriceCandlesResult,
-    MarketOverviewList, MarketTradesResult, OrderbookData, SpotConfig, SpotVolumeHistory,
+    AssetInfo, Candle, CandlesResult, CreateSide, CurrencyConversionConfig,
+    CurrencyConversionRates, GetCandlesOpts, GetIndexPriceCandlesOpts, GetTradesOpts,
+    IndexPriceCandlesResult, MarketOverviewList, MarketTradesResult, OrderbookData, SpotConfig,
+    SpotVolumeHistory,
 };
 use crate::models::{MarketOverviewEntry, MarketTrade, OrderBookDeltaUpdate};
 use crate::proto::marketdata::v1::{
     GetCandlesColumnsRequest, GetCandlesRequest, GetIndexPriceCandlesRequest, GetSpotConfigRequest,
-    GetTradesRequest, ListAssetInfoRequest, Timeframe,
+    GetTradesRequest, ListAssetInfoRequest, SideFilter, Timeframe,
 };
 #[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::{
@@ -243,19 +244,22 @@ impl MarketDataService {
         let start = Self::trades_bound(opts.start, opts.start_ts_ns, "start")?;
         let end = Self::trades_bound(opts.end, opts.end_ts_ns, "end")?;
         if opts.after_trade_id.is_some()
-            && (start.is_some() || end.is_some() || !page_token.is_empty())
+            && (start.is_some() || end.is_some() || opts.side.is_some() || !page_token.is_empty())
         {
             return Err(Error::validation(
                 "get_trades after_trade_id cannot be combined with start, end, start_ts_ns, \
-                 end_ts_ns or page_token",
+                 end_ts_ns, side or page_token",
             ));
         }
         if opts.through_trade_id.is_some()
-            && (opts.after_trade_id.is_some() || start.is_some() || end.is_some())
+            && (opts.after_trade_id.is_some()
+                || start.is_some()
+                || end.is_some()
+                || opts.side.is_some())
         {
             return Err(Error::validation(
                 "get_trades through_trade_id cannot be combined with after_trade_id, start, end, \
-                 start_ts_ns or end_ts_ns",
+                 start_ts_ns, end_ts_ns or side",
             ));
         }
         if let (Some(from), Some(to)) = (start, end)
@@ -282,6 +286,12 @@ impl MarketDataService {
             limit,
             start_time: Self::timestamp_at(start),
             end_time: Self::timestamp_at(end),
+            side: match opts.side {
+                None => SideFilter::SIDE_UNSPECIFIED,
+                Some(CreateSide::Buy) => SideFilter::BUY,
+                Some(CreateSide::Sell) => SideFilter::SELL,
+            }
+            .into(),
             page_token,
             after_trade_id: opts.after_trade_id,
             through_trade_id: opts.through_trade_id,
