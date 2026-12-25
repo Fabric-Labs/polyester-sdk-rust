@@ -87,6 +87,8 @@ mod managed_refusal;
 mod managed_start_overflow;
 #[path = "market_data/mod.rs"]
 mod market_data;
+#[path = "market_data_codes_scope/mod.rs"]
+mod market_data_codes_scope;
 #[path = "market_overview_sort/mod.rs"]
 mod market_overview_sort;
 #[path = "market_overview_stats/mod.rs"]
