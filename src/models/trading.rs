@@ -2069,6 +2069,13 @@ pub struct InternalTransferResult {
     /// `LifecycleService::get_flow`; its ledger settlement step names
     /// `transfer_id`. Empty when the server sent none.
     pub flow_id: String,
+    /// The destination the server resolved for the transfer, as a batch leg's
+    /// is; `None` when the server sent none.
+    pub destination: Option<ResolvedDestination>,
+    /// When the service accepted the transfer, in nanoseconds since the Unix
+    /// epoch (server time): the contract's `accepted_at_ts_ns`; 0 when the
+    /// server sent no time.
+    pub accepted_ts_ns: u64,
 }
 
 /// The outcome of a batch of internal transfers, from

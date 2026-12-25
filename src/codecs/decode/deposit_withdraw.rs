@@ -198,7 +198,24 @@ pub fn internal_transfer_from_proto(
         quantity,
         status: internal_transfer_status_label(&msg.status),
         flow_id: msg.flow_id.clone(),
+        destination: msg.destination.as_option().map(resolved_destination),
+        accepted_ts_ns: msg.accepted_at_ts_ns,
     })
+}
+
+#[cfg(feature = "transfers")]
+fn resolved_destination(
+    msg: &crate::proto::transfer::v1::ResolvedDestination,
+) -> ResolvedDestination {
+    use crate::public_id::{self as pid, fields::transfer_v1 as f};
+    ResolvedDestination {
+        root_account_id: pid::text(
+            f::resolved_destination::ROOT_ACCOUNT_ID,
+            msg.root_account_id,
+        ),
+        account_id: pid::text(f::resolved_destination::ACCOUNT_ID, msg.account_id),
+        smart_account_address: msg.smart_account_address.clone(),
+    }
 }
 
 #[cfg(feature = "transfers")]
@@ -466,14 +483,7 @@ fn internal_transfer_batch(
                 asset_id: leg.asset_id,
                 asset_code: leg.asset_code.clone(),
                 quantity,
-                destination: leg.destination.as_option().map(|d| ResolvedDestination {
-                    root_account_id: pid::text(
-                        f::resolved_destination::ROOT_ACCOUNT_ID,
-                        d.root_account_id,
-                    ),
-                    account_id: pid::text(f::resolved_destination::ACCOUNT_ID, d.account_id),
-                    smart_account_address: d.smart_account_address.clone(),
-                }),
+                destination: leg.destination.as_option().map(resolved_destination),
                 error_code: super::dust::transfer_reason_label(&leg.error_code),
                 error_message: leg.error_message.clone(),
             })
@@ -765,6 +775,41 @@ mod tests {
                 .flow_id,
             ""
         );
+    }
+
+    /// The receipt carries the destination the server resolved, as a batch leg
+    /// does, and when the service accepted the transfer. An account's main
+    /// account is its own root. A reply without either leaves both unset.
+    #[test]
+    fn internal_transfer_receipt_keeps_its_destination_and_acceptance() {
+        use crate::public_id::{IdKind, format_public_id};
+        let address = "0x2222222222222222222222222222222222222222";
+        for (case, account) in [("a sub-account", 7), ("the main account", 42)] {
+            let mut receipt = one_token_receipt(InternalTransferStatus::Accepted);
+            receipt.accepted_at_ts_ns = 1_763_330_000_123_456_789;
+            receipt.destination = crate::proto::transfer::v1::ResolvedDestination {
+                root_account_id: 42,
+                account_id: account,
+                smart_account_address: address.into(),
+                ..Default::default()
+            }
+            .into();
+            let result = internal_transfer_from_proto(&receipt).unwrap();
+            assert_eq!(result.accepted_ts_ns, 1_763_330_000_123_456_789, "{case}");
+            assert_eq!(
+                result.destination,
+                Some(ResolvedDestination {
+                    root_account_id: format_public_id(IdKind::Account, 42).unwrap(),
+                    account_id: format_public_id(IdKind::Account, account).unwrap(),
+                    smart_account_address: address.into(),
+                }),
+                "{case}"
+            );
+        }
+        let bare =
+            internal_transfer_from_proto(&one_token_receipt(InternalTransferStatus::Accepted))
+                .unwrap();
+        assert_eq!((bare.destination, bare.accepted_ts_ns), (None, 0));
     }
 
     fn batch_leg(

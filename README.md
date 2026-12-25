@@ -2561,7 +2561,10 @@ SDK notes:
   sub-account's wallet. An API key needs `READ_BALANCES`.
 - **Trading → trading (another account):** `client.internal_transfers.create(...)`.
   The result's `flow_id` names the transfer's lifecycle flow
-  (`client.lifecycle.get_account_flow`). Looking a transfer up by its request or
+  (`client.lifecycle.get_account_flow`), `destination` is the destination the
+  server resolved (`root_account_id`, `account_id` and `smart_account_address`,
+  as on a batch leg), and `accepted_ts_ns` is when the service accepted the
+  transfer, in nanoseconds since the Unix epoch. Looking a transfer up by its request or
   transfer ID is session-only and not wrapped.
 - **Several Trading → trading transfers at once:**
   `client.internal_transfers.batch_create(...)` moves 1 to 500 legs together
