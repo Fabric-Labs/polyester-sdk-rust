@@ -3848,7 +3848,7 @@ impl TradesService {
         Ok(list)
     }
 
-    /// Subscribe to private user trade updates (requires `realtime` feature).
+    /// Subscribe to private user trade updates.
     ///
     /// Each publication batches fills; every fill arrives on its own, oldest
     /// first per symbol. A fill that fails to decode is reported through the

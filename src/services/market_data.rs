@@ -569,8 +569,8 @@ impl MarketDataService {
         price_band_from_response(&resp, symbol_id)
     }
 
-    /// Subscribe to one pair's live price band, by `symbol` or `symbol_id`
-    /// (requires the `realtime` feature). An ID alone needs no catalogs.
+    /// Subscribe to one pair's live price band, by `symbol` or `symbol_id`. An
+    /// ID alone needs no catalogs.
     ///
     /// A changed band arrives at once, and an unchanged one again about every
     /// 2 seconds while it stays current. When no band was confirmed within the
@@ -611,7 +611,7 @@ impl MarketDataService {
         self.resolve_symbol_id(symbol, symbol_id, label)
     }
 
-    /// Subscribe to public spot trades for a symbol (requires `realtime` feature + hydrated catalogs).
+    /// Subscribe to public spot trades for a symbol (requires hydrated catalogs).
     ///
     /// Each publication batches trades; every trade arrives on its own, in
     /// execution order.
@@ -641,7 +641,7 @@ impl MarketDataService {
             .await
     }
 
-    /// Subscribe to public candle updates (requires `realtime` feature + hydrated catalogs).
+    /// Subscribe to public candle updates (requires hydrated catalogs).
     pub async fn subscribe_candles(
         &self,
         symbol: &str,
@@ -1450,7 +1450,7 @@ impl OrderbookService {
 
     /// Subscribe to the raw orderbook deltas of one published stream depth,
     /// [`crate::codecs::decode::ORDERBOOK_STREAM_DEPTHS`]; any other depth is a
-    /// validation error (requires `realtime` feature).
+    /// validation error.
     pub async fn subscribe_deltas(
         &self,
         symbol_id: u32,
@@ -1465,7 +1465,7 @@ impl OrderbookService {
             .await
     }
 
-    /// Snapshot-then-stream orderbook merging (requires `realtime` feature).
+    /// Snapshot-then-stream orderbook merging.
     ///
     /// `depth` is any level count from 1 to the deepest published stream tier,
     /// 50 when `None`. The book rides the smallest tier covering it, snapshot

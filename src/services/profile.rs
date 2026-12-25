@@ -14,7 +14,7 @@ impl ProfileService {
         Self { ctx }
     }
 
-    /// Subscribe to public identity updates (requires `realtime` feature).
+    /// Subscribe to public identity updates.
     pub async fn subscribe_identity(
         &self,
     ) -> Result<crate::realtime::TypedSubscription<AccountIdentity>> {

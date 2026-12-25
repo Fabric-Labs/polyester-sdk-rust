@@ -4,6 +4,7 @@ mod codec;
 mod execution_fees;
 mod pin;
 mod reconnect_limit;
+mod retry_parity;
 mod session;
 
 use std::sync::Arc;

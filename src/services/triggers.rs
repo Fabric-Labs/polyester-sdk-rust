@@ -3029,7 +3029,7 @@ impl TriggersService {
         self.list_events_scoped(req).await
     }
 
-    /// Subscribe to private trigger updates (requires `realtime` feature).
+    /// Subscribe to private trigger updates.
     pub async fn subscribe(
         &self,
         account_id: Option<&str>,
@@ -3051,7 +3051,7 @@ impl TriggersService {
             .await
     }
 
-    /// Subscribe to private trigger events (requires `realtime` feature).
+    /// Subscribe to private trigger events.
     ///
     /// Each publication batches events; every event arrives on its own,
     /// oldest first per symbol. An event that fails to decode is reported
