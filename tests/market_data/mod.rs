@@ -1273,11 +1273,12 @@ async fn price_band_reply_must_carry_the_pairs_band() {
 // the code the ConnectRPC answer names in its message.
 #[tokio::test]
 async fn an_unconfirmed_price_band_is_a_retryable_refusal() {
-    for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
+    // Each answer's detail names its own code: 6 for stale, 7 for unknown.
+    for (code, detail) in [("PRICE_BAND_STALE", "EAY"), ("PRICE_BAND_UNKNOWN", "EAc")] {
         let body = serde_json::json!({
             "code": "unavailable",
             "message": code,
-            "details": [{"type": "marketdata.v1.ErrorDetail", "value": "EAY"}],
+            "details": [{"type": "marketdata.v1.ErrorDetail", "value": detail}],
         })
         .to_string();
         let (_http, client, _) = band_client(false, None, move |_| HttpScript::Raw {

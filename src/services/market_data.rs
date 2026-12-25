@@ -569,8 +569,8 @@ impl MarketDataService {
         price_band_from_response(&resp, symbol_id)
     }
 
-    /// Subscribe to one pair's live price band, by `symbol` or `symbol_id`
-    /// (requires the `realtime` feature). An ID alone needs no catalogs.
+    /// Subscribe to one pair's live price band, by `symbol` or `symbol_id`. An
+    /// ID alone needs no catalogs.
     ///
     /// A changed band arrives at once, and an unchanged one again about every
     /// 2 seconds while it stays current. When no band was confirmed within the
