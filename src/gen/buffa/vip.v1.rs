@@ -228,6 +228,19 @@ pub struct VIPTier {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub taker_fee_rate_percent: ::buffa::alloc::string::String,
+    /// Number of sub-accounts a main account at this tier may create for itself.
+    /// Values are between 1 and 10000 inclusive. The limit of an individual main
+    /// account can be higher or lower. ListSubaccounts returns the limit that
+    /// applies to the caller.
+    ///
+    /// Field 6: `subaccount_limit`
+    #[serde(
+        rename = "subaccountLimit",
+        alias = "subaccount_limit",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub subaccount_limit: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -240,6 +253,7 @@ impl ::core::fmt::Debug for VIPTier {
             .field("aop_threshold_usd", &self.aop_threshold_usd)
             .field("maker_fee_rate_percent", &self.maker_fee_rate_percent)
             .field("taker_fee_rate_percent", &self.taker_fee_rate_percent)
+            .field("subaccount_limit", &self.subaccount_limit)
             .finish()
     }
 }
@@ -304,6 +318,11 @@ impl ::buffa::Message for VIPTier {
                     + ::buffa::types::string_encoded_len(&self.taker_fee_rate_percent)
                         as u32;
         }
+        if self.subaccount_limit != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(self.subaccount_limit) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -328,6 +347,9 @@ impl ::buffa::Message for VIPTier {
         }
         if !self.taker_fee_rate_percent.is_empty() {
             ::buffa::types::put_string_field(5u32, &self.taker_fee_rate_percent, buf);
+        }
+        if self.subaccount_limit != 0u32 {
+            ::buffa::types::put_uint32_field(6u32, self.subaccount_limit, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -382,6 +404,13 @@ impl ::buffa::Message for VIPTier {
                 )?;
                 ::buffa::types::merge_string(&mut self.taker_fee_rate_percent, buf)?;
             }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.subaccount_limit = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -395,6 +424,7 @@ impl ::buffa::Message for VIPTier {
         self.aop_threshold_usd = ::core::option::Option::None;
         self.maker_fee_rate_percent.clear();
         self.taker_fee_rate_percent.clear();
+        self.subaccount_limit = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -1821,6 +1851,13 @@ pub mod __buffa {
             ///
             /// Field 5: `taker_fee_rate_percent`
             pub taker_fee_rate_percent: &'a str,
+            /// Number of sub-accounts a main account at this tier may create for itself.
+            /// Values are between 1 and 10000 inclusive. The limit of an individual main
+            /// account can be higher or lower. ListSubaccounts returns the limit that
+            /// applies to the caller.
+            ///
+            /// Field 6: `subaccount_limit`
+            pub subaccount_limit: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for VIPTierView<'a> {
@@ -1897,6 +1934,13 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.subaccount_limit = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -1925,6 +1969,7 @@ pub mod __buffa {
                     aop_threshold_usd: self.aop_threshold_usd.map(|s| s.to_string()),
                     maker_fee_rate_percent: self.maker_fee_rate_percent.to_string(),
                     taker_fee_rate_percent: self.taker_fee_rate_percent.to_string(),
+                    subaccount_limit: self.subaccount_limit,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -1966,6 +2011,12 @@ pub mod __buffa {
                                 &self.taker_fee_rate_percent,
                             ) as u32;
                 }
+                if self.subaccount_limit != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.subaccount_limit)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -2003,6 +2054,9 @@ pub mod __buffa {
                         &self.taker_fee_rate_percent,
                         buf,
                     );
+                }
+                if self.subaccount_limit != 0u32 {
+                    ::buffa::types::put_uint32_field(6u32, self.subaccount_limit, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -2060,6 +2114,13 @@ pub mod __buffa {
                         .serialize_entry(
                             "takerFeeRatePercent",
                             self.taker_fee_rate_percent,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.subaccount_limit) {
+                    __map
+                        .serialize_entry(
+                            "subaccountLimit",
+                            &::buffa::json_helpers::ProtoJson(&self.subaccount_limit),
                         )?;
                 }
                 __map.end()
@@ -2195,6 +2256,16 @@ pub mod __buffa {
             #[must_use]
             pub fn taker_fee_rate_percent(&self) -> &'_ str {
                 self.0.reborrow().taker_fee_rate_percent
+            }
+            /// Number of sub-accounts a main account at this tier may create for itself.
+            /// Values are between 1 and 10000 inclusive. The limit of an individual main
+            /// account can be higher or lower. ListSubaccounts returns the limit that
+            /// applies to the caller.
+            ///
+            /// Field 6: `subaccount_limit`
+            #[must_use]
+            pub fn subaccount_limit(&self) -> u32 {
+                self.0.reborrow().subaccount_limit
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<VIPTierView<'static>>>

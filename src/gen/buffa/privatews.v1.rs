@@ -7614,7 +7614,11 @@ pub mod command_outcome {
         AMEND_REJECTED = 1i32,
         /// A cancel was refused.
         CANCEL_REJECTED = 2i32,
-        /// A replace's successor was refused; the original order is unchanged.
+        /// A replace made no successor: new_order_id never exists as an order. The
+        /// original order is unchanged unless it had ended. With the reason
+        /// ERROR_CODE_QTY_AT_OR_BELOW_FILLED it has: the fills already covered the
+        /// new total quantity, so the order ended CANCELED with
+        /// CANCEL_REASON_QTY_AT_OR_BELOW_FILLED.
         REPLACE_REJECTED = 3i32,
         /// An order was refused before it existed, such as a duplicate.
         REJECTED = 4i32,

@@ -26053,9 +26053,9 @@ pub const __LIST_SUBACCOUNTS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEn
 #[serde(default)]
 pub struct SubaccountLimit {
     /// Most sub-accounts the main account may have. It grows with its VIP level,
-    /// from 3 at VIP 0 to 1,000 at VIP 10, and can be higher or lower for some
+    /// as ListVIPTiers returns for each level, and can be higher or lower for some
     /// main accounts. At or below used, creating another one fails with
-    /// AUTH_SUBACCOUNT_LIMIT_REACHED; existing sub-accounts are never affected,
+    /// AUTH_SUBACCOUNT_LIMIT_REACHED. Existing sub-accounts are never affected,
     /// even when the limit falls below used.
     ///
     /// Field 1: `limit`
@@ -54672,7 +54672,10 @@ pub enum AuthErrorCode {
     AUTH_POLICY_INVALID = 15i32,
     /// Smart-account address is already linked to another account.
     AUTH_SMART_ACCOUNT_ALREADY_LINKED = 16i32,
-    /// Caller does not have access to the requested invite.
+    /// Caller can see the invite but may not give this answer to it. Only the
+    /// invited account accepts or declines an invite, and only the sub-account's
+    /// owner or an admin cancels it. An invite the caller cannot see is
+    /// AUTH_RESOURCE_NOT_FOUND.
     AUTH_INVITE_ACCESS_DENIED = 17i32,
     /// Invite cannot be used in its current state.
     AUTH_INVITE_INVALID_STATE = 18i32,
@@ -54907,6 +54910,18 @@ pub enum AuthErrorCode {
     /// the limit rises. ResourceExhausted, HTTP 429,
     /// AUTH_SUBACCOUNT_LIMIT_REACHED.
     AUTH_SUBACCOUNT_LIMIT_REACHED = 84i32,
+    /// When signup requires an invitation, a missing, invalid (including over
+    /// 64 characters), unknown, expired, used, revoked or no longer approved
+    /// code gives the same PermissionDenied (HTTP 403). No account or session
+    /// is created. This refusal does not consume the wallet challenge. You can
+    /// retry with a valid code while the challenge is still valid.
+    AUTH_INVITATION_CODE_REQUIRED = 85i32,
+    /// Polyester cannot take another account right now. This is not a limit of
+    /// the caller's own, unlike AUTH_SUBACCOUNT_LIMIT_REACHED. Nothing was
+    /// created, and retrying at once does not help. A sign-in that would create an
+    /// account, and the creation of a sub-account, can return it.
+    /// HTTP 429, AUTH_ACCOUNT_CAPACITY_REACHED.
+    AUTH_ACCOUNT_CAPACITY_REACHED = 86i32,
 }
 impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -55158,6 +55173,12 @@ impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_SUBACCOUNT_LIMIT_REACHED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AuthSubaccountLimitReached: Self = Self::AUTH_SUBACCOUNT_LIMIT_REACHED;
+    ///Idiomatic alias for [`Self::AUTH_INVITATION_CODE_REQUIRED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AuthInvitationCodeRequired: Self = Self::AUTH_INVITATION_CODE_REQUIRED;
+    ///Idiomatic alias for [`Self::AUTH_ACCOUNT_CAPACITY_REACHED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AuthAccountCapacityReached: Self = Self::AUTH_ACCOUNT_CAPACITY_REACHED;
 }
 impl ::core::default::Default for AuthErrorCode {
     fn default() -> Self {
@@ -55382,6 +55403,8 @@ impl ::buffa::Enumeration for AuthErrorCode {
             }
             83i32 => ::core::option::Option::Some(Self::AUTH_OWNER_GRANT_REQUIRED),
             84i32 => ::core::option::Option::Some(Self::AUTH_SUBACCOUNT_LIMIT_REACHED),
+            85i32 => ::core::option::Option::Some(Self::AUTH_INVITATION_CODE_REQUIRED),
+            86i32 => ::core::option::Option::Some(Self::AUTH_ACCOUNT_CAPACITY_REACHED),
             _ => ::core::option::Option::None,
         }
     }
@@ -55509,6 +55532,8 @@ impl ::buffa::Enumeration for AuthErrorCode {
             }
             Self::AUTH_OWNER_GRANT_REQUIRED => "AUTH_OWNER_GRANT_REQUIRED",
             Self::AUTH_SUBACCOUNT_LIMIT_REACHED => "AUTH_SUBACCOUNT_LIMIT_REACHED",
+            Self::AUTH_INVITATION_CODE_REQUIRED => "AUTH_INVITATION_CODE_REQUIRED",
+            Self::AUTH_ACCOUNT_CAPACITY_REACHED => "AUTH_ACCOUNT_CAPACITY_REACHED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -55764,6 +55789,12 @@ impl ::buffa::Enumeration for AuthErrorCode {
             "AUTH_SUBACCOUNT_LIMIT_REACHED" => {
                 ::core::option::Option::Some(Self::AUTH_SUBACCOUNT_LIMIT_REACHED)
             }
+            "AUTH_INVITATION_CODE_REQUIRED" => {
+                ::core::option::Option::Some(Self::AUTH_INVITATION_CODE_REQUIRED)
+            }
+            "AUTH_ACCOUNT_CAPACITY_REACHED" => {
+                ::core::option::Option::Some(Self::AUTH_ACCOUNT_CAPACITY_REACHED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -55852,6 +55883,8 @@ impl ::buffa::Enumeration for AuthErrorCode {
             Self::AUTH_SESSION_CONTROLS_UNAVAILABLE,
             Self::AUTH_OWNER_GRANT_REQUIRED,
             Self::AUTH_SUBACCOUNT_LIMIT_REACHED,
+            Self::AUTH_INVITATION_CODE_REQUIRED,
+            Self::AUTH_ACCOUNT_CAPACITY_REACHED,
         ]
     }
 }
@@ -56319,6 +56352,19 @@ pub struct LoginWithWalletRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub installation_id: ::buffa::alloc::string::String,
+    /// Optional single-use code for creating a new account when signup requires
+    /// an invitation. Only this case checks the 64-character limit after wallet
+    /// verification. Existing logins and open signup ignore it. Sub-account
+    /// invitations and Quick Swap referral codes are separate.
+    ///
+    /// Field 10: `invitation_code`
+    #[serde(
+        rename = "invitationCode",
+        alias = "invitation_code",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub invitation_code: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -56333,6 +56379,7 @@ impl ::core::fmt::Debug for LoginWithWalletRequest {
             .field("wallet_provider", &self.wallet_provider)
             .field("message", &self.message)
             .field("installation_id", &self.installation_id)
+            .field("invitation_code", &self.invitation_code)
             .finish()
     }
 }
@@ -56389,6 +56436,11 @@ impl ::buffa::Message for LoginWithWalletRequest {
                 += 1u32
                     + ::buffa::types::string_encoded_len(&self.installation_id) as u32;
         }
+        if !self.invitation_code.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.invitation_code) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -56419,6 +56471,9 @@ impl ::buffa::Message for LoginWithWalletRequest {
         }
         if !self.installation_id.is_empty() {
             ::buffa::types::put_string_field(9u32, &self.installation_id, buf);
+        }
+        if !self.invitation_code.is_empty() {
+            ::buffa::types::put_string_field(10u32, &self.invitation_code, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -56482,6 +56537,13 @@ impl ::buffa::Message for LoginWithWalletRequest {
                 )?;
                 ::buffa::types::merge_string(&mut self.installation_id, buf)?;
             }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.invitation_code, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -56497,6 +56559,7 @@ impl ::buffa::Message for LoginWithWalletRequest {
         self.wallet_provider.clear();
         self.message.clear();
         self.installation_id.clear();
+        self.invitation_code.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -104340,9 +104403,9 @@ pub mod __buffa {
         #[derive(Clone, Debug, Default)]
         pub struct SubaccountLimitView<'a> {
             /// Most sub-accounts the main account may have. It grows with its VIP level,
-            /// from 3 at VIP 0 to 1,000 at VIP 10, and can be higher or lower for some
+            /// as ListVIPTiers returns for each level, and can be higher or lower for some
             /// main accounts. At or below used, creating another one fails with
-            /// AUTH_SUBACCOUNT_LIMIT_REACHED; existing sub-accounts are never affected,
+            /// AUTH_SUBACCOUNT_LIMIT_REACHED. Existing sub-accounts are never affected,
             /// even when the limit falls below used.
             ///
             /// Field 1: `limit`
@@ -104600,9 +104663,9 @@ pub mod __buffa {
                 self.0.into_bytes()
             }
             /// Most sub-accounts the main account may have. It grows with its VIP level,
-            /// from 3 at VIP 0 to 1,000 at VIP 10, and can be higher or lower for some
+            /// as ListVIPTiers returns for each level, and can be higher or lower for some
             /// main accounts. At or below used, creating another one fails with
-            /// AUTH_SUBACCOUNT_LIMIT_REACHED; existing sub-accounts are never affected,
+            /// AUTH_SUBACCOUNT_LIMIT_REACHED. Existing sub-accounts are never affected,
             /// even when the limit falls below used.
             ///
             /// Field 1: `limit`
@@ -156037,6 +156100,13 @@ pub mod __buffa {
             ///
             /// Field 9: `installation_id`
             pub installation_id: &'a str,
+            /// Optional single-use code for creating a new account when signup requires
+            /// an invitation. Only this case checks the 64-character limit after wallet
+            /// verification. Existing logins and open signup ignore it. Sub-account
+            /// invitations and Quick Swap referral codes are separate.
+            ///
+            /// Field 10: `invitation_code`
+            pub invitation_code: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for LoginWithWalletRequestView<'a> {
@@ -156121,6 +156191,13 @@ pub mod __buffa {
                         )?;
                         view.installation_id = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.invitation_code = ::buffa::types::borrow_str(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -156157,6 +156234,7 @@ pub mod __buffa {
                     wallet_provider: self.wallet_provider.to_string(),
                     message: self.message.to_string(),
                     installation_id: self.installation_id.to_string(),
+                    invitation_code: self.invitation_code.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -156209,6 +156287,12 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.installation_id)
                                 as u32;
                 }
+                if !self.invitation_code.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.invitation_code)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -156244,6 +156328,9 @@ pub mod __buffa {
                 }
                 if !self.installation_id.is_empty() {
                     ::buffa::types::put_string_field(9u32, &self.installation_id, buf);
+                }
+                if !self.invitation_code.is_empty() {
+                    ::buffa::types::put_string_field(10u32, &self.invitation_code, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -156292,6 +156379,9 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.installation_id) {
                     __map.serialize_entry("installationId", self.installation_id)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.invitation_code) {
+                    __map.serialize_entry("invitationCode", self.invitation_code)?;
                 }
                 __map.end()
             }
@@ -156449,6 +156539,16 @@ pub mod __buffa {
             #[must_use]
             pub fn installation_id(&self) -> &'_ str {
                 self.0.reborrow().installation_id
+            }
+            /// Optional single-use code for creating a new account when signup requires
+            /// an invitation. Only this case checks the 64-character limit after wallet
+            /// verification. Existing logins and open signup ignore it. Sub-account
+            /// invitations and Quick Swap referral codes are separate.
+            ///
+            /// Field 10: `invitation_code`
+            #[must_use]
+            pub fn invitation_code(&self) -> &'_ str {
+                self.0.reborrow().invitation_code
             }
         }
         impl ::core::convert::From<

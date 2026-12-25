@@ -26,8 +26,8 @@ pub enum ErrorCode {
     APPROVAL_ALREADY_DECIDED = 7i32,
     /// The approval expired before it was decided. Nothing was executed.
     APPROVAL_EXPIRED = 8i32,
-    /// The caller sent too many messages or used up their assistant allowance;
-    /// retry later.
+    /// The caller has too many assistant key setups pending. Complete one, or
+    /// wait until it expires, then prepare the keys again.
     USAGE_LIMIT_REACHED = 9i32,
     /// A required service is temporarily unavailable; retry the same request.
     SERVICE_UNAVAILABLE = 10i32,
@@ -90,6 +90,19 @@ pub enum ErrorCode {
     /// The caller's Telegram approval limits changed since the last read.
     /// Read them again and review the change before submitting it.
     TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT = 28i32,
+    /// OpenAI is limiting requests made with the OpenAI API key right now, so
+    /// the key could not be checked. Nothing was saved. Wait a minute, then try
+    /// again.
+    MODEL_KEY_RATE_LIMITED = 29i32,
+    /// OpenAI refused the test request for the OpenAI API key for a reason other
+    /// than the key itself, its quota or its model access, for example an
+    /// organization that is not verified. Nothing was saved. Retrying does not
+    /// help until the key's project and organization settings in the OpenAI
+    /// dashboard are corrected.
+    MODEL_KEY_CHECK_REFUSED = 30i32,
+    /// OpenAI accepted the OpenAI API key, but it is not known whether it was
+    /// saved. Trying again with the same key is safe.
+    MODEL_KEY_SAVE_UNCONFIRMED = 31i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -179,6 +192,15 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TelegramApprovalLimitsRevisionConflict: Self = Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT;
+    ///Idiomatic alias for [`Self::MODEL_KEY_RATE_LIMITED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ModelKeyRateLimited: Self = Self::MODEL_KEY_RATE_LIMITED;
+    ///Idiomatic alias for [`Self::MODEL_KEY_CHECK_REFUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ModelKeyCheckRefused: Self = Self::MODEL_KEY_CHECK_REFUSED;
+    ///Idiomatic alias for [`Self::MODEL_KEY_SAVE_UNCONFIRMED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ModelKeySaveUnconfirmed: Self = Self::MODEL_KEY_SAVE_UNCONFIRMED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -307,6 +329,9 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT,
                 )
             }
+            29i32 => ::core::option::Option::Some(Self::MODEL_KEY_RATE_LIMITED),
+            30i32 => ::core::option::Option::Some(Self::MODEL_KEY_CHECK_REFUSED),
+            31i32 => ::core::option::Option::Some(Self::MODEL_KEY_SAVE_UNCONFIRMED),
             _ => ::core::option::Option::None,
         }
     }
@@ -346,6 +371,9 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT => {
                 "TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT"
             }
+            Self::MODEL_KEY_RATE_LIMITED => "MODEL_KEY_RATE_LIMITED",
+            Self::MODEL_KEY_CHECK_REFUSED => "MODEL_KEY_CHECK_REFUSED",
+            Self::MODEL_KEY_SAVE_UNCONFIRMED => "MODEL_KEY_SAVE_UNCONFIRMED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -423,6 +451,15 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT,
                 )
             }
+            "MODEL_KEY_RATE_LIMITED" => {
+                ::core::option::Option::Some(Self::MODEL_KEY_RATE_LIMITED)
+            }
+            "MODEL_KEY_CHECK_REFUSED" => {
+                ::core::option::Option::Some(Self::MODEL_KEY_CHECK_REFUSED)
+            }
+            "MODEL_KEY_SAVE_UNCONFIRMED" => {
+                ::core::option::Option::Some(Self::MODEL_KEY_SAVE_UNCONFIRMED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -457,6 +494,9 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::UI_TOOL_RESULT_TOO_LARGE,
             Self::PAGE_TOKEN_INVALID,
             Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT,
+            Self::MODEL_KEY_RATE_LIMITED,
+            Self::MODEL_KEY_CHECK_REFUSED,
+            Self::MODEL_KEY_SAVE_UNCONFIRMED,
         ]
     }
 }
@@ -2082,6 +2122,150 @@ impl ::buffa::Enumeration for FundingMode {
     }
     fn values() -> &'static [Self] {
         &[Self::FUNDING_UNSPECIFIED, Self::CREDITS, Self::OWN_KEY, Self::SPONSORED]
+    }
+}
+/// BalanceSide is which of an account's two balances a view shows.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum BalanceSide {
+    /// Both: the Funding and the Trading balance.
+    SIDE_UNSPECIFIED = 0i32,
+    /// Only the Funding balance, where deposits arrive and withdrawals leave from.
+    FUNDING = 1i32,
+    /// Only the Trading balance, which orders, triggers and swaps use.
+    TRADING = 2i32,
+}
+impl BalanceSide {
+    ///Idiomatic alias for [`Self::SIDE_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SideUnspecified: Self = Self::SIDE_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::FUNDING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Funding: Self = Self::FUNDING;
+    ///Idiomatic alias for [`Self::TRADING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Trading: Self = Self::TRADING;
+}
+impl ::core::default::Default for BalanceSide {
+    fn default() -> Self {
+        Self::SIDE_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for BalanceSide {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for BalanceSide {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = BalanceSide;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!("a string, integer, or null for ", stringify!(BalanceSide)),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<BalanceSide, E> {
+                <BalanceSide as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<BalanceSide, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <BalanceSide as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<BalanceSide, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <BalanceSide as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<BalanceSide, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for BalanceSide {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for BalanceSide {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::SIDE_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::FUNDING),
+            2i32 => ::core::option::Option::Some(Self::TRADING),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::SIDE_UNSPECIFIED => "SIDE_UNSPECIFIED",
+            Self::FUNDING => "FUNDING",
+            Self::TRADING => "TRADING",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "SIDE_UNSPECIFIED" => ::core::option::Option::Some(Self::SIDE_UNSPECIFIED),
+            "FUNDING" => ::core::option::Option::Some(Self::FUNDING),
+            "TRADING" => ::core::option::Option::Some(Self::TRADING),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[Self::SIDE_UNSPECIFIED, Self::FUNDING, Self::TRADING]
     }
 }
 /// DisplaySetting is one of the client's display preferences the assistant may
@@ -5655,8 +5839,8 @@ pub struct OrdersTable {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub truncated: bool,
-    /// Trading account (subaccount) the orders were read from: the run's account, as
-    /// SendMessageRequest.subaccount_id named it.
+    /// Account the orders were read from: the subaccount named by
+    /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
     ///
     /// Field 3: `account_id`
     #[serde(
@@ -5846,8 +6030,8 @@ pub struct TriggersTable {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub truncated: bool,
-    /// Trading account (subaccount) the triggers were read from: the run's account, as
-    /// SendMessageRequest.subaccount_id named it.
+    /// Account the triggers were read from: the subaccount named by
+    /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
     ///
     /// Field 3: `account_id`
     #[serde(
@@ -6008,12 +6192,18 @@ pub const __TRIGGERS_TABLE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
     from_json: ::buffa::type_registry::any_from_json::<TriggersTable>,
     is_wkt: false,
 };
-/// BalancesTable shows the caller's balances.
+/// BalancesTable shows the caller's balances: the Funding balance, the Trading
+/// balance or both, as side says. Label the table with its side.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct BalancesTable {
-    /// Balances, one per asset, highest available trading amount first.
+    /// Balances, one per asset held on the side shown. The highest funding amount
+    /// comes first when only the Funding balance is shown, otherwise the highest
+    /// available trading amount. A table of the Funding balance sets only
+    /// AssetBalance.funding, and one of the Trading balance only trading, reserved
+    /// and available: an amount left out belongs to the side not shown and is not
+    /// zero.
     ///
     /// Field 1: `balances`
     #[serde(
@@ -6022,9 +6212,9 @@ pub struct BalancesTable {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub balances: ::buffa::alloc::vec::Vec<super::super::ledger::read::v1::AssetBalance>,
-    /// Account the balances were read from: the run's trading account, as
-    /// SendMessageRequest.subaccount_id named it, or the caller's main account
-    /// when the request named none.
+    /// Account the balances were read from. This defaults to the subaccount named by
+    /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+    /// If the user asks for another subaccount's balances, this identifies that subaccount.
     ///
     /// Field 2: `account_id`
     #[serde(
@@ -6034,6 +6224,29 @@ pub struct BalancesTable {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub account_id: u64,
+    /// The balance the table shows. Unspecified means both.
+    ///
+    /// Field 3: `side`
+    #[serde(
+        rename = "side",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub side: ::buffa::EnumValue<BalanceSide>,
+    /// What the balances of the side shown are worth together, or of both sides
+    /// when side is unspecified: a decimal string in USDT at the index price,
+    /// rounded down to cents, the figure the assistant's answer quotes. A total
+    /// under one cent keeps two significant digits. Show it as given instead of
+    /// adding up the rows. It counts only assets that are part of total equity and
+    /// have an index price. Omitted when the balances could not be valued.
+    ///
+    /// Field 4: `total_value`
+    #[serde(
+        rename = "totalValue",
+        alias = "total_value",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub total_value: ::core::option::Option<::buffa::alloc::string::String>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -6043,6 +6256,8 @@ impl ::core::fmt::Debug for BalancesTable {
         f.debug_struct("BalancesTable")
             .field("balances", &self.balances)
             .field("account_id", &self.account_id)
+            .field("side", &self.side)
+            .field("total_value", &self.total_value)
             .finish()
     }
 }
@@ -6052,6 +6267,18 @@ impl BalancesTable {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/ai.v1.BalancesTable";
+}
+impl BalancesTable {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::total_value`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_total_value(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.total_value = Some(value.into());
+        self
+    }
 }
 ::buffa::impl_default_instance!(BalancesTable);
 impl ::buffa::MessageName for BalancesTable {
@@ -6082,6 +6309,15 @@ impl ::buffa::Message for BalancesTable {
         if self.account_id != 0u64 {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if let Some(ref v) = self.total_value {
+            size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -6098,6 +6334,15 @@ impl ::buffa::Message for BalancesTable {
         }
         if self.account_id != 0u64 {
             ::buffa::types::put_fixed64_field(2u32, self.account_id, buf);
+        }
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        if let Some(ref v) = self.total_value {
+            ::buffa::types::put_string_field(4u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6128,6 +6373,25 @@ impl ::buffa::Message for BalancesTable {
                 )?;
                 self.account_id = ::buffa::types::decode_fixed64(buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.side = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .total_value
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -6138,6 +6402,8 @@ impl ::buffa::Message for BalancesTable {
     fn clear(&mut self) {
         self.balances.clear();
         self.account_id = 0u64;
+        self.side = ::buffa::EnumValue::from(0);
+        self.total_value = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6703,8 +6969,8 @@ pub struct DepositAddressCard {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub asset_id: ::core::option::Option<u32>,
-    /// Trading account (subaccount) the address belongs to: the run's account, as
-    /// SendMessageRequest.subaccount_id named it.
+    /// Account the address belongs to: the subaccount named by
+    /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
     ///
     /// Field 3: `account_id`
     #[serde(
@@ -6896,8 +7162,9 @@ pub struct BalanceHistoryChart {
     pub history: ::buffa::MessageField<
         super::super::ledger::read::v1::GetBalanceHistoryResponse,
     >,
-    /// Trading account (subaccount) the history was read from: the run's account, as
-    /// SendMessageRequest.subaccount_id named it.
+    /// Account the history was read from. This defaults to the subaccount named by
+    /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+    /// If the user asks for another subaccount's history, this identifies that subaccount.
     ///
     /// Field 2: `account_id`
     #[serde(
@@ -7064,8 +7331,9 @@ pub struct EquityHistoryChart {
     pub history: ::buffa::MessageField<
         super::super::ledger::read::v1::GetEquityHistorySeriesResponse,
     >,
-    /// Trading account (subaccount) the history was read from: the run's account, as
-    /// SendMessageRequest.subaccount_id named it.
+    /// Account the history was read from. This defaults to the subaccount named by
+    /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+    /// If the user asks for another subaccount's history, this identifies that subaccount.
     ///
     /// Field 2: `account_id`
     #[serde(
@@ -7237,8 +7505,9 @@ pub struct TransfersTable {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub truncated: bool,
-    /// Trading account (subaccount) the transfers were read from: the run's account, as
-    /// SendMessageRequest.subaccount_id named it.
+    /// Account the transfers were read from. This defaults to the subaccount named by
+    /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+    /// If the user asks for another subaccount's transfers, this identifies that subaccount.
     ///
     /// Field 3: `account_id`
     #[serde(
@@ -22120,8 +22389,9 @@ pub struct ApprovalRequested {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub parameters: ::buffa::alloc::vec::Vec<ApprovalParameter>,
-    /// Trading account (subaccount) the action acts on: the run's account, as
-    /// SendMessageRequest.subaccount_id named it.
+    /// Account used by the run that proposed the action: the subaccount named by
+    /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+    /// A bot action or daily reward claim can affect a different account.
     ///
     /// Field 11: `account_id`
     #[serde(
@@ -27997,13 +28267,11 @@ pub struct SendMessageRequest {
     pub idempotency_key: ::buffa::alloc::string::String,
     /// Trading account (subaccount) the run reads and acts on. It must be one
     /// the caller's account owns; any other value, also one that does not
-    /// exist, is INVALID_ARGUMENT. Omit it for the main account (unless
-    /// account_selection is ACCOUNT_SELECTION_NONE): the run then
-    /// reads the main account (its balances, funding included, every trading
-    /// account with its equity, API keys, price alerts, fee rates and
-    /// permissions) and places, changes or cancels no order, trigger or swap;
-    /// asked to trade, it asks the user to select a trading account. It is part
-    /// of the request the idempotency key covers.
+    /// exist, is INVALID_ARGUMENT. If omitted, the run reads and acts on the
+    /// Main Account unless account_selection is ACCOUNT_SELECTION_NONE.
+    /// The assistant can trade on the Main Account. As on a subaccount, it
+    /// waits for the user's approval before placing, changing or cancelling
+    /// any order, trigger or swap. The idempotency key covers this field.
     ///
     /// Field 4: `subaccount_id`
     #[serde(
@@ -38026,8 +38294,8 @@ pub mod __buffa {
             ///
             /// Field 2: `truncated`
             pub truncated: bool,
-            /// Trading account (subaccount) the orders were read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the orders were read from: the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
             ///
             /// Field 3: `account_id`
             pub account_id: u64,
@@ -38329,8 +38597,8 @@ pub mod __buffa {
             pub fn truncated(&self) -> bool {
                 self.0.reborrow().truncated
             }
-            /// Trading account (subaccount) the orders were read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the orders were read from: the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
             ///
             /// Field 3: `account_id`
             #[must_use]
@@ -38388,8 +38656,8 @@ pub mod __buffa {
             ///
             /// Field 2: `truncated`
             pub truncated: bool,
-            /// Trading account (subaccount) the triggers were read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the triggers were read from: the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
             ///
             /// Field 3: `account_id`
             pub account_id: u64,
@@ -38697,8 +38965,8 @@ pub mod __buffa {
             pub fn truncated(&self) -> bool {
                 self.0.reborrow().truncated
             }
-            /// Trading account (subaccount) the triggers were read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the triggers were read from: the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
             ///
             /// Field 3: `account_id`
             #[must_use]
@@ -38736,10 +39004,16 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// BalancesTable shows the caller's balances.
+        /// BalancesTable shows the caller's balances: the Funding balance, the Trading
+        /// balance or both, as side says. Label the table with its side.
         #[derive(Clone, Debug, Default)]
         pub struct BalancesTableView<'a> {
-            /// Balances, one per asset, highest available trading amount first.
+            /// Balances, one per asset held on the side shown. The highest funding amount
+            /// comes first when only the Funding balance is shown, otherwise the highest
+            /// available trading amount. A table of the Funding balance sets only
+            /// AssetBalance.funding, and one of the Trading balance only trading, reserved
+            /// and available: an amount left out belongs to the side not shown and is not
+            /// zero.
             ///
             /// Field 1: `balances`
             pub balances: ::buffa::RepeatedView<
@@ -38748,12 +39022,25 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// Account the balances were read from: the run's trading account, as
-            /// SendMessageRequest.subaccount_id named it, or the caller's main account
-            /// when the request named none.
+            /// Account the balances were read from. This defaults to the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// If the user asks for another subaccount's balances, this identifies that subaccount.
             ///
             /// Field 2: `account_id`
             pub account_id: u64,
+            /// The balance the table shows. Unspecified means both.
+            ///
+            /// Field 3: `side`
+            pub side: ::buffa::EnumValue<super::super::BalanceSide>,
+            /// What the balances of the side shown are worth together, or of both sides
+            /// when side is unspecified: a decimal string in USDT at the index price,
+            /// rounded down to cents, the figure the assistant's answer quotes. A total
+            /// under one cent keeps two significant digits. Show it as given instead of
+            /// adding up the rows. It counts only assets that are part of total equity and
+            /// have an index price. Omitted when the balances could not be valued.
+            ///
+            /// Field 4: `total_value`
+            pub total_value: ::core::option::Option<&'a str>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BalancesTableView<'a> {
@@ -38793,6 +39080,22 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Fixed64,
                         )?;
                         view.account_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.side = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.total_value = Some(::buffa::types::borrow_str(&mut cur)?);
                     }
                     1u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -38844,6 +39147,8 @@ pub mod __buffa {
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     account_id: self.account_id,
+                    side: self.side,
+                    total_value: self.total_value.map(|s| s.to_string()),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -38869,6 +39174,15 @@ pub mod __buffa {
                 if self.account_id != 0u64 {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if let Some(ref v) = self.total_value {
+                    size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -38890,6 +39204,15 @@ pub mod __buffa {
                 }
                 if self.account_id != 0u64 {
                     ::buffa::types::put_fixed64_field(2u32, self.account_id, buf);
+                }
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                if let Some(ref v) = self.total_value {
+                    ::buffa::types::put_string_field(4u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -38921,6 +39244,12 @@ pub mod __buffa {
                             "accountId",
                             &::buffa::json_helpers::ProtoJson(&self.account_id),
                         )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.side) {
+                    __map.serialize_entry("side", &self.side)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.total_value {
+                    __map.serialize_entry("totalValue", __v)?;
                 }
                 __map.end()
             }
@@ -39018,7 +39347,12 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Balances, one per asset, highest available trading amount first.
+            /// Balances, one per asset held on the side shown. The highest funding amount
+            /// comes first when only the Funding balance is shown, otherwise the highest
+            /// available trading amount. A table of the Funding balance sets only
+            /// AssetBalance.funding, and one of the Trading balance only trading, reserved
+            /// and available: an amount left out belongs to the side not shown and is not
+            /// zero.
             ///
             /// Field 1: `balances`
             #[must_use]
@@ -39032,14 +39366,33 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().balances
             }
-            /// Account the balances were read from: the run's trading account, as
-            /// SendMessageRequest.subaccount_id named it, or the caller's main account
-            /// when the request named none.
+            /// Account the balances were read from. This defaults to the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// If the user asks for another subaccount's balances, this identifies that subaccount.
             ///
             /// Field 2: `account_id`
             #[must_use]
             pub fn account_id(&self) -> u64 {
                 self.0.reborrow().account_id
+            }
+            /// The balance the table shows. Unspecified means both.
+            ///
+            /// Field 3: `side`
+            #[must_use]
+            pub fn side(&self) -> ::buffa::EnumValue<super::super::BalanceSide> {
+                self.0.reborrow().side
+            }
+            /// What the balances of the side shown are worth together, or of both sides
+            /// when side is unspecified: a decimal string in USDT at the index price,
+            /// rounded down to cents, the figure the assistant's answer quotes. A total
+            /// under one cent keeps two significant digits. Show it as given instead of
+            /// adding up the rows. It counts only assets that are part of total equity and
+            /// have an index price. Omitted when the balances could not be valued.
+            ///
+            /// Field 4: `total_value`
+            #[must_use]
+            pub fn total_value(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().total_value
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<BalancesTableView<'static>>>
@@ -40076,8 +40429,8 @@ pub mod __buffa {
             ///
             /// Field 2: `asset_id`
             pub asset_id: ::core::option::Option<u32>,
-            /// Trading account (subaccount) the address belongs to: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the address belongs to: the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
             ///
             /// Field 3: `account_id`
             pub account_id: u64,
@@ -40407,8 +40760,8 @@ pub mod __buffa {
             pub fn asset_id(&self) -> ::core::option::Option<u32> {
                 self.0.reborrow().asset_id
             }
-            /// Trading account (subaccount) the address belongs to: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the address belongs to: the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
             ///
             /// Field 3: `account_id`
             #[must_use]
@@ -40460,8 +40813,9 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// Trading account (subaccount) the history was read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the history was read from. This defaults to the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// If the user asks for another subaccount's history, this identifies that subaccount.
             ///
             /// Field 2: `account_id`
             pub account_id: u64,
@@ -40759,8 +41113,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().history
             }
-            /// Trading account (subaccount) the history was read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the history was read from. This defaults to the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// If the user asks for another subaccount's history, this identifies that subaccount.
             ///
             /// Field 2: `account_id`
             #[must_use]
@@ -40815,8 +41170,9 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// Trading account (subaccount) the history was read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the history was read from. This defaults to the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// If the user asks for another subaccount's history, this identifies that subaccount.
             ///
             /// Field 2: `account_id`
             pub account_id: u64,
@@ -41115,8 +41471,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().history
             }
-            /// Trading account (subaccount) the history was read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the history was read from. This defaults to the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// If the user asks for another subaccount's history, this identifies that subaccount.
             ///
             /// Field 2: `account_id`
             #[must_use]
@@ -41171,8 +41528,9 @@ pub mod __buffa {
             ///
             /// Field 2: `truncated`
             pub truncated: bool,
-            /// Trading account (subaccount) the transfers were read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the transfers were read from. This defaults to the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// If the user asks for another subaccount's transfers, this identifies that subaccount.
             ///
             /// Field 3: `account_id`
             pub account_id: u64,
@@ -41479,8 +41837,9 @@ pub mod __buffa {
             pub fn truncated(&self) -> bool {
                 self.0.reborrow().truncated
             }
-            /// Trading account (subaccount) the transfers were read from: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account the transfers were read from. This defaults to the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// If the user asks for another subaccount's transfers, this identifies that subaccount.
             ///
             /// Field 3: `account_id`
             #[must_use]
@@ -63304,8 +63663,9 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::ApprovalParameterView<'a>,
             >,
-            /// Trading account (subaccount) the action acts on: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account used by the run that proposed the action: the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// A bot action or daily reward claim can affect a different account.
             ///
             /// Field 11: `account_id`
             pub account_id: u64,
@@ -64254,8 +64614,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().parameters
             }
-            /// Trading account (subaccount) the action acts on: the run's account, as
-            /// SendMessageRequest.subaccount_id named it.
+            /// Account used by the run that proposed the action: the subaccount named by
+            /// SendMessageRequest.subaccount_id, or the caller's Main Account if omitted.
+            /// A bot action or daily reward claim can affect a different account.
             ///
             /// Field 11: `account_id`
             #[must_use]
@@ -72252,13 +72613,11 @@ pub mod __buffa {
             pub idempotency_key: &'a str,
             /// Trading account (subaccount) the run reads and acts on. It must be one
             /// the caller's account owns; any other value, also one that does not
-            /// exist, is INVALID_ARGUMENT. Omit it for the main account (unless
-            /// account_selection is ACCOUNT_SELECTION_NONE): the run then
-            /// reads the main account (its balances, funding included, every trading
-            /// account with its equity, API keys, price alerts, fee rates and
-            /// permissions) and places, changes or cancels no order, trigger or swap;
-            /// asked to trade, it asks the user to select a trading account. It is part
-            /// of the request the idempotency key covers.
+            /// exist, is INVALID_ARGUMENT. If omitted, the run reads and acts on the
+            /// Main Account unless account_selection is ACCOUNT_SELECTION_NONE.
+            /// The assistant can trade on the Main Account. As on a subaccount, it
+            /// waits for the user's approval before placing, changing or cancelling
+            /// any order, trigger or swap. The idempotency key covers this field.
             ///
             /// Field 4: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
@@ -73052,13 +73411,11 @@ pub mod __buffa {
             }
             /// Trading account (subaccount) the run reads and acts on. It must be one
             /// the caller's account owns; any other value, also one that does not
-            /// exist, is INVALID_ARGUMENT. Omit it for the main account (unless
-            /// account_selection is ACCOUNT_SELECTION_NONE): the run then
-            /// reads the main account (its balances, funding included, every trading
-            /// account with its equity, API keys, price alerts, fee rates and
-            /// permissions) and places, changes or cancels no order, trigger or swap;
-            /// asked to trade, it asks the user to select a trading account. It is part
-            /// of the request the idempotency key covers.
+            /// exist, is INVALID_ARGUMENT. If omitted, the run reads and acts on the
+            /// Main Account unless account_selection is ACCOUNT_SELECTION_NONE.
+            /// The assistant can trade on the Main Account. As on a subaccount, it
+            /// waits for the user's approval before placing, changing or cancelling
+            /// any order, trigger or swap. The idempotency key covers this field.
             ///
             /// Field 4: `subaccount_id`
             #[must_use]

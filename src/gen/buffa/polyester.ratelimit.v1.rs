@@ -187,6 +187,8 @@ pub enum PolicyClass {
     ASSISTANT_CONTROL = 15i32,
     /// Trading assistant reads, including run event streams.
     ASSISTANT_READ = 16i32,
+    /// Partner applications submitted before sign-in.
+    PARTNER_APPLICATION = 17i32,
 }
 impl PolicyClass {
     ///Idiomatic alias for [`Self::CLASS_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -240,6 +242,9 @@ impl PolicyClass {
     ///Idiomatic alias for [`Self::ASSISTANT_READ`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AssistantRead: Self = Self::ASSISTANT_READ;
+    ///Idiomatic alias for [`Self::PARTNER_APPLICATION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PartnerApplication: Self = Self::PARTNER_APPLICATION;
 }
 impl ::core::default::Default for PolicyClass {
     fn default() -> Self {
@@ -352,6 +357,7 @@ impl ::buffa::Enumeration for PolicyClass {
             14i32 => ::core::option::Option::Some(Self::ASSISTANT_MESSAGE),
             15i32 => ::core::option::Option::Some(Self::ASSISTANT_CONTROL),
             16i32 => ::core::option::Option::Some(Self::ASSISTANT_READ),
+            17i32 => ::core::option::Option::Some(Self::PARTNER_APPLICATION),
             _ => ::core::option::Option::None,
         }
     }
@@ -377,6 +383,7 @@ impl ::buffa::Enumeration for PolicyClass {
             Self::ASSISTANT_MESSAGE => "ASSISTANT_MESSAGE",
             Self::ASSISTANT_CONTROL => "ASSISTANT_CONTROL",
             Self::ASSISTANT_READ => "ASSISTANT_READ",
+            Self::PARTNER_APPLICATION => "PARTNER_APPLICATION",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -398,6 +405,9 @@ impl ::buffa::Enumeration for PolicyClass {
             "ASSISTANT_MESSAGE" => ::core::option::Option::Some(Self::ASSISTANT_MESSAGE),
             "ASSISTANT_CONTROL" => ::core::option::Option::Some(Self::ASSISTANT_CONTROL),
             "ASSISTANT_READ" => ::core::option::Option::Some(Self::ASSISTANT_READ),
+            "PARTNER_APPLICATION" => {
+                ::core::option::Option::Some(Self::PARTNER_APPLICATION)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -420,6 +430,7 @@ impl ::buffa::Enumeration for PolicyClass {
             Self::ASSISTANT_MESSAGE,
             Self::ASSISTANT_CONTROL,
             Self::ASSISTANT_READ,
+            Self::PARTNER_APPLICATION,
         ]
     }
 }

@@ -3051,6 +3051,251 @@ impl ::buffa::Enumeration for PriceBandReferenceSource {
         ]
     }
 }
+/// ErrorCode identifies the stable, machine-readable errors of
+/// MarketDataService and HeatmapService. REST answers the value name as the
+/// problem code; a ConnectRPC error carries it in ErrorDetail. Each value says
+/// whether a retry can help.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum ErrorCode {
+    /// No error code was provided.
+    ERROR_UNSPECIFIED = 0i32,
+    /// REST only: a value cannot be read, or the request names a query parameter
+    /// the route does not take. Do not retry unchanged; correct the request.
+    BAD_REQUEST = 1i32,
+    /// A value is missing or empty, or it can be read but is not allowed. Do not
+    /// retry unchanged; correct the request.
+    INVALID_ARGUMENT = 2i32,
+    /// The heatmap does not serve the depth. Do not retry unchanged; send a tier
+    /// of DepthTier other than DEPTH_5000, on REST its number of levels.
+    INVALID_DEPTH = 3i32,
+    /// The page token is malformed, or it was issued for another request. Do not
+    /// retry unchanged; request the first page again without a page token.
+    PAGE_TOKEN_INVALID = 4i32,
+    /// No trading pair has the symbol or pair ID named. Do not retry unchanged;
+    /// take the pair from GetSpotConfig.
+    UNKNOWN_SYMBOL = 5i32,
+    /// The pair's price band was not confirmed current within the last 5
+    /// seconds. Retry after a second.
+    PRICE_BAND_STALE = 6i32,
+    /// No price band of the pair is known yet. Retry after a second.
+    PRICE_BAND_UNKNOWN = 7i32,
+    /// The pair's call auction was not confirmed current within the last 5
+    /// seconds. Do not read it as closed. Retry after a second.
+    AUCTION_STALE = 8i32,
+    /// The pair's call auction state is not known, and its price band is not
+    /// current. Do not read it as closed. Retry after a second.
+    AUCTION_UNKNOWN = 9i32,
+    /// The data cannot be read right now. Retry with a growing delay.
+    UNAVAILABLE = 10i32,
+    /// The request failed because of an unexpected server error. It is not an
+    /// outage that retrying resolves.
+    INTERNAL_ERROR = 11i32,
+}
+impl ErrorCode {
+    ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ErrorUnspecified: Self = Self::ERROR_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::BAD_REQUEST`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BadRequest: Self = Self::BAD_REQUEST;
+    ///Idiomatic alias for [`Self::INVALID_ARGUMENT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InvalidArgument: Self = Self::INVALID_ARGUMENT;
+    ///Idiomatic alias for [`Self::INVALID_DEPTH`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InvalidDepth: Self = Self::INVALID_DEPTH;
+    ///Idiomatic alias for [`Self::PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PageTokenInvalid: Self = Self::PAGE_TOKEN_INVALID;
+    ///Idiomatic alias for [`Self::UNKNOWN_SYMBOL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const UnknownSymbol: Self = Self::UNKNOWN_SYMBOL;
+    ///Idiomatic alias for [`Self::PRICE_BAND_STALE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PriceBandStale: Self = Self::PRICE_BAND_STALE;
+    ///Idiomatic alias for [`Self::PRICE_BAND_UNKNOWN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PriceBandUnknown: Self = Self::PRICE_BAND_UNKNOWN;
+    ///Idiomatic alias for [`Self::AUCTION_STALE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AuctionStale: Self = Self::AUCTION_STALE;
+    ///Idiomatic alias for [`Self::AUCTION_UNKNOWN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AuctionUnknown: Self = Self::AUCTION_UNKNOWN;
+    ///Idiomatic alias for [`Self::UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unavailable: Self = Self::UNAVAILABLE;
+    ///Idiomatic alias for [`Self::INTERNAL_ERROR`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InternalError: Self = Self::INTERNAL_ERROR;
+}
+impl ::core::default::Default for ErrorCode {
+    fn default() -> Self {
+        Self::ERROR_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for ErrorCode {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ErrorCode {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = ErrorCode;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!("a string, integer, or null for ", stringify!(ErrorCode)),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<ErrorCode, E> {
+                <ErrorCode as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<ErrorCode, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ErrorCode as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<ErrorCode, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ErrorCode as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<ErrorCode, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ErrorCode {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for ErrorCode {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::ERROR_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::BAD_REQUEST),
+            2i32 => ::core::option::Option::Some(Self::INVALID_ARGUMENT),
+            3i32 => ::core::option::Option::Some(Self::INVALID_DEPTH),
+            4i32 => ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID),
+            5i32 => ::core::option::Option::Some(Self::UNKNOWN_SYMBOL),
+            6i32 => ::core::option::Option::Some(Self::PRICE_BAND_STALE),
+            7i32 => ::core::option::Option::Some(Self::PRICE_BAND_UNKNOWN),
+            8i32 => ::core::option::Option::Some(Self::AUCTION_STALE),
+            9i32 => ::core::option::Option::Some(Self::AUCTION_UNKNOWN),
+            10i32 => ::core::option::Option::Some(Self::UNAVAILABLE),
+            11i32 => ::core::option::Option::Some(Self::INTERNAL_ERROR),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::ERROR_UNSPECIFIED => "ERROR_UNSPECIFIED",
+            Self::BAD_REQUEST => "BAD_REQUEST",
+            Self::INVALID_ARGUMENT => "INVALID_ARGUMENT",
+            Self::INVALID_DEPTH => "INVALID_DEPTH",
+            Self::PAGE_TOKEN_INVALID => "PAGE_TOKEN_INVALID",
+            Self::UNKNOWN_SYMBOL => "UNKNOWN_SYMBOL",
+            Self::PRICE_BAND_STALE => "PRICE_BAND_STALE",
+            Self::PRICE_BAND_UNKNOWN => "PRICE_BAND_UNKNOWN",
+            Self::AUCTION_STALE => "AUCTION_STALE",
+            Self::AUCTION_UNKNOWN => "AUCTION_UNKNOWN",
+            Self::UNAVAILABLE => "UNAVAILABLE",
+            Self::INTERNAL_ERROR => "INTERNAL_ERROR",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "ERROR_UNSPECIFIED" => ::core::option::Option::Some(Self::ERROR_UNSPECIFIED),
+            "BAD_REQUEST" => ::core::option::Option::Some(Self::BAD_REQUEST),
+            "INVALID_ARGUMENT" => ::core::option::Option::Some(Self::INVALID_ARGUMENT),
+            "INVALID_DEPTH" => ::core::option::Option::Some(Self::INVALID_DEPTH),
+            "PAGE_TOKEN_INVALID" => {
+                ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID)
+            }
+            "UNKNOWN_SYMBOL" => ::core::option::Option::Some(Self::UNKNOWN_SYMBOL),
+            "PRICE_BAND_STALE" => ::core::option::Option::Some(Self::PRICE_BAND_STALE),
+            "PRICE_BAND_UNKNOWN" => {
+                ::core::option::Option::Some(Self::PRICE_BAND_UNKNOWN)
+            }
+            "AUCTION_STALE" => ::core::option::Option::Some(Self::AUCTION_STALE),
+            "AUCTION_UNKNOWN" => ::core::option::Option::Some(Self::AUCTION_UNKNOWN),
+            "UNAVAILABLE" => ::core::option::Option::Some(Self::UNAVAILABLE),
+            "INTERNAL_ERROR" => ::core::option::Option::Some(Self::INTERNAL_ERROR),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::ERROR_UNSPECIFIED,
+            Self::BAD_REQUEST,
+            Self::INVALID_ARGUMENT,
+            Self::INVALID_DEPTH,
+            Self::PAGE_TOKEN_INVALID,
+            Self::UNKNOWN_SYMBOL,
+            Self::PRICE_BAND_STALE,
+            Self::PRICE_BAND_UNKNOWN,
+            Self::AUCTION_STALE,
+            Self::AUCTION_UNKNOWN,
+            Self::UNAVAILABLE,
+            Self::INTERNAL_ERROR,
+        ]
+    }
+}
 /// ---------------------------------------------------------------------------
 /// GetTrades: Binary (protobuf) request/response with scaled integers.
 /// REST responses expose decimal strings.
@@ -6979,7 +7224,8 @@ pub struct GetIndexPriceCandlesRequest {
     )]
     pub symbol_id: u32,
     /// Candle bucket size. Required. Every candle timeframe except SEC_1, which
-    /// has no index price candles and fails with invalid_argument (BAD_REQUEST).
+    /// has no index price candles and fails with invalid_argument
+    /// (INVALID_ARGUMENT).
     ///
     /// Field 2: `timeframe`
     #[serde(
@@ -12025,19 +12271,23 @@ pub const __GET_AUCTION_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry 
     from_json: ::buffa::type_registry::any_from_json::<GetAuctionResponse>,
     is_wkt: false,
 };
-/// ErrorDetail is attached to a ConnectRPC error the caller can correct:
-/// BAD_REQUEST, INVALID_ARGUMENT, UNKNOWN_SYMBOL, NOT_FOUND and
-/// PAGE_TOKEN_INVALID. The error message is the stable error code; branch on
-/// it. Other errors carry no ErrorDetail.
+/// ErrorDetail carries the code of a MarketDataService or HeatmapService error
+/// over ConnectRPC. Branch on the code. For MarketDataService the error message
+/// is the code too; for HeatmapService it is text for people and can change.
+/// An error that carries no ErrorDetail was refused before the request was
+/// read, such as a body that cannot be decoded, or its call was canceled or ran
+/// out of time.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ErrorDetail {
-    /// Why the request was refused, for display, for example "timeframe SEC_1
-    /// has no index price candles". For PAGE_TOKEN_INVALID it tells a malformed
-    /// page_token ("bad page_token") from one issued for another request
-    /// ("page_token does not match request"); either way, request the first
-    /// page again. The wording can change: never branch on it.
+    /// Why MarketDataService refused a request the caller can correct
+    /// (INVALID_ARGUMENT, UNKNOWN_SYMBOL and PAGE_TOKEN_INVALID), for display, for
+    /// example "timeframe SEC_1 has no index price candles". Empty for any other
+    /// error. For PAGE_TOKEN_INVALID it tells a malformed page_token ("bad
+    /// page_token") from one issued for another request ("page_token does not
+    /// match request"); either way, request the first page again. The wording can
+    /// change: never branch on it.
     ///
     /// Field 1: `reason`
     #[serde(
@@ -12046,13 +12296,25 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub reason: ::buffa::alloc::string::String,
+    /// Stable error code for programmatic matching.
+    ///
+    /// Field 2: `code`
+    #[serde(
+        rename = "code",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub code: ::buffa::EnumValue<ErrorCode>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
 impl ::core::fmt::Debug for ErrorDetail {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("ErrorDetail").field("reason", &self.reason).finish()
+        f.debug_struct("ErrorDetail")
+            .field("reason", &self.reason)
+            .field("code", &self.code)
+            .finish()
     }
 }
 impl ErrorDetail {
@@ -12083,6 +12345,12 @@ impl ::buffa::Message for ErrorDetail {
         if !self.reason.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.reason) as u32;
         }
+        {
+            let val = self.code.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -12095,6 +12363,12 @@ impl ::buffa::Message for ErrorDetail {
         use ::buffa::Enumeration as _;
         if !self.reason.is_empty() {
             ::buffa::types::put_string_field(1u32, &self.reason, buf);
+        }
+        {
+            let val = self.code.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -12116,6 +12390,13 @@ impl ::buffa::Message for ErrorDetail {
                 )?;
                 ::buffa::types::merge_string(&mut self.reason, buf)?;
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.code = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -12125,6 +12406,7 @@ impl ::buffa::Message for ErrorDetail {
     }
     fn clear(&mut self) {
         self.reason.clear();
+        self.code = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -12665,7 +12947,7 @@ pub struct GetOrderbookHeatmapRequest {
     )]
     pub interval: ::buffa::EnumValue<HeatmapInterval>,
     /// Top-N levels per side that the returned chain replays. Every tier except
-    /// DEPTH_5000, which is refused with INVALID_ARGUMENT.
+    /// DEPTH_5000, which is refused with INVALID_DEPTH.
     ///
     /// Field 3: `depth`
     #[serde(
@@ -12696,7 +12978,8 @@ pub struct GetOrderbookHeatmapRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub page_token: ::buffa::alloc::string::String,
-    /// Maximum number of delta buckets returned (min 1, max 20000).
+    /// Maximum number of delta buckets returned: at least 1, and at most 5000 at
+    /// INTERVAL_1S or 20000 at the other intervals. A higher limit is refused.
     /// This limit counts only `chain.deltas`; `chain.base_keyframe` is not counted.
     ///
     /// Field 6: `limit`
@@ -24360,7 +24643,8 @@ pub mod __buffa {
             /// Field 1: `symbol_id`
             pub symbol_id: u32,
             /// Candle bucket size. Required. Every candle timeframe except SEC_1, which
-            /// has no index price candles and fails with invalid_argument (BAD_REQUEST).
+            /// has no index price candles and fails with invalid_argument
+            /// (INVALID_ARGUMENT).
             ///
             /// Field 2: `timeframe`
             pub timeframe: ::buffa::EnumValue<super::super::Timeframe>,
@@ -24813,7 +25097,8 @@ pub mod __buffa {
                 self.0.reborrow().symbol_id
             }
             /// Candle bucket size. Required. Every candle timeframe except SEC_1, which
-            /// has no index price candles and fails with invalid_argument (BAD_REQUEST).
+            /// has no index price candles and fails with invalid_argument
+            /// (INVALID_ARGUMENT).
             ///
             /// Field 2: `timeframe`
             #[must_use]
@@ -32270,20 +32555,28 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// ErrorDetail is attached to a ConnectRPC error the caller can correct:
-        /// BAD_REQUEST, INVALID_ARGUMENT, UNKNOWN_SYMBOL, NOT_FOUND and
-        /// PAGE_TOKEN_INVALID. The error message is the stable error code; branch on
-        /// it. Other errors carry no ErrorDetail.
+        /// ErrorDetail carries the code of a MarketDataService or HeatmapService error
+        /// over ConnectRPC. Branch on the code. For MarketDataService the error message
+        /// is the code too; for HeatmapService it is text for people and can change.
+        /// An error that carries no ErrorDetail was refused before the request was
+        /// read, such as a body that cannot be decoded, or its call was canceled or ran
+        /// out of time.
         #[derive(Clone, Debug, Default)]
         pub struct ErrorDetailView<'a> {
-            /// Why the request was refused, for display, for example "timeframe SEC_1
-            /// has no index price candles". For PAGE_TOKEN_INVALID it tells a malformed
-            /// page_token ("bad page_token") from one issued for another request
-            /// ("page_token does not match request"); either way, request the first
-            /// page again. The wording can change: never branch on it.
+            /// Why MarketDataService refused a request the caller can correct
+            /// (INVALID_ARGUMENT, UNKNOWN_SYMBOL and PAGE_TOKEN_INVALID), for display, for
+            /// example "timeframe SEC_1 has no index price candles". Empty for any other
+            /// error. For PAGE_TOKEN_INVALID it tells a malformed page_token ("bad
+            /// page_token") from one issued for another request ("page_token does not
+            /// match request"); either way, request the first page again. The wording can
+            /// change: never branch on it.
             ///
             /// Field 1: `reason`
             pub reason: &'a str,
+            /// Stable error code for programmatic matching.
+            ///
+            /// Field 2: `code`
+            pub code: ::buffa::EnumValue<super::super::ErrorCode>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
@@ -32324,6 +32617,15 @@ pub mod __buffa {
                         )?;
                         view.reason = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.code = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -32354,6 +32656,7 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::ErrorDetail {
                     reason: self.reason.to_string(),
+                    code: self.code,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -32373,6 +32676,12 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::string_encoded_len(&self.reason) as u32;
                 }
+                {
+                    let val = self.code.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -32386,6 +32695,12 @@ pub mod __buffa {
                 use ::buffa::Enumeration as _;
                 if !self.reason.is_empty() {
                     ::buffa::types::put_string_field(1u32, &self.reason, buf);
+                }
+                {
+                    let val = self.code.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -32410,6 +32725,9 @@ pub mod __buffa {
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.reason) {
                     __map.serialize_entry("reason", self.reason)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.code) {
+                    __map.serialize_entry("code", &self.code)?;
                 }
                 __map.end()
             }
@@ -32505,16 +32823,25 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Why the request was refused, for display, for example "timeframe SEC_1
-            /// has no index price candles". For PAGE_TOKEN_INVALID it tells a malformed
-            /// page_token ("bad page_token") from one issued for another request
-            /// ("page_token does not match request"); either way, request the first
-            /// page again. The wording can change: never branch on it.
+            /// Why MarketDataService refused a request the caller can correct
+            /// (INVALID_ARGUMENT, UNKNOWN_SYMBOL and PAGE_TOKEN_INVALID), for display, for
+            /// example "timeframe SEC_1 has no index price candles". Empty for any other
+            /// error. For PAGE_TOKEN_INVALID it tells a malformed page_token ("bad
+            /// page_token") from one issued for another request ("page_token does not
+            /// match request"); either way, request the first page again. The wording can
+            /// change: never branch on it.
             ///
             /// Field 1: `reason`
             #[must_use]
             pub fn reason(&self) -> &'_ str {
                 self.0.reborrow().reason
+            }
+            /// Stable error code for programmatic matching.
+            ///
+            /// Field 2: `code`
+            #[must_use]
+            pub fn code(&self) -> ::buffa::EnumValue<super::super::ErrorCode> {
+                self.0.reborrow().code
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>
@@ -32944,7 +33271,7 @@ pub mod __buffa {
             /// Field 2: `interval`
             pub interval: ::buffa::EnumValue<super::super::HeatmapInterval>,
             /// Top-N levels per side that the returned chain replays. Every tier except
-            /// DEPTH_5000, which is refused with INVALID_ARGUMENT.
+            /// DEPTH_5000, which is refused with INVALID_DEPTH.
             ///
             /// Field 3: `depth`
             pub depth: ::buffa::EnumValue<
@@ -32963,7 +33290,8 @@ pub mod __buffa {
             ///
             /// Field 5: `page_token`
             pub page_token: &'a str,
-            /// Maximum number of delta buckets returned (min 1, max 20000).
+            /// Maximum number of delta buckets returned: at least 1, and at most 5000 at
+            /// INTERVAL_1S or 20000 at the other intervals. A higher limit is refused.
             /// This limit counts only `chain.deltas`; `chain.base_keyframe` is not counted.
             ///
             /// Field 6: `limit`
@@ -33397,7 +33725,7 @@ pub mod __buffa {
                 self.0.reborrow().interval
             }
             /// Top-N levels per side that the returned chain replays. Every tier except
-            /// DEPTH_5000, which is refused with INVALID_ARGUMENT.
+            /// DEPTH_5000, which is refused with INVALID_DEPTH.
             ///
             /// Field 3: `depth`
             #[must_use]
@@ -33429,7 +33757,8 @@ pub mod __buffa {
             pub fn page_token(&self) -> &'_ str {
                 self.0.reborrow().page_token
             }
-            /// Maximum number of delta buckets returned (min 1, max 20000).
+            /// Maximum number of delta buckets returned: at least 1, and at most 5000 at
+            /// INTERVAL_1S or 20000 at the other intervals. A higher limit is refused.
             /// This limit counts only `chain.deltas`; `chain.base_keyframe` is not counted.
             ///
             /// Field 6: `limit`

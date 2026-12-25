@@ -365,7 +365,10 @@ pub trait SwapService: Send + Sync + 'static {
     /// nothing is created.
     /// - UNAVAILABLE: QUOTE_UNAVAILABLE or SERVICE_UNAVAILABLE; retry the same
     /// request.
-    /// - DEADLINE_EXCEEDED: the outcome may be unknown; retry the same request.
+    /// - DEADLINE_EXCEEDED: REQUEST_DEADLINE_EXCEEDED, this attempt created
+    /// nothing; retry with the same idempotency_key, and a fresh timestamp if
+    /// you sent one.
+    /// Without that code the outcome may be unknown; retry the same request.
     /// - INTERNAL: INTERNAL_ERROR; nothing is created.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///

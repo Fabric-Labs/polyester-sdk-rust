@@ -312,6 +312,12 @@ pub trait InternalTransferService: Send + Sync + 'static {
     /// AUTH_STEP_UP_REQUIRED; REST answers HTTP 403 with that auth code.
     /// A used proof returns AUTH_STEP_UP_PROOF_CONSUMED. A proof already
     /// claimed by another request returns AUTH_STEP_UP_ALREADY_CLAIMED.
+    /// A retry with the same idempotency key and the same values returns the
+    /// transfer it saved once that is credited, whatever would refuse a new one.
+    /// While the outcome is not known, the first request and every retry answer
+    /// SERVICE_UNAVAILABLE: send the same request again. IDEMPOTENCY_KEY_ABANDONED
+    /// says that nothing moved and nothing will under the key: send the transfer
+    /// again with a new one.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -351,6 +357,10 @@ pub trait InternalTransferService: Send + Sync + 'static {
     /// its current state. If that key already holds a batch whose outcome cannot
     /// be returned, the retry returns BATCH_OUTCOME_UNAVAILABLE. Retry the same
     /// request later or read the batch with GetInternalTransferBatch using that key.
+    /// A retry is answered by the batch its key holds, whatever would refuse a new
+    /// one. While the batch waits for its MFA proof, a retry that a check or a
+    /// limit refuses answers SERVICE_UNAVAILABLE: send the same request again. A
+    /// batch that gets no proof within 30 seconds is refused.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -414,9 +424,11 @@ pub trait InternalTransferService: Send + Sync + 'static {
     > + Send;
     /// Make the absence of a batch under an idempotency key final. If a batch
     /// was submitted under the key, this answers its outcome exactly as
-    /// GetInternalTransferBatch reads it by key, and changes nothing. Otherwise
-    /// it records the key as abandoned and answers BATCH_ABANDONED: no funds
-    /// moved under the key and none ever will. Every later
+    /// GetInternalTransferBatch reads it by key, and changes nothing. If the key
+    /// is unused, or its batch still waits for the MFA proof it needs, it records
+    /// the key as abandoned and answers BATCH_ABANDONED: no funds moved under the
+    /// key and none ever will. The request ID of such a batch then answers
+    /// NOT_FOUND. Every later
     /// BatchCreateInternalTransfers under it, a retry included, is refused
     /// FAILED_PRECONDITION with ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED, and every
     /// later read or abandon under it answers BATCH_ABANDONED. A create and an
@@ -1433,6 +1445,9 @@ pub trait DustConversionService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: INVALID_REQUEST (target_asset_id is not a target) or
     /// INVALID_SUBACCOUNT_ID.
+    /// - FAILED_PRECONDITION: SOURCE_ACCOUNT_INACTIVE, DUST_TARGET_UNAVAILABLE (the
+    /// target has no current price) or FAILED_PRECONDITION (the account cannot
+    /// convert dust, or its owner cannot be determined).
     /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
     /// - PERMISSION_DENIED: PERMISSION_DENIED or POLICY_DENIED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
@@ -1467,7 +1482,8 @@ pub trait DustConversionService: Send + Sync + 'static {
     /// INVALID_SUBACCOUNT_ID.
     /// - FAILED_PRECONDITION: DUST_NOT_ELIGIBLE (a selected balance is not
     /// eligible), DUST_TARGET_UNAVAILABLE (the target cannot be paid now or has
-    /// no current price) or SOURCE_ACCOUNT_INACTIVE.
+    /// no current price), SOURCE_ACCOUNT_INACTIVE or FAILED_PRECONDITION (the
+    /// account cannot convert dust, or its owner cannot be determined).
     /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
     /// - PERMISSION_DENIED: PERMISSION_DENIED or POLICY_DENIED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
@@ -1497,13 +1513,17 @@ pub trait DustConversionService: Send + Sync + 'static {
     /// made under the idempotency key. Every source must still be the whole
     /// available balance the quote showed. A refused conversion moves nothing.
     /// Errors:
+    /// - INVALID_ARGUMENT: INVALID_REQUEST or INVALID_SUBACCOUNT_ID.
+    /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
     /// - FAILED_PRECONDITION: DUST_QUOTE_EXPIRED, DUST_PRICE_MOVED (the payout fell
     /// more than 1% below the quote), DUST_NOT_ELIGIBLE (a quoted balance is no
     /// longer dust, or the payout rounds to zero; over ConnectRPC a
-    /// DustNotEligibleDetail says which balances and why), DUST_TARGET_UNAVAILABLE, DUST_BALANCE_CHANGED (a source
-    /// balance moved since the quote), ACCOUNT_LIQUIDATING (the account is
-    /// being liquidated; quote again once the liquidation has ended) or
-    /// DUST_CONVERSION_FAILED.
+    /// DustNotEligibleDetail says which balances and why),
+    /// DUST_TARGET_UNAVAILABLE, DUST_BALANCE_CHANGED (a source balance moved
+    /// since the quote), ACCOUNT_LIQUIDATING (the account is being liquidated;
+    /// quote again once the liquidation has ended), DUST_CONVERSION_FAILED,
+    /// SOURCE_ACCOUNT_INACTIVE or FAILED_PRECONDITION (the account cannot
+    /// convert dust, or its owner cannot be determined).
     /// - RESOURCE_EXHAUSTED: DUST_WINDOW_ACTIVE (the account converted within the
     /// last 6 hours or a conversion is still processing), DUST_DAILY_LIMIT or
     /// DUST_BUSY (retry shortly).
@@ -1512,6 +1532,9 @@ pub trait DustConversionService: Send + Sync + 'static {
     /// - PERMISSION_DENIED: PERMISSION_DENIED or POLICY_DENIED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE or ACCOUNT_SHARD_UNAVAILABLE; retry the
     /// same request.
+    /// - DEADLINE_EXCEEDED: REQUEST_DEADLINE_EXCEEDED; this attempt converted
+    /// nothing. Retry with the same idempotency_key, and a fresh timestamp if
+    /// you sent one.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -1536,7 +1559,11 @@ pub trait DustConversionService: Send + Sync + 'static {
     > + Send;
     /// Read one of the account's conversions.
     /// Errors:
-    /// - NOT_FOUND: NOT_FOUND.
+    /// - INVALID_ARGUMENT: INVALID_REQUEST or INVALID_SUBACCOUNT_ID.
+    /// - FAILED_PRECONDITION: SOURCE_ACCOUNT_INACTIVE or FAILED_PRECONDITION (the
+    /// account's owner cannot be determined).
+    /// - NOT_FOUND: NOT_FOUND (no such conversion of the account) or
+    /// SUBACCOUNT_NOT_FOUND.
     /// - PERMISSION_DENIED: PERMISSION_DENIED or POLICY_DENIED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
     ///
@@ -1563,8 +1590,12 @@ pub trait DustConversionService: Send + Sync + 'static {
     > + Send;
     /// List the account's conversions, newest first.
     /// Errors:
-    /// - INVALID_ARGUMENT: PAGE_TOKEN_INVALID (the page_token cannot continue
-    /// this request; request the first page again without it).
+    /// - INVALID_ARGUMENT: INVALID_REQUEST, INVALID_SUBACCOUNT_ID or
+    /// PAGE_TOKEN_INVALID (the page_token cannot continue this request; request
+    /// the first page again without it).
+    /// - FAILED_PRECONDITION: SOURCE_ACCOUNT_INACTIVE or FAILED_PRECONDITION (the
+    /// account's owner cannot be determined).
+    /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
     /// - PERMISSION_DENIED: PERMISSION_DENIED or POLICY_DENIED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
     ///

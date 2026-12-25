@@ -1960,7 +1960,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original strategy stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
-    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount.
+    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount;
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app holds on
+    /// the user's behalf without the strategies:manage scope.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2008,7 +2010,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original save stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
-    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount.
+    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount;
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app holds on
+    /// the user's behalf without the strategies:manage scope.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2135,7 +2139,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// an unknown one.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
-    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount.
+    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount;
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app holds on
+    /// the user's behalf without the strategies:manage scope.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2168,8 +2174,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// stay, and show no strategy once it is deleted. Its unpublished listing
     /// stays unpublished, with the versions it published. A version only the
     /// strategy's revisions kept then expires like any other. The idempotency
-    /// keys the strategy's writes used stay used: the same request again is
-    /// STRATEGY_NOT_FOUND, and another request is IDEMPOTENCY_CONFLICT.
+    /// keys the strategy's earlier writes used stay used: repeating one of those
+    /// writes answers STRATEGY_NOT_FOUND, and a new write needs a new key. This
+    /// call takes no idempotency key.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: STRATEGY_NOT_FOUND, for another account's strategy as for
@@ -2178,7 +2185,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// holds the strategy's listing.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
-    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount.
+    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount;
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app holds on
+    /// the user's behalf without the strategies:manage scope.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2250,7 +2259,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original save stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
-    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount.
+    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount;
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app holds on
+    /// the user's behalf without the strategies:manage scope.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2364,7 +2375,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// retry_after.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
-    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount.
+    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount;
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app holds on
+    /// the user's behalf without the strategies:manage scope.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2409,7 +2422,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original backtest stands.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
-    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount.
+    /// does not grant DRAFT_STRATEGIES or the key is scoped to a subaccount;
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app holds on
+    /// the user's behalf without the strategies:manage scope.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2559,7 +2574,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
     /// does not grant PROPOSE_STRATEGY_DEPLOY or the key is scoped to a
-    /// subaccount.
+    /// subaccount;
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app holds on
+    /// the user's behalf without the strategies:manage scope.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2609,10 +2626,15 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - FAILED_PRECONDITION: PROPOSAL_EXPIRED, BOT_CAP_REACHED, or
     /// MARKET_NOT_ALLOWED with the markets no longer open to bots (nothing
     /// was started), or SUBACCOUNT_AUTHORIZATION_REQUIRED (the deploy keeps
-    /// its progress).
+    /// its progress). AUTH_TERMS_NOT_ACCEPTED while the user has not accepted
+    /// the current terms: accept them and call again. The deploy keeps its
+    /// progress.
     /// - PERMISSION_DENIED: MFA_ELEVATION_REQUIRED; or
     /// AUTH_SESSION_KIND_NOT_ALLOWED for an API key or a session a connected
-    /// app holds on the user's behalf.
+    /// app holds on the user's behalf. AUTH_STEP_UP_REQUIRED or
+    /// AUTH_MFA_ELEVATION_REQUIRED when the session's MFA stopped being recent
+    /// during the call: complete MFA and call again. The deploy keeps its
+    /// progress.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// AUTH_TEMPORARILY_UNAVAILABLE when the session could not be confirmed
     /// before the bot was funded: this attempt moved no funds and the deploy
@@ -2911,16 +2933,19 @@ pub trait StrategiesService: Send + Sync + 'static {
         >,
     > + Send;
     /// GetBotOrderDecision finds the decision behind one of a bot's orders, by
-    /// the order's client order ID: the call that placed it and the bot's own
-    /// calls that cancelled it. Read the order itself, its status and fills,
-    /// from the exchange by the same client order ID. Only the caller's main
+    /// the order's client order ID: the call that placed it, or whose order the
+    /// bot's own limits refused before it was sent, and the bot's own calls that
+    /// cancelled it. Read the order itself, its status and fills, from the
+    /// exchange by the same client order ID; a refused order has none there.
+    /// Retry only while the answer is DECISION_PENDING. Only the caller's main
     /// account reads its bots.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, or a client order ID that isn't
     /// one this bot's code places (field_path client_order_id): another
     /// bot's, a trigger's child order's, or one placed by hand.
     /// - NOT_FOUND: BOT_NOT_FOUND, for another account's bot as for an unknown
-    /// one.
+    /// one; or DECISION_NOT_FOUND (field_path client_order_id) when the bot has
+    /// stopped and none of its decisions names the order.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry. Also while the bot's history
     /// is not served yet.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy

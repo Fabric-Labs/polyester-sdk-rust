@@ -11353,25 +11353,29 @@ pub enum ErrorCode {
     ERROR_CODE_INVALID_REQUEST = 2i32,
     /// Caller is not authenticated.
     ERROR_CODE_UNAUTHENTICATED = 3i32,
-    /// Caller is not permitted to perform the withdraw operation.
+    /// Caller is not permitted to perform the operation.
     ERROR_CODE_PERMISSION_DENIED = 4i32,
-    /// Request exceeded the applicable admission rate limit.
+    /// Too many requests. Wait, then send the same request again with the same
+    /// idempotency key, never with a new one.
     ERROR_CODE_RATE_LIMIT_EXCEEDED = 5i32,
-    /// A required dependency is temporarily unavailable.
+    /// The request cannot be served right now, or the outcome of a withdrawal or
+    /// batch is not known yet. Send the same request again with the same
+    /// idempotency key, never with a new one.
     ERROR_CODE_SERVICE_UNAVAILABLE = 6i32,
-    /// The request failed because of an unexpected server error.
+    /// The request failed because of an unexpected server error. The outcome of a
+    /// withdrawal or batch is not known: send the same request again with the same
+    /// idempotency key, never with a new one.
     ERROR_CODE_INTERNAL_ERROR = 7i32,
     /// The selected subaccount identifier is invalid.
     ERROR_CODE_INVALID_SUBACCOUNT_ID = 8i32,
     /// The selected subaccount does not exist.
     ERROR_CODE_SUBACCOUNT_NOT_FOUND = 9i32,
-    /// The requested withdraw action is invalid for this endpoint.
-    ERROR_CODE_INVALID_ACTION = 10i32,
     /// asset_id does not identify a known asset.
     ERROR_CODE_UNSUPPORTED_LEDGER = 11i32,
     /// The requested asset or withdraw route is not supported.
     ERROR_CODE_UNSUPPORTED_ASSET = 12i32,
-    /// The withdraw amount is invalid.
+    /// An amount in the request is invalid. It may be missing, zero, malformed
+    /// or too large.
     ERROR_CODE_INVALID_AMOUNT = 13i32,
     /// The destination chain is invalid.
     ERROR_CODE_INVALID_DESTINATION_CHAIN = 14i32,
@@ -11385,15 +11389,10 @@ pub enum ErrorCode {
     ERROR_CODE_AMOUNT_BELOW_MINIMUM = 18i32,
     /// The withdraw amount exceeds the available zipped-asset supply.
     ERROR_CODE_AMOUNT_EXCEEDS_SUPPLY = 19i32,
-    /// The source smart-account address is unavailable.
+    /// The account's smart account address is unavailable.
     ERROR_CODE_SOURCE_SMART_ACCOUNT_UNAVAILABLE = 20i32,
-    /// The required payload signature is missing.
-    ERROR_CODE_SIGNATURE_REQUIRED = 21i32,
-    /// The requested signature scheme is unsupported.
-    ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED = 22i32,
-    /// The wallet supplied as signer is invalid.
-    ERROR_CODE_SIGNER_WALLET_INVALID = 23i32,
-    /// Wallet authorization binding verification failed.
+    /// The wallet's signature or its authorization binding could not be
+    /// verified.
     ERROR_CODE_WALLET_BINDING_INVALID = 24i32,
     /// Wallet authorization binding does not cover the requested scope.
     ERROR_CODE_WALLET_BINDING_SCOPE_MISMATCH = 25i32,
@@ -11401,7 +11400,8 @@ pub enum ErrorCode {
     ERROR_CODE_WALLET_BINDING_SIGNER_MISMATCH = 26i32,
     /// The API key could not be resolved.
     ERROR_CODE_API_KEY_NOT_FOUND = 27i32,
-    /// API-key authorization binding verification failed.
+    /// The API key's payload signature or its authorization binding could not be
+    /// verified.
     ERROR_CODE_API_KEY_BINDING_INVALID = 28i32,
     /// API-key authorization binding does not cover the requested scope.
     ERROR_CODE_API_KEY_BINDING_SCOPE_MISMATCH = 29i32,
@@ -11409,30 +11409,34 @@ pub enum ErrorCode {
     ERROR_CODE_API_KEY_BINDING_PUBLIC_KEY_MISMATCH = 30i32,
     /// The idempotency key was reused with different request data.
     ERROR_CODE_IDEMPOTENCY_CONFLICT = 31i32,
-    /// The funds lock conflicts with an existing or finalized reservation.
+    /// The funds lock conflicts with an existing or finalized reservation. Send
+    /// the same request again with the same idempotency key, never with a new one.
     ERROR_CODE_FUNDS_LOCK_CONFLICT = 32i32,
-    /// The account's available balance cannot be confirmed right now. Retry
-    /// later.
+    /// The account's available balance cannot be confirmed right now. Send the
+    /// same request again later with the same idempotency key, never with a new
+    /// one.
     ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE = 33i32,
-    /// Required chain or contract metadata is unavailable.
-    ERROR_CODE_CHAIN_METADATA_UNAVAILABLE = 34i32,
-    /// Required network fee data is unavailable.
+    /// Required network fee data is unavailable. Send the same request again
+    /// later with the same idempotency key, never with a new one.
     ERROR_CODE_FEE_UNAVAILABLE = 35i32,
     /// The zToken supply of the destination route is not known, or not
-    /// current: AssetChainVariant.supply_status is MISSING or STALE. Nothing was
-    /// reserved; retry once the status is AVAILABLE again.
+    /// current: AssetChainVariant.supply_status is MISSING or STALE. This attempt
+    /// reserved nothing. An earlier one with the same idempotency key may have, so
+    /// its outcome is not known: once the status is AVAILABLE again, send the same
+    /// request with the same idempotency key, never with a new one.
     ERROR_CODE_SUPPLY_UNAVAILABLE = 36i32,
-    /// Fresh step-up verification is temporarily unavailable.
+    /// Fresh step-up verification is temporarily unavailable. Send the same
+    /// request again later with the same idempotency key, never with a new one.
     ERROR_CODE_STEP_UP_UNAVAILABLE = 37i32,
-    /// Destination validation is temporarily unavailable.
+    /// Destination validation is temporarily unavailable. Send the same request
+    /// again later with the same idempotency key, never with a new one.
     ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE = 38i32,
-    /// Funds movement for this account is temporarily unavailable. Retry later.
+    /// Funds movement for this account is temporarily unavailable. Send the same
+    /// request again later with the same idempotency key, never with a new one.
     ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE = 39i32,
-    /// A required precondition was not satisfied.
-    ERROR_CODE_FAILED_PRECONDITION = 40i32,
-    /// The requested resource was not found.
-    ERROR_CODE_NOT_FOUND = 41i32,
-    /// The request conflicts with existing state.
+    /// The withdrawal or batch under this idempotency key is still being
+    /// processed, and its outcome is not known yet. Send the same request again
+    /// with the same idempotency key, never with a new one.
     ERROR_CODE_CONFLICT = 42i32,
     /// The auto-withdraw schedule is invalid: a field its cadence needs is
     /// missing or out of range, or a field of another cadence is set.
@@ -11453,7 +11457,8 @@ pub enum ErrorCode {
     /// its destination chain. ErrorDetail.field_path names the field.
     ERROR_CODE_ROUTE_UNSUPPORTED = 47i32,
     /// expected_version is not the auto-withdraw rule's latest version: another
-    /// change landed first. Read the rule again before retrying.
+    /// change landed first. Read the rule again before retrying. Also when a
+    /// request that creates a rule sets it.
     ERROR_CODE_VERSION_CONFLICT = 48i32,
     /// A broker vault pays an external destination only once it has been on the
     /// vault's external withdraw whitelist for 24 hours, and this one was added
@@ -11484,8 +11489,8 @@ pub enum ErrorCode {
     /// No rule of the caller's accounts has this auto-withdraw rule_id, or the
     /// rule belongs to another account than the one the request names.
     ERROR_CODE_AUTO_WITHDRAW_RULE_NOT_FOUND = 55i32,
-    /// The auto-withdraw rule was deleted: it can no longer be changed, paused
-    /// or resumed. Its ID still names its runs and its account activity.
+    /// The auto-withdraw rule was deleted: it can no longer be read, changed,
+    /// paused or resumed. Its ID still names its runs and its account activity.
     ERROR_CODE_AUTO_WITHDRAW_RULE_DELETED = 56i32,
     /// The account already holds as many auto-withdraw rules as it may.
     /// ErrorDetail.max_rules is the limit.
@@ -11503,11 +11508,10 @@ pub enum ErrorCode {
     ERROR_CODE_PAYOUT_MODE_REQUIRED = 60i32,
     /// A sweep destination's max_amount_e18 is below its min_amount_e18.
     ERROR_CODE_SWEEP_MAX_BELOW_MIN = 61i32,
-    /// The auto-withdraw rule's conversion lists no source asset. A rule set
-    /// before source assets were listed must be set again with them before it
-    /// resumes.
+    /// The auto-withdraw rule's conversion lists no source asset.
     ERROR_CODE_CONVERSION_SOURCES_REQUIRED = 62i32,
-    /// A conversion source asset is listed twice, or is the payout asset.
+    /// A conversion source asset is missing, unknown, listed twice or the payout
+    /// asset, or the conversion lists more than 32 source assets.
     ERROR_CODE_CONVERSION_SOURCE_INVALID = 63i32,
     /// An outcome filter names an unknown or unspecified outcome.
     ERROR_CODE_UNSUPPORTED_OUTCOME_FILTER = 64i32,
@@ -11553,16 +11557,36 @@ pub enum ErrorCode {
     ERROR_CODE_OUTPUT_ONLY_FIELD = 84i32,
     /// A conversion source limit must be a whole source asset unit.
     ERROR_CODE_CONVERSION_SOURCE_AMOUNT_PRECISION = 85i32,
-    /// The destination memo or tag is invalid on its network.
+    /// The destination memo or tag is missing or invalid on its network.
     ERROR_CODE_DESTINATION_MEMO_INVALID = 86i32,
     /// A payout needs between one and 32 destinations.
     ERROR_CODE_DESTINATION_COUNT_INVALID = 87i32,
     /// An auto-withdraw request field is malformed. See field_path.
     ERROR_CODE_AUTO_WITHDRAW_FIELD_INVALID = 88i32,
     /// The account is being liquidated, so no collateral can leave it. Nothing
-    /// moved. Retrying does not help while the liquidation runs: send the
-    /// request again once it has ended.
+    /// moved. Once the liquidation has ended, send a new request with a new
+    /// idempotency key.
     ERROR_CODE_ACCOUNT_LIQUIDATING = 89i32,
+    /// The request's time limit passed before the request was committed. The
+    /// limit is X-API-TIMESTAMP plus X-API-RECV-WINDOW (5000 ms by default) plus
+    /// 1 ms when you send a timestamp, or your own timeout, with or without one.
+    /// This attempt moved no funds. An earlier attempt of a withdrawal with the
+    /// same idempotency_key may have: send the same request again with the same
+    /// idempotency_key, and a fresh timestamp if you sent one. Never use a new
+    /// key. If you were setting or resuming an auto-withdraw rule, nothing
+    /// changed: send the request again.
+    ERROR_CODE_REQUEST_DEADLINE_EXCEEDED = 90i32,
+    /// The withdrawal or batch was not accepted and will not be paid. Funds
+    /// reserved for it are given back. Send a new request with a new idempotency
+    /// key. If it is refused again, contact support.
+    ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED = 91i32,
+    /// The withdrawal under this idempotency key exists and its funds may have
+    /// moved. Keep the idempotency key and send no other withdrawal for it.
+    /// Polyester resolves it.
+    ERROR_CODE_WITHDRAWAL_UNRESOLVED = 92i32,
+    /// Polyester cannot pay this amount right now. Nothing was taken. Send a new
+    /// request later, or withdraw a smaller amount, with a new idempotency key.
+    ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED = 93i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -11595,9 +11619,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_SUBACCOUNT_NOT_FOUND`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SubaccountNotFound: Self = Self::ERROR_CODE_SUBACCOUNT_NOT_FOUND;
-    ///Idiomatic alias for [`Self::ERROR_CODE_INVALID_ACTION`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const InvalidAction: Self = Self::ERROR_CODE_INVALID_ACTION;
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSUPPORTED_LEDGER`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const UnsupportedLedger: Self = Self::ERROR_CODE_UNSUPPORTED_LEDGER;
@@ -11628,15 +11649,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_SOURCE_SMART_ACCOUNT_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SourceSmartAccountUnavailable: Self = Self::ERROR_CODE_SOURCE_SMART_ACCOUNT_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::ERROR_CODE_SIGNATURE_REQUIRED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const SignatureRequired: Self = Self::ERROR_CODE_SIGNATURE_REQUIRED;
-    ///Idiomatic alias for [`Self::ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const SignatureSchemeUnsupported: Self = Self::ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED;
-    ///Idiomatic alias for [`Self::ERROR_CODE_SIGNER_WALLET_INVALID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const SignerWalletInvalid: Self = Self::ERROR_CODE_SIGNER_WALLET_INVALID;
     ///Idiomatic alias for [`Self::ERROR_CODE_WALLET_BINDING_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const WalletBindingInvalid: Self = Self::ERROR_CODE_WALLET_BINDING_INVALID;
@@ -11667,9 +11679,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const CapitalViewUnavailable: Self = Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::ERROR_CODE_CHAIN_METADATA_UNAVAILABLE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const ChainMetadataUnavailable: Self = Self::ERROR_CODE_CHAIN_METADATA_UNAVAILABLE;
     ///Idiomatic alias for [`Self::ERROR_CODE_FEE_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const FeeUnavailable: Self = Self::ERROR_CODE_FEE_UNAVAILABLE;
@@ -11685,12 +11694,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AccountShardUnavailable: Self = Self::ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::ERROR_CODE_FAILED_PRECONDITION`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FailedPrecondition: Self = Self::ERROR_CODE_FAILED_PRECONDITION;
-    ///Idiomatic alias for [`Self::ERROR_CODE_NOT_FOUND`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const NotFound: Self = Self::ERROR_CODE_NOT_FOUND;
     ///Idiomatic alias for [`Self::ERROR_CODE_CONFLICT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Conflict: Self = Self::ERROR_CODE_CONFLICT;
@@ -11832,6 +11835,18 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_ACCOUNT_LIQUIDATING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AccountLiquidating: Self = Self::ERROR_CODE_ACCOUNT_LIQUIDATING;
+    ///Idiomatic alias for [`Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestDeadlineExceeded: Self = Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawalNotAccepted: Self = Self::ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_WITHDRAWAL_UNRESOLVED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawalUnresolved: Self = Self::ERROR_CODE_WITHDRAWAL_UNRESOLVED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawalCapacityExceeded: Self = Self::ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -11937,7 +11952,6 @@ impl ::buffa::Enumeration for ErrorCode {
             7i32 => ::core::option::Option::Some(Self::ERROR_CODE_INTERNAL_ERROR),
             8i32 => ::core::option::Option::Some(Self::ERROR_CODE_INVALID_SUBACCOUNT_ID),
             9i32 => ::core::option::Option::Some(Self::ERROR_CODE_SUBACCOUNT_NOT_FOUND),
-            10i32 => ::core::option::Option::Some(Self::ERROR_CODE_INVALID_ACTION),
             11i32 => ::core::option::Option::Some(Self::ERROR_CODE_UNSUPPORTED_LEDGER),
             12i32 => ::core::option::Option::Some(Self::ERROR_CODE_UNSUPPORTED_ASSET),
             13i32 => ::core::option::Option::Some(Self::ERROR_CODE_INVALID_AMOUNT),
@@ -11966,13 +11980,6 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_SOURCE_SMART_ACCOUNT_UNAVAILABLE,
                 )
             }
-            21i32 => ::core::option::Option::Some(Self::ERROR_CODE_SIGNATURE_REQUIRED),
-            22i32 => {
-                ::core::option::Option::Some(
-                    Self::ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED,
-                )
-            }
-            23i32 => ::core::option::Option::Some(Self::ERROR_CODE_SIGNER_WALLET_INVALID),
             24i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_WALLET_BINDING_INVALID)
             }
@@ -12005,9 +12012,6 @@ impl ::buffa::Enumeration for ErrorCode {
             33i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE)
             }
-            34i32 => {
-                ::core::option::Option::Some(Self::ERROR_CODE_CHAIN_METADATA_UNAVAILABLE)
-            }
             35i32 => ::core::option::Option::Some(Self::ERROR_CODE_FEE_UNAVAILABLE),
             36i32 => ::core::option::Option::Some(Self::ERROR_CODE_SUPPLY_UNAVAILABLE),
             37i32 => ::core::option::Option::Some(Self::ERROR_CODE_STEP_UP_UNAVAILABLE),
@@ -12019,8 +12023,6 @@ impl ::buffa::Enumeration for ErrorCode {
             39i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE)
             }
-            40i32 => ::core::option::Option::Some(Self::ERROR_CODE_FAILED_PRECONDITION),
-            41i32 => ::core::option::Option::Some(Self::ERROR_CODE_NOT_FOUND),
             42i32 => ::core::option::Option::Some(Self::ERROR_CODE_CONFLICT),
             43i32 => {
                 ::core::option::Option::Some(
@@ -12162,6 +12164,18 @@ impl ::buffa::Enumeration for ErrorCode {
                 )
             }
             89i32 => ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING),
+            90i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED)
+            }
+            91i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED)
+            }
+            92i32 => ::core::option::Option::Some(Self::ERROR_CODE_WITHDRAWAL_UNRESOLVED),
+            93i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -12180,7 +12194,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INTERNAL_ERROR => "ERROR_CODE_INTERNAL_ERROR",
             Self::ERROR_CODE_INVALID_SUBACCOUNT_ID => "ERROR_CODE_INVALID_SUBACCOUNT_ID",
             Self::ERROR_CODE_SUBACCOUNT_NOT_FOUND => "ERROR_CODE_SUBACCOUNT_NOT_FOUND",
-            Self::ERROR_CODE_INVALID_ACTION => "ERROR_CODE_INVALID_ACTION",
             Self::ERROR_CODE_UNSUPPORTED_LEDGER => "ERROR_CODE_UNSUPPORTED_LEDGER",
             Self::ERROR_CODE_UNSUPPORTED_ASSET => "ERROR_CODE_UNSUPPORTED_ASSET",
             Self::ERROR_CODE_INVALID_AMOUNT => "ERROR_CODE_INVALID_AMOUNT",
@@ -12201,11 +12214,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_SOURCE_SMART_ACCOUNT_UNAVAILABLE => {
                 "ERROR_CODE_SOURCE_SMART_ACCOUNT_UNAVAILABLE"
             }
-            Self::ERROR_CODE_SIGNATURE_REQUIRED => "ERROR_CODE_SIGNATURE_REQUIRED",
-            Self::ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED => {
-                "ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED"
-            }
-            Self::ERROR_CODE_SIGNER_WALLET_INVALID => "ERROR_CODE_SIGNER_WALLET_INVALID",
             Self::ERROR_CODE_WALLET_BINDING_INVALID => {
                 "ERROR_CODE_WALLET_BINDING_INVALID"
             }
@@ -12230,9 +12238,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE => {
                 "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"
             }
-            Self::ERROR_CODE_CHAIN_METADATA_UNAVAILABLE => {
-                "ERROR_CODE_CHAIN_METADATA_UNAVAILABLE"
-            }
             Self::ERROR_CODE_FEE_UNAVAILABLE => "ERROR_CODE_FEE_UNAVAILABLE",
             Self::ERROR_CODE_SUPPLY_UNAVAILABLE => "ERROR_CODE_SUPPLY_UNAVAILABLE",
             Self::ERROR_CODE_STEP_UP_UNAVAILABLE => "ERROR_CODE_STEP_UP_UNAVAILABLE",
@@ -12242,8 +12247,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE => {
                 "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE"
             }
-            Self::ERROR_CODE_FAILED_PRECONDITION => "ERROR_CODE_FAILED_PRECONDITION",
-            Self::ERROR_CODE_NOT_FOUND => "ERROR_CODE_NOT_FOUND",
             Self::ERROR_CODE_CONFLICT => "ERROR_CODE_CONFLICT",
             Self::ERROR_CODE_INVALID_AUTO_WITHDRAW_SCHEDULE => {
                 "ERROR_CODE_INVALID_AUTO_WITHDRAW_SCHEDULE"
@@ -12349,6 +12352,16 @@ impl ::buffa::Enumeration for ErrorCode {
                 "ERROR_CODE_AUTO_WITHDRAW_FIELD_INVALID"
             }
             Self::ERROR_CODE_ACCOUNT_LIQUIDATING => "ERROR_CODE_ACCOUNT_LIQUIDATING",
+            Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED => {
+                "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
+            }
+            Self::ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED => {
+                "ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED"
+            }
+            Self::ERROR_CODE_WITHDRAWAL_UNRESOLVED => "ERROR_CODE_WITHDRAWAL_UNRESOLVED",
+            Self::ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED => {
+                "ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -12382,9 +12395,6 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             "ERROR_CODE_SUBACCOUNT_NOT_FOUND" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_SUBACCOUNT_NOT_FOUND)
-            }
-            "ERROR_CODE_INVALID_ACTION" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_INVALID_ACTION)
             }
             "ERROR_CODE_UNSUPPORTED_LEDGER" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_UNSUPPORTED_LEDGER)
@@ -12424,17 +12434,6 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_SOURCE_SMART_ACCOUNT_UNAVAILABLE,
                 )
             }
-            "ERROR_CODE_SIGNATURE_REQUIRED" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_SIGNATURE_REQUIRED)
-            }
-            "ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED" => {
-                ::core::option::Option::Some(
-                    Self::ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED,
-                )
-            }
-            "ERROR_CODE_SIGNER_WALLET_INVALID" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_SIGNER_WALLET_INVALID)
-            }
             "ERROR_CODE_WALLET_BINDING_INVALID" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_WALLET_BINDING_INVALID)
             }
@@ -12473,9 +12472,6 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE)
             }
-            "ERROR_CODE_CHAIN_METADATA_UNAVAILABLE" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_CHAIN_METADATA_UNAVAILABLE)
-            }
             "ERROR_CODE_FEE_UNAVAILABLE" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_FEE_UNAVAILABLE)
             }
@@ -12492,12 +12488,6 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE)
-            }
-            "ERROR_CODE_FAILED_PRECONDITION" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_FAILED_PRECONDITION)
-            }
-            "ERROR_CODE_NOT_FOUND" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_NOT_FOUND)
             }
             "ERROR_CODE_CONFLICT" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_CONFLICT)
@@ -12676,6 +12666,20 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_ACCOUNT_LIQUIDATING" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING)
             }
+            "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED)
+            }
+            "ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED)
+            }
+            "ERROR_CODE_WITHDRAWAL_UNRESOLVED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_WITHDRAWAL_UNRESOLVED)
+            }
+            "ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -12691,7 +12695,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INTERNAL_ERROR,
             Self::ERROR_CODE_INVALID_SUBACCOUNT_ID,
             Self::ERROR_CODE_SUBACCOUNT_NOT_FOUND,
-            Self::ERROR_CODE_INVALID_ACTION,
             Self::ERROR_CODE_UNSUPPORTED_LEDGER,
             Self::ERROR_CODE_UNSUPPORTED_ASSET,
             Self::ERROR_CODE_INVALID_AMOUNT,
@@ -12702,9 +12705,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_AMOUNT_BELOW_MINIMUM,
             Self::ERROR_CODE_AMOUNT_EXCEEDS_SUPPLY,
             Self::ERROR_CODE_SOURCE_SMART_ACCOUNT_UNAVAILABLE,
-            Self::ERROR_CODE_SIGNATURE_REQUIRED,
-            Self::ERROR_CODE_SIGNATURE_SCHEME_UNSUPPORTED,
-            Self::ERROR_CODE_SIGNER_WALLET_INVALID,
             Self::ERROR_CODE_WALLET_BINDING_INVALID,
             Self::ERROR_CODE_WALLET_BINDING_SCOPE_MISMATCH,
             Self::ERROR_CODE_WALLET_BINDING_SIGNER_MISMATCH,
@@ -12715,14 +12715,11 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_IDEMPOTENCY_CONFLICT,
             Self::ERROR_CODE_FUNDS_LOCK_CONFLICT,
             Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE,
-            Self::ERROR_CODE_CHAIN_METADATA_UNAVAILABLE,
             Self::ERROR_CODE_FEE_UNAVAILABLE,
             Self::ERROR_CODE_SUPPLY_UNAVAILABLE,
             Self::ERROR_CODE_STEP_UP_UNAVAILABLE,
             Self::ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE,
             Self::ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE,
-            Self::ERROR_CODE_FAILED_PRECONDITION,
-            Self::ERROR_CODE_NOT_FOUND,
             Self::ERROR_CODE_CONFLICT,
             Self::ERROR_CODE_INVALID_AUTO_WITHDRAW_SCHEDULE,
             Self::ERROR_CODE_AMOUNT_EXCEEDS_ROUTE_PRECISION,
@@ -12770,6 +12767,10 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_DESTINATION_COUNT_INVALID,
             Self::ERROR_CODE_AUTO_WITHDRAW_FIELD_INVALID,
             Self::ERROR_CODE_ACCOUNT_LIQUIDATING,
+            Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED,
+            Self::ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED,
+            Self::ERROR_CODE_WITHDRAWAL_UNRESOLVED,
+            Self::ERROR_CODE_WITHDRAWAL_CAPACITY_EXCEEDED,
         ]
     }
 }
@@ -13307,6 +13308,8 @@ impl ::buffa::Enumeration for WalletAssetUnavailableReason {
 pub struct CreateTradingWithdrawResponse {
     /// Stable server-owned intent identifier for the accepted withdraw lifecycle.
     /// Clients use this id to follow later progress for the same withdraw flow.
+    /// It means that the withdraw was accepted, not that it succeeded: read its
+    /// outcome from its lifecycle flow.
     ///
     /// Field 1: `intent_id`
     #[serde(
@@ -13437,6 +13440,8 @@ pub const __CREATE_TRADING_WITHDRAW_RESPONSE_JSON_ANY: ::buffa::type_registry::J
 pub struct CreateWalletTradingWithdrawResponse {
     /// Stable server-owned intent identifier for the accepted withdraw lifecycle.
     /// Clients use this id to follow later progress for the same withdraw flow.
+    /// It means that the withdraw was accepted, not that it succeeded: read its
+    /// outcome from its lifecycle flow.
     ///
     /// Field 1: `intent_id`
     #[serde(
@@ -13941,9 +13946,13 @@ pub struct TradingWithdrawIntentPayload {
     pub amount_e18: ::buffa::MessageField<
         super::super::super::polyester::r#type::v1::U128,
     >,
-    /// Unix timestamp in seconds after which this signed user authorization is no
-    /// longer accepted by the API. This is separate from the server-owned
-    /// execution deadline used later for on-chain submission.
+    /// Unix timestamp in seconds after which this signed user authorization no
+    /// longer starts a withdraw. Sent again after it, with the same
+    /// idempotency_key, the same signed payload still returns the withdraw it
+    /// started. Within a minute after it, a payload that started none answers
+    /// ERROR_CODE_SERVICE_UNAVAILABLE, since an earlier attempt may still be
+    /// starting one: send the same request again. This is separate from the
+    /// server-owned execution deadline used later for on-chain submission.
     ///
     /// Field 5: `deadline_ts_sec`
     #[serde(
@@ -13977,7 +13986,8 @@ pub struct TradingWithdrawIntentPayload {
     )]
     pub destination_address: ::buffa::alloc::string::String,
     /// Client-chosen idempotency key. Reusing the same key with the same payload
-    /// returns the existing withdraw; reusing it with different payload fails.
+    /// returns the existing withdraw; reusing it with different payload fails. A
+    /// new deadline_ts_sec makes a different payload.
     ///
     /// Field 8: `idempotency_key`
     #[serde(
@@ -35779,6 +35789,8 @@ pub mod __buffa {
         pub struct CreateTradingWithdrawResponseView<'a> {
             /// Stable server-owned intent identifier for the accepted withdraw lifecycle.
             /// Clients use this id to follow later progress for the same withdraw flow.
+            /// It means that the withdraw was accepted, not that it succeeded: read its
+            /// outcome from its lifecycle flow.
             ///
             /// Field 1: `intent_id`
             pub intent_id: &'a str,
@@ -36011,6 +36023,8 @@ pub mod __buffa {
             }
             /// Stable server-owned intent identifier for the accepted withdraw lifecycle.
             /// Clients use this id to follow later progress for the same withdraw flow.
+            /// It means that the withdraw was accepted, not that it succeeded: read its
+            /// outcome from its lifecycle flow.
             ///
             /// Field 1: `intent_id`
             #[must_use]
@@ -36060,6 +36074,8 @@ pub mod __buffa {
         pub struct CreateWalletTradingWithdrawResponseView<'a> {
             /// Stable server-owned intent identifier for the accepted withdraw lifecycle.
             /// Clients use this id to follow later progress for the same withdraw flow.
+            /// It means that the withdraw was accepted, not that it succeeded: read its
+            /// outcome from its lifecycle flow.
             ///
             /// Field 1: `intent_id`
             pub intent_id: &'a str,
@@ -36294,6 +36310,8 @@ pub mod __buffa {
             }
             /// Stable server-owned intent identifier for the accepted withdraw lifecycle.
             /// Clients use this id to follow later progress for the same withdraw flow.
+            /// It means that the withdraw was accepted, not that it succeeded: read its
+            /// outcome from its lifecycle flow.
             ///
             /// Field 1: `intent_id`
             #[must_use]
@@ -36993,9 +37011,13 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// Unix timestamp in seconds after which this signed user authorization is no
-            /// longer accepted by the API. This is separate from the server-owned
-            /// execution deadline used later for on-chain submission.
+            /// Unix timestamp in seconds after which this signed user authorization no
+            /// longer starts a withdraw. Sent again after it, with the same
+            /// idempotency_key, the same signed payload still returns the withdraw it
+            /// started. Within a minute after it, a payload that started none answers
+            /// ERROR_CODE_SERVICE_UNAVAILABLE, since an earlier attempt may still be
+            /// starting one: send the same request again. This is separate from the
+            /// server-owned execution deadline used later for on-chain submission.
             ///
             /// Field 5: `deadline_ts_sec`
             pub deadline_ts_sec: u64,
@@ -37017,7 +37039,8 @@ pub mod __buffa {
             /// Field 7: `destination_address`
             pub destination_address: &'a str,
             /// Client-chosen idempotency key. Reusing the same key with the same payload
-            /// returns the existing withdraw; reusing it with different payload fails.
+            /// returns the existing withdraw; reusing it with different payload fails. A
+            /// new deadline_ts_sec makes a different payload.
             ///
             /// Field 8: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -37542,9 +37565,13 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().amount_e18
             }
-            /// Unix timestamp in seconds after which this signed user authorization is no
-            /// longer accepted by the API. This is separate from the server-owned
-            /// execution deadline used later for on-chain submission.
+            /// Unix timestamp in seconds after which this signed user authorization no
+            /// longer starts a withdraw. Sent again after it, with the same
+            /// idempotency_key, the same signed payload still returns the withdraw it
+            /// started. Within a minute after it, a payload that started none answers
+            /// ERROR_CODE_SERVICE_UNAVAILABLE, since an earlier attempt may still be
+            /// starting one: send the same request again. This is separate from the
+            /// server-owned execution deadline used later for on-chain submission.
             ///
             /// Field 5: `deadline_ts_sec`
             #[must_use]
@@ -37577,7 +37604,8 @@ pub mod __buffa {
                 self.0.reborrow().destination_address
             }
             /// Client-chosen idempotency key. Reusing the same key with the same payload
-            /// returns the existing withdraw; reusing it with different payload fails.
+            /// returns the existing withdraw; reusing it with different payload fails. A
+            /// new deadline_ts_sec makes a different payload.
             ///
             /// Field 8: `idempotency_key`
             #[must_use]

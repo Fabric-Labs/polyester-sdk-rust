@@ -18,11 +18,16 @@ pub enum ErrorCode {
     ERROR_CODE_UNAUTHENTICATED = 3i32,
     /// Caller is not permitted to create the transfer.
     ERROR_CODE_PERMISSION_DENIED = 4i32,
-    /// Request exceeded the applicable admission rate limit.
+    /// Too many requests. Wait, then send the same request again with the same
+    /// idempotency key, never with a new one.
     ERROR_CODE_RATE_LIMIT_EXCEEDED = 5i32,
-    /// A required dependency is temporarily unavailable.
+    /// A required service is temporarily unavailable, or the outcome of a transfer
+    /// is not known yet. Send a transfer again with the same idempotency key, never
+    /// with a new one.
     ERROR_CODE_SERVICE_UNAVAILABLE = 6i32,
-    /// The request failed because of an unexpected server error.
+    /// The request failed because of an unexpected server error. The outcome of a
+    /// transfer is not known: send it again with the same idempotency key, never
+    /// with a new one.
     ERROR_CODE_INTERNAL_ERROR = 7i32,
     /// The selected subaccount identifier is invalid.
     ERROR_CODE_INVALID_SUBACCOUNT_ID = 8i32,
@@ -46,16 +51,23 @@ pub enum ErrorCode {
     ERROR_CODE_DESTINATION_NOT_WHITELISTED = 17i32,
     /// A required source or destination smart-account address is unavailable.
     ERROR_CODE_SMART_ACCOUNT_UNAVAILABLE = 18i32,
-    /// Fresh step-up verification is temporarily unavailable.
+    /// Fresh step-up verification is temporarily unavailable. Send the same
+    /// request again with the same idempotency key, never with a new one.
     ERROR_CODE_STEP_UP_UNAVAILABLE = 19i32,
     /// The idempotency key was reused with different request data.
     ERROR_CODE_IDEMPOTENCY_CONFLICT = 20i32,
-    /// The funds lock conflicts with an existing or finalized reservation.
+    /// The funds could not be locked because of another transfer, withdrawal or
+    /// attempt. A single transfer may have gone through: send the same request again
+    /// with the same idempotency key, never with a new one, and contact support if
+    /// the answer does not change. A refused batch moved nothing: send it again with
+    /// a new idempotency key.
     ERROR_CODE_FUNDS_LOCK_CONFLICT = 21i32,
-    /// The account's available balance cannot be confirmed right now. Retry
-    /// later.
+    /// The account's available balance cannot be confirmed right now. Send the
+    /// same request again later with the same idempotency key, never with a new
+    /// one.
     ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE = 22i32,
-    /// Funds movement for this account is temporarily unavailable. Retry later.
+    /// Funds movement for this account is temporarily unavailable. Send the same
+    /// request again later with the same idempotency key, never with a new one.
     ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE = 23i32,
     /// A required account or API-key policy rejected the transfer.
     ERROR_CODE_POLICY_DENIED = 24i32,
@@ -63,8 +75,6 @@ pub enum ErrorCode {
     ERROR_CODE_FAILED_PRECONDITION = 25i32,
     /// The requested resource was not found.
     ERROR_CODE_NOT_FOUND = 26i32,
-    /// The request conflicts with existing state.
-    ERROR_CODE_CONFLICT = 27i32,
     /// The dust quote is older than 30 seconds, unknown, or another account's.
     ERROR_CODE_DUST_QUOTE_EXPIRED = 28i32,
     /// The dust conversion's payout fell more than 1% below its quote.
@@ -86,9 +96,10 @@ pub enum ErrorCode {
     ERROR_CODE_DUST_CONVERSION_FAILED = 36i32,
     /// The batch debits more distinct source accounts than its limit of 10.
     ERROR_CODE_BATCH_TOO_MANY_SOURCES = 37i32,
-    /// The idempotency key was abandoned with AbandonInternalTransferBatch
-    /// before any batch was submitted under it. Nothing moved under the key,
-    /// and nothing ever will: submit the batch under a new idempotency key.
+    /// Nothing moved under this idempotency key, and nothing ever will. Send the
+    /// transfer or batch again with a new idempotency key. The key was abandoned
+    /// with AbandonInternalTransferBatch, or a transfer was refused because its
+    /// funds could not be reserved, and a check then refused the retry.
     ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED = 38i32,
     /// The stored batch under the key has a different request fingerprint.
     ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH = 39i32,
@@ -100,9 +111,18 @@ pub enum ErrorCode {
     /// without a page_token.
     ERROR_CODE_PAGE_TOKEN_INVALID = 41i32,
     /// The source account is being liquidated, so no collateral can leave it.
-    /// Nothing moved. Retrying does not help while the liquidation runs: send
-    /// the request again once it has ended.
+    /// Nothing moved. Retrying does not help while the liquidation runs. Once it
+    /// has ended, send a transfer again with the same idempotency key, or a batch
+    /// with a new one.
     ERROR_CODE_ACCOUNT_LIQUIDATING = 42i32,
+    /// The request's time limit passed before the request was committed. The
+    /// limit is X-API-TIMESTAMP plus X-API-RECV-WINDOW (5000 ms by default) plus
+    /// 1 ms when you send a timestamp, or your own timeout, with or without one.
+    /// This attempt moved no funds. An earlier attempt with the same
+    /// idempotency_key may have: send the same request again with the same
+    /// idempotency_key, and a fresh timestamp if you sent one. Never use a new
+    /// key.
+    ERROR_CODE_REQUEST_DEADLINE_EXCEEDED = 43i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -186,9 +206,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_NOT_FOUND`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const NotFound: Self = Self::ERROR_CODE_NOT_FOUND;
-    ///Idiomatic alias for [`Self::ERROR_CODE_CONFLICT`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const Conflict: Self = Self::ERROR_CODE_CONFLICT;
     ///Idiomatic alias for [`Self::ERROR_CODE_DUST_QUOTE_EXPIRED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const DustQuoteExpired: Self = Self::ERROR_CODE_DUST_QUOTE_EXPIRED;
@@ -234,6 +251,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_ACCOUNT_LIQUIDATING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AccountLiquidating: Self = Self::ERROR_CODE_ACCOUNT_LIQUIDATING;
+    ///Idiomatic alias for [`Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestDeadlineExceeded: Self = Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -370,7 +390,6 @@ impl ::buffa::Enumeration for ErrorCode {
             24i32 => ::core::option::Option::Some(Self::ERROR_CODE_POLICY_DENIED),
             25i32 => ::core::option::Option::Some(Self::ERROR_CODE_FAILED_PRECONDITION),
             26i32 => ::core::option::Option::Some(Self::ERROR_CODE_NOT_FOUND),
-            27i32 => ::core::option::Option::Some(Self::ERROR_CODE_CONFLICT),
             28i32 => ::core::option::Option::Some(Self::ERROR_CODE_DUST_QUOTE_EXPIRED),
             29i32 => ::core::option::Option::Some(Self::ERROR_CODE_DUST_PRICE_MOVED),
             30i32 => ::core::option::Option::Some(Self::ERROR_CODE_DUST_NOT_ELIGIBLE),
@@ -400,6 +419,9 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             41i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID),
             42i32 => ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING),
+            43i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -447,7 +469,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_POLICY_DENIED => "ERROR_CODE_POLICY_DENIED",
             Self::ERROR_CODE_FAILED_PRECONDITION => "ERROR_CODE_FAILED_PRECONDITION",
             Self::ERROR_CODE_NOT_FOUND => "ERROR_CODE_NOT_FOUND",
-            Self::ERROR_CODE_CONFLICT => "ERROR_CODE_CONFLICT",
             Self::ERROR_CODE_DUST_QUOTE_EXPIRED => "ERROR_CODE_DUST_QUOTE_EXPIRED",
             Self::ERROR_CODE_DUST_PRICE_MOVED => "ERROR_CODE_DUST_PRICE_MOVED",
             Self::ERROR_CODE_DUST_NOT_ELIGIBLE => "ERROR_CODE_DUST_NOT_ELIGIBLE",
@@ -475,6 +496,9 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             Self::ERROR_CODE_PAGE_TOKEN_INVALID => "ERROR_CODE_PAGE_TOKEN_INVALID",
             Self::ERROR_CODE_ACCOUNT_LIQUIDATING => "ERROR_CODE_ACCOUNT_LIQUIDATING",
+            Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED => {
+                "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -562,9 +586,6 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_NOT_FOUND" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_NOT_FOUND)
             }
-            "ERROR_CODE_CONFLICT" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_CONFLICT)
-            }
             "ERROR_CODE_DUST_QUOTE_EXPIRED" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_DUST_QUOTE_EXPIRED)
             }
@@ -612,6 +633,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_ACCOUNT_LIQUIDATING" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING)
             }
+            "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -644,7 +668,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_POLICY_DENIED,
             Self::ERROR_CODE_FAILED_PRECONDITION,
             Self::ERROR_CODE_NOT_FOUND,
-            Self::ERROR_CODE_CONFLICT,
             Self::ERROR_CODE_DUST_QUOTE_EXPIRED,
             Self::ERROR_CODE_DUST_PRICE_MOVED,
             Self::ERROR_CODE_DUST_NOT_ELIGIBLE,
@@ -660,6 +683,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE,
             Self::ERROR_CODE_PAGE_TOKEN_INVALID,
             Self::ERROR_CODE_ACCOUNT_LIQUIDATING,
+            Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED,
         ]
     }
 }
@@ -859,10 +883,11 @@ pub enum InternalTransferBatchStatus {
     BATCH_PROCESSING = 3i32,
     /// Every leg is credited to its destination.
     BATCH_ACCEPTED = 4i32,
-    /// The idempotency key was abandoned before any batch was submitted under
-    /// it (AbandonInternalTransferBatch). This is final: no funds moved under
-    /// the key, and none ever will; a later batch under it is refused. The
-    /// answer carries no request ID and no legs.
+    /// The idempotency key was abandoned (AbandonInternalTransferBatch) before any
+    /// batch was submitted under it, or while its batch still waited for the MFA
+    /// proof it needs. This is final: no funds moved under the key, and none ever
+    /// will. A later batch under it is refused. The answer carries no request ID
+    /// and no legs.
     BATCH_ABANDONED = 8i32,
 }
 impl InternalTransferBatchStatus {
@@ -1699,26 +1724,27 @@ pub mod create_internal_transfer_request {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ResolvedDestination {
-    /// Destination root account public id.
+    /// Public ID of the main account that owns the receiving account.
     ///
-    /// Field 1: `root_account_public_id`
+    /// Field 1: `root_account_id`
     #[serde(
-        rename = "rootAccountPublicId",
-        alias = "root_account_public_id",
-        with = "::buffa::json_helpers::proto_string",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        rename = "rootAccountId",
+        alias = "root_account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
-    pub root_account_public_id: ::buffa::alloc::string::String,
-    /// Destination subaccount public id when the destination targets a subaccount.
+    pub root_account_id: u64,
+    /// Public ID of the account that receives the transfer: a subaccount, or the
+    /// main account itself. Always set.
     ///
-    /// Field 2: `subaccount_public_id`
+    /// Field 2: `account_id`
     #[serde(
-        rename = "subaccountPublicId",
-        alias = "subaccount_public_id",
-        with = "::buffa::json_helpers::proto_string",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        rename = "accountId",
+        alias = "account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
-    pub subaccount_public_id: ::buffa::alloc::string::String,
+    pub account_id: u64,
     /// Destination smart-account address resolved by the server.
     ///
     /// Field 3: `smart_account_address`
@@ -1736,8 +1762,8 @@ pub struct ResolvedDestination {
 impl ::core::fmt::Debug for ResolvedDestination {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("ResolvedDestination")
-            .field("root_account_public_id", &self.root_account_public_id)
-            .field("subaccount_public_id", &self.subaccount_public_id)
+            .field("root_account_id", &self.root_account_id)
+            .field("account_id", &self.account_id)
             .field("smart_account_address", &self.smart_account_address)
             .finish()
     }
@@ -1767,17 +1793,11 @@ impl ::buffa::Message for ResolvedDestination {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
-        if !self.root_account_public_id.is_empty() {
-            size
-                += 1u32
-                    + ::buffa::types::string_encoded_len(&self.root_account_public_id)
-                        as u32;
+        if self.root_account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
-        if !self.subaccount_public_id.is_empty() {
-            size
-                += 1u32
-                    + ::buffa::types::string_encoded_len(&self.subaccount_public_id)
-                        as u32;
+        if self.account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
         if !self.smart_account_address.is_empty() {
             size
@@ -1795,11 +1815,11 @@ impl ::buffa::Message for ResolvedDestination {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if !self.root_account_public_id.is_empty() {
-            ::buffa::types::put_string_field(1u32, &self.root_account_public_id, buf);
+        if self.root_account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.root_account_id, buf);
         }
-        if !self.subaccount_public_id.is_empty() {
-            ::buffa::types::put_string_field(2u32, &self.subaccount_public_id, buf);
+        if self.account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.account_id, buf);
         }
         if !self.smart_account_address.is_empty() {
             ::buffa::types::put_string_field(3u32, &self.smart_account_address, buf);
@@ -1820,16 +1840,16 @@ impl ::buffa::Message for ResolvedDestination {
             1u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
+                    ::buffa::encoding::WireType::Fixed64,
                 )?;
-                ::buffa::types::merge_string(&mut self.root_account_public_id, buf)?;
+                self.root_account_id = ::buffa::types::decode_fixed64(buf)?;
             }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
+                    ::buffa::encoding::WireType::Fixed64,
                 )?;
-                ::buffa::types::merge_string(&mut self.subaccount_public_id, buf)?;
+                self.account_id = ::buffa::types::decode_fixed64(buf)?;
             }
             3u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -1846,8 +1866,8 @@ impl ::buffa::Message for ResolvedDestination {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.root_account_public_id.clear();
-        self.subaccount_public_id.clear();
+        self.root_account_id = 0u64;
+        self.account_id = 0u64;
         self.smart_account_address.clear();
         self.__buffa_unknown_fields.clear();
     }
@@ -3118,7 +3138,9 @@ pub struct InternalTransferBatchLegResult {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub destination: ::buffa::MessageField<ResolvedDestination>,
-    /// Why the leg caused its batch's refusal. Unset for every other leg.
+    /// Why the leg caused its batch's refusal: a code CreateInternalTransfer
+    /// refuses the same transfer with, such as INSUFFICIENT_FUNDS. The batch call
+    /// itself succeeds. Unset for every other leg.
     ///
     /// Field 11: `error_code`
     #[serde(
@@ -4099,7 +4121,8 @@ pub struct AbandonInternalTransferBatchRequest {
     /// Optional 32-byte create fingerprint, computed as documented for
     /// GetInternalTransferBatchRequest.expected_request_hash. A different
     /// existing batch is refused with BATCH_REQUEST_HASH_MISMATCH and stays
-    /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED.
+    /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED, and so
+    /// does the key of a matching batch that still waits for its MFA proof.
     ///
     /// Field 2: `expected_request_hash`
     #[serde(
@@ -9456,14 +9479,15 @@ pub mod __buffa {
         /// the server after public-id / smart-account resolution.
         #[derive(Clone, Debug, Default)]
         pub struct ResolvedDestinationView<'a> {
-            /// Destination root account public id.
+            /// Public ID of the main account that owns the receiving account.
             ///
-            /// Field 1: `root_account_public_id`
-            pub root_account_public_id: &'a str,
-            /// Destination subaccount public id when the destination targets a subaccount.
+            /// Field 1: `root_account_id`
+            pub root_account_id: u64,
+            /// Public ID of the account that receives the transfer: a subaccount, or the
+            /// main account itself. Always set.
             ///
-            /// Field 2: `subaccount_public_id`
-            pub subaccount_public_id: &'a str,
+            /// Field 2: `account_id`
+            pub account_id: u64,
             /// Destination smart-account address resolved by the server.
             ///
             /// Field 3: `smart_account_address`
@@ -9504,20 +9528,16 @@ pub mod __buffa {
                     1u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
+                            ::buffa::encoding::WireType::Fixed64,
                         )?;
-                        view.root_account_public_id = ::buffa::types::borrow_str(
-                            &mut cur,
-                        )?;
+                        view.root_account_id = ::buffa::types::decode_fixed64(&mut cur)?;
                     }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
+                            ::buffa::encoding::WireType::Fixed64,
                         )?;
-                        view.subaccount_public_id = ::buffa::types::borrow_str(
-                            &mut cur,
-                        )?;
+                        view.account_id = ::buffa::types::decode_fixed64(&mut cur)?;
                     }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -9557,8 +9577,8 @@ pub mod __buffa {
                 use ::buffa::alloc::string::ToString as _;
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::ResolvedDestination {
-                    root_account_public_id: self.root_account_public_id.to_string(),
-                    subaccount_public_id: self.subaccount_public_id.to_string(),
+                    root_account_id: self.root_account_id,
+                    account_id: self.account_id,
                     smart_account_address: self.smart_account_address.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
@@ -9574,19 +9594,11 @@ pub mod __buffa {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
-                if !self.root_account_public_id.is_empty() {
-                    size
-                        += 1u32
-                            + ::buffa::types::string_encoded_len(
-                                &self.root_account_public_id,
-                            ) as u32;
+                if self.root_account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
-                if !self.subaccount_public_id.is_empty() {
-                    size
-                        += 1u32
-                            + ::buffa::types::string_encoded_len(
-                                &self.subaccount_public_id,
-                            ) as u32;
+                if self.account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
                 if !self.smart_account_address.is_empty() {
                     size
@@ -9606,19 +9618,11 @@ pub mod __buffa {
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
-                if !self.root_account_public_id.is_empty() {
-                    ::buffa::types::put_string_field(
-                        1u32,
-                        &self.root_account_public_id,
-                        buf,
-                    );
+                if self.root_account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.root_account_id, buf);
                 }
-                if !self.subaccount_public_id.is_empty() {
-                    ::buffa::types::put_string_field(
-                        2u32,
-                        &self.subaccount_public_id,
-                        buf,
-                    );
+                if self.account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(2u32, self.account_id, buf);
                 }
                 if !self.smart_account_address.is_empty() {
                     ::buffa::types::put_string_field(
@@ -9648,22 +9652,18 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !::buffa::json_helpers::skip_if::is_empty_str(
-                    self.root_account_public_id,
-                ) {
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.root_account_id) {
                     __map
                         .serialize_entry(
-                            "rootAccountPublicId",
-                            self.root_account_public_id,
+                            "rootAccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.root_account_id),
                         )?;
                 }
-                if !::buffa::json_helpers::skip_if::is_empty_str(
-                    self.subaccount_public_id,
-                ) {
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.account_id) {
                     __map
                         .serialize_entry(
-                            "subaccountPublicId",
-                            self.subaccount_public_id,
+                            "accountId",
+                            &::buffa::json_helpers::ProtoJson(&self.account_id),
                         )?;
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(
@@ -9771,19 +9771,20 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Destination root account public id.
+            /// Public ID of the main account that owns the receiving account.
             ///
-            /// Field 1: `root_account_public_id`
+            /// Field 1: `root_account_id`
             #[must_use]
-            pub fn root_account_public_id(&self) -> &'_ str {
-                self.0.reborrow().root_account_public_id
+            pub fn root_account_id(&self) -> u64 {
+                self.0.reborrow().root_account_id
             }
-            /// Destination subaccount public id when the destination targets a subaccount.
+            /// Public ID of the account that receives the transfer: a subaccount, or the
+            /// main account itself. Always set.
             ///
-            /// Field 2: `subaccount_public_id`
+            /// Field 2: `account_id`
             #[must_use]
-            pub fn subaccount_public_id(&self) -> &'_ str {
-                self.0.reborrow().subaccount_public_id
+            pub fn account_id(&self) -> u64 {
+                self.0.reborrow().account_id
             }
             /// Destination smart-account address resolved by the server.
             ///
@@ -11723,7 +11724,9 @@ pub mod __buffa {
             pub destination: ::buffa::MessageFieldView<
                 super::super::__buffa::view::ResolvedDestinationView<'a>,
             >,
-            /// Why the leg caused its batch's refusal. Unset for every other leg.
+            /// Why the leg caused its batch's refusal: a code CreateInternalTransfer
+            /// refuses the same transfer with, such as INSUFFICIENT_FUNDS. The batch call
+            /// itself succeeds. Unset for every other leg.
             ///
             /// Field 11: `error_code`
             pub error_code: ::buffa::EnumValue<super::super::ErrorCode>,
@@ -12336,7 +12339,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().destination
             }
-            /// Why the leg caused its batch's refusal. Unset for every other leg.
+            /// Why the leg caused its batch's refusal: a code CreateInternalTransfer
+            /// refuses the same transfer with, such as INSUFFICIENT_FUNDS. The batch call
+            /// itself succeeds. Unset for every other leg.
             ///
             /// Field 11: `error_code`
             #[must_use]
@@ -13589,7 +13594,8 @@ pub mod __buffa {
             /// Optional 32-byte create fingerprint, computed as documented for
             /// GetInternalTransferBatchRequest.expected_request_hash. A different
             /// existing batch is refused with BATCH_REQUEST_HASH_MISMATCH and stays
-            /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED.
+            /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED, and so
+            /// does the key of a matching batch that still waits for its MFA proof.
             ///
             /// Field 2: `expected_request_hash`
             pub expected_request_hash: ::core::option::Option<&'a [u8]>,
@@ -13865,7 +13871,8 @@ pub mod __buffa {
             /// Optional 32-byte create fingerprint, computed as documented for
             /// GetInternalTransferBatchRequest.expected_request_hash. A different
             /// existing batch is refused with BATCH_REQUEST_HASH_MISMATCH and stays
-            /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED.
+            /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED, and so
+            /// does the key of a matching batch that still waits for its MFA proof.
             ///
             /// Field 2: `expected_request_hash`
             #[must_use]

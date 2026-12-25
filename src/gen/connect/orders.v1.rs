@@ -684,8 +684,12 @@ pub trait OrdersService: Send + Sync + 'static {
     > + Send;
     /// Set cancel-all-after (dead-man switch).
     /// Arms or disables automatic cancel-all if heartbeat is not refreshed before expiry.
-    /// When the switch fires, it follows the same cancellation rules as
-    /// CancelAllOrders for the same symbol and side scope. Without
+    /// Each API key has its own switch on an account, at most eight API keys per
+    /// account, and signed-in sessions share one separate switch. Arming,
+    /// refreshing or disabling one never changes another.
+    /// When a switch fires, it cancels the account's orders in its scope,
+    /// whichever API key or session placed them, under the same cancellation rules
+    /// as CancelAllOrders for the same symbol and side scope. Without
     /// `include_triggers`, it selects orders and ends the matching order lists
     /// that have not placed their pending member: a list whose working order it
     /// selects, and a list whose working order already filled. Closing those
@@ -724,7 +728,14 @@ pub trait OrdersService: Send + Sync + 'static {
     /// invalid_argument, and over REST that item alone is rejected with its own
     /// code. Otherwise each item is admitted or rejected on its own, never
     /// all-or-nothing: a rejected item, such as one with an unknown enum number,
-    /// does not stop the other items from being admitted.
+    /// does not stop the other items from being admitted. An admitted request
+    /// can still be refused as a whole when an item cannot be decided yet, for
+    /// example with ERROR_CODE_PAIR_BACKLOGGED while the service is busy: its
+    /// other items may already be in effect, so orders may have been placed.
+    /// Within 90 seconds of the first attempt, retry with the same request_id
+    /// and the same items to decide the rest and replay the others; after that,
+    /// read the orders back first. A new request_id, or the same one after the
+    /// 90 seconds, can place the decided orders a second time.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -822,7 +833,14 @@ pub trait OrdersService: Send + Sync + 'static {
     /// receive-window check. Once a request reaches admission, each item's
     /// cancellation is accepted or rejected on its own. An item naming an
     /// ended order is rejected with ERROR_CODE_ORDER_ALREADY_TERMINAL
-    /// or ERROR_CODE_ORDER_UNKNOWN as for CancelOrder.
+    /// or ERROR_CODE_ORDER_UNKNOWN as for CancelOrder. An admitted request can
+    /// still be refused as a whole when an item cannot be decided yet, for
+    /// example with ERROR_CODE_PAIR_BACKLOGGED or ERROR_CODE_CELL_BACKLOGGED
+    /// while the service is busy: its other items may already be in effect, so
+    /// orders may have been canceled. Within 90 seconds of the first attempt,
+    /// retry with the same request_id and the same items to decide the rest and
+    /// replay the others; after that, read the orders back first. A new
+    /// request_id, or the same one after the 90 seconds, runs every item again.
     /// Final state is confirmed via the order update stream or read path.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2570,9 +2588,12 @@ pub trait OrdersReadService: Send + Sync + 'static {
     > + Send;
     /// Retrieve terminal order history for an account.
     /// Supports optional subaccount, trigger, logical-order, symbol, side, status, and time-range filters with cursor pagination.
-    /// Without a start the list covers the whole order history, newest creation
-    /// time first, and its page tokens lead through all of it. With one, the
-    /// range is at most 31 days and its page tokens stay inside it.
+    /// The order that ended last comes first. Without a start the list covers the
+    /// whole order history, and its page tokens lead through all of it. With one,
+    /// the range is at most 31 days and its page tokens stay inside it.
+    /// An order with a filled quantity stays in the history. One that ended with a
+    /// cum_qty_scaled of zero stays for at least 90 days after its terminal_ts_ns.
+    /// It has no exact end after that: it can still be listed, or be gone.
     /// While the current state of an order on the page is temporarily unavailable, the call
     /// fails with a retryable UNAVAILABLE rather than returning a stale state; retry the
     /// same request.
@@ -2636,12 +2657,18 @@ pub trait OrdersReadService: Send + Sync + 'static {
     /// through_generation = order.lineage.generation, and no start or a time
     /// range of at most 31 days; a GetOrder execution cursor does not continue it.
     /// Recent accepted orders may wait briefly for read availability; retry UNAVAILABLE with the same lookup key.
-    /// The successor of a BatchReplaceOrders item refused when it applied reads
-    /// REJECTED with the refusal's code, at version 1, for 90 seconds from the
+    /// An order that ended with a cum_qty_scaled of zero is found for at least 90
+    /// days after its terminal_ts_ns. After that it can still be returned, or be
+    /// not found.
+    /// The successor of a BatchReplaceOrders item refused when it applied, or
+    /// left out because its order ended at its filled quantity
+    /// (ERROR_CODE_QTY_AT_OR_BELOW_FILLED), reads
+    /// REJECTED with that code, at version 1, for 90 seconds from the
     /// batch's acceptance: its order ID, batch_request_id, the batch's admission
     /// as its created time, and its own lineage at generation 1. It has no
     /// terminal time: the refusal's own time is its BatchReplaceItemReject's
-    /// eventTsNs on the trading WebSocket. It never existed as an order, so it
+    /// eventTsNs on the trading WebSocket, or the end of the order it would have
+    /// replaced. It never existed as an order, so it
     /// carries no order terms: its pair, side, type, time in force, self-trade
     /// prevention mode and fee asset are unset, and its price and quantities read
     /// 0 as placeholders. The client takes its terms from the batch it sent.

@@ -223,12 +223,14 @@ pub enum ErrorCode {
     /// takes no further supply, withdrawal or repay. Nothing moved. Final.
     /// FailedPrecondition.
     POSITION_REVISION_EXHAUSTED = 18i32,
-    /// The pool cannot take a request now: its current state is not known yet.
-    /// A repay of all is answered this too when what the account owes cannot
-    /// be sized up to the request's not_after: once that not_after has
-    /// passed, a new request with a nearer one can be sized. Nothing was
-    /// taken; the request stays alive until its not_after, and the same
-    /// request may be sent again. Unavailable.
+    /// Lending is unavailable for this account right now: the pool's current
+    /// state is not known yet, or lending is paused for the account while its
+    /// lending balances are checked. A repay of all is answered this too when
+    /// what the account owes cannot be sized up to the request's not_after:
+    /// once that not_after has passed, a new request with a nearer one can be
+    /// sized. Nothing was taken; the request stays alive until its not_after,
+    /// and the same request may be sent again later, not immediately.
+    /// Unavailable.
     POOL_UNAVAILABLE = 19i32,
     /// The free balance does not cover the supply, or the free part of the
     /// position does not cover the withdrawal, or a withdrawal of everything
@@ -309,6 +311,11 @@ pub enum ErrorCode {
     /// A copy of the open repay itself, under its own request_id and terms, is
     /// answered as that repay was. Unavailable.
     REPAY_ALREADY_OPEN = 35i32,
+    /// You owe this asset, and supplying this much of it would leave the
+    /// account below its initial margin, because a supplied balance counts for
+    /// less against the debt than free cash. Nothing was moved. Supply less, or
+    /// repay first. FailedPrecondition.
+    INSUFFICIENT_MARGIN = 36i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -410,6 +417,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::REPAY_ALREADY_OPEN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const RepayAlreadyOpen: Self = Self::REPAY_ALREADY_OPEN;
+    ///Idiomatic alias for [`Self::INSUFFICIENT_MARGIN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InsufficientMargin: Self = Self::INSUFFICIENT_MARGIN;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -538,6 +548,7 @@ impl ::buffa::Enumeration for ErrorCode {
             33i32 => ::core::option::Option::Some(Self::POOL_STATE_BEHIND),
             34i32 => ::core::option::Option::Some(Self::ACCOUNT_STATE_UNAVAILABLE),
             35i32 => ::core::option::Option::Some(Self::REPAY_ALREADY_OPEN),
+            36i32 => ::core::option::Option::Some(Self::INSUFFICIENT_MARGIN),
             _ => ::core::option::Option::None,
         }
     }
@@ -579,6 +590,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::POOL_STATE_BEHIND => "POOL_STATE_BEHIND",
             Self::ACCOUNT_STATE_UNAVAILABLE => "ACCOUNT_STATE_UNAVAILABLE",
             Self::REPAY_ALREADY_OPEN => "REPAY_ALREADY_OPEN",
+            Self::INSUFFICIENT_MARGIN => "INSUFFICIENT_MARGIN",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -648,6 +660,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "REPAY_ALREADY_OPEN" => {
                 ::core::option::Option::Some(Self::REPAY_ALREADY_OPEN)
             }
+            "INSUFFICIENT_MARGIN" => {
+                ::core::option::Option::Some(Self::INSUFFICIENT_MARGIN)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -686,6 +701,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::POOL_STATE_BEHIND,
             Self::ACCOUNT_STATE_UNAVAILABLE,
             Self::REPAY_ALREADY_OPEN,
+            Self::INSUFFICIENT_MARGIN,
         ]
     }
 }
@@ -1840,10 +1856,11 @@ pub enum LiquidationEndReason {
     /// loan-to-value, or a price move brought it there between sales, so the
     /// liquidation stopped.
     TARGET_MET = 1i32,
-    /// The account's owner added collateral, repaid or reduced risk enough to
-    /// bring its health back to 1 at prices no better than when the
-    /// liquidation started, so the liquidation stopped. A price recovery alone
-    /// does not end a liquidation.
+    /// If debt remains, the owner's deposit or repayment must raise health
+    /// from below 1 to at least 1 at prices no better than when liquidation
+    /// started. Health must still be at least 1 at close. A price recovery or
+    /// the return of lent assets alone does not qualify. If no debt remains,
+    /// the liquidation closes immediately.
     RESTORED_BY_USER = 2i32,
     /// The collateral was not sold on the market, because the liquidation was
     /// too large for the order book or made no progress for too long, so the
@@ -2673,7 +2690,8 @@ pub struct EmergencyFund {
     pub value_usd_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
     /// Version of the pool's figures the fund's figures are reconciled up to,
     /// as Pool.version: equal to it when both were read from the same state of
-    /// the pool. Compare for equality only.
+    /// the pool. While the pool is stopped, Pool.version is the stop's and
+    /// differs from it. Compare for equality only.
     ///
     /// Field 12: `pool_version`
     #[serde(
@@ -12510,6 +12528,10 @@ pub enum LendingCommand {
     SUPPLY = 1i32,
     /// A withdrawal from a pool.
     WITHDRAW = 2i32,
+    /// The client's Repay command: a repay of what the account borrowed from
+    /// a pool. A repay a liquidation makes from the sale of the account's
+    /// collateral is not a request of the account and never shows here.
+    REPAY_DEBT = 3i32,
 }
 impl LendingCommand {
     ///Idiomatic alias for [`Self::COMMAND_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -12521,6 +12543,9 @@ impl LendingCommand {
     ///Idiomatic alias for [`Self::WITHDRAW`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Withdraw: Self = Self::WITHDRAW;
+    ///Idiomatic alias for [`Self::REPAY_DEBT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RepayDebt: Self = Self::REPAY_DEBT;
 }
 impl ::core::default::Default for LendingCommand {
     fn default() -> Self {
@@ -12621,6 +12646,7 @@ impl ::buffa::Enumeration for LendingCommand {
             0i32 => ::core::option::Option::Some(Self::COMMAND_UNSPECIFIED),
             1i32 => ::core::option::Option::Some(Self::SUPPLY),
             2i32 => ::core::option::Option::Some(Self::WITHDRAW),
+            3i32 => ::core::option::Option::Some(Self::REPAY_DEBT),
             _ => ::core::option::Option::None,
         }
     }
@@ -12632,6 +12658,7 @@ impl ::buffa::Enumeration for LendingCommand {
             Self::COMMAND_UNSPECIFIED => "COMMAND_UNSPECIFIED",
             Self::SUPPLY => "SUPPLY",
             Self::WITHDRAW => "WITHDRAW",
+            Self::REPAY_DEBT => "REPAY_DEBT",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -12641,11 +12668,12 @@ impl ::buffa::Enumeration for LendingCommand {
             }
             "SUPPLY" => ::core::option::Option::Some(Self::SUPPLY),
             "WITHDRAW" => ::core::option::Option::Some(Self::WITHDRAW),
+            "REPAY_DEBT" => ::core::option::Option::Some(Self::REPAY_DEBT),
             _ => ::core::option::Option::None,
         }
     }
     fn values() -> &'static [Self] {
-        &[Self::COMMAND_UNSPECIFIED, Self::SUPPLY, Self::WITHDRAW]
+        &[Self::COMMAND_UNSPECIFIED, Self::SUPPLY, Self::WITHDRAW, Self::REPAY_DEBT]
     }
 }
 /// LendingRequestAnswer is what the request lookup can prove about a
@@ -13014,8 +13042,8 @@ pub enum LendingRequestResult {
     /// in the pool's queue. A queued supply is waiting to be priced and has
     /// yet to be booked.
     QUEUED = 2i32,
-    /// Booked in full (a supply) or paid in full (a withdrawal), for
-    /// settled_e18.
+    /// Booked in full (a supply), paid in full (a withdrawal) or taken by
+    /// the pool (a repay), for settled_e18.
     DONE = 3i32,
     /// A withdrawal whose queued rest was cancelled, after paying settled_e18.
     CANCELLED = 4i32,
@@ -13209,7 +13237,8 @@ pub enum PoolRefusal {
     /// The supply would give the account more of the pool's shares than one
     /// account may hold.
     SUPPLY_SHARES_LIMIT = 7i32,
-    /// The pool had too many operations in progress to take the supply.
+    /// The pool had too many operations in progress to take the request.
+    /// Nothing moved: send the intent again as a new request.
     POOL_BUSY = 8i32,
     /// The pool could not price its shares for the supply.
     SHARE_PRICE_UNAVAILABLE = 9i32,
@@ -13225,8 +13254,9 @@ pub enum PoolRefusal {
     /// The request named a position that has since been replaced. Nothing
     /// moved. Read the account and send a new request.
     POSITION_OUTDATED = 13i32,
-    /// The pool did not process the request and never will. Nothing moved. Send
-    /// the intent again as a new request.
+    /// The pool did not process the request and never will, or took a repay
+    /// and could not settle it. Nothing moved. Send the intent again as a new
+    /// request.
     NOT_PROCESSED = 14i32,
     /// The pool's queue was full: it already holds as many waiting withdrawals,
     /// or as many supplies waiting to be priced, as it takes. Nothing moved;
@@ -13235,6 +13265,16 @@ pub enum PoolRefusal {
     /// The full withdrawal could not be paid. The funds are supplied again
     /// and available to withdraw. To try again, send a new request.
     WITHDRAWAL_RESUPPLIED = 16i32,
+    /// The pool found nothing the account owes it to repay. Nothing moved.
+    /// Read what the account owes with the lending account read before
+    /// repaying again.
+    NOTHING_OWED = 17i32,
+    /// A repay of everything found the debt above what the request set aside
+    /// for it: the debt grew past it before the pool took the repay. Nothing
+    /// moved, and the whole amount set aside is free again. Send a new
+    /// request with a nearer not_after, which sets aside less interest, or
+    /// repay an amount instead.
+    REPAY_ALL_NOT_COVERED = 18i32,
 }
 impl PoolRefusal {
     ///Idiomatic alias for [`Self::POOL_REFUSAL_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -13288,6 +13328,12 @@ impl PoolRefusal {
     ///Idiomatic alias for [`Self::WITHDRAWAL_RESUPPLIED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const WithdrawalResupplied: Self = Self::WITHDRAWAL_RESUPPLIED;
+    ///Idiomatic alias for [`Self::NOTHING_OWED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NothingOwed: Self = Self::NOTHING_OWED;
+    ///Idiomatic alias for [`Self::REPAY_ALL_NOT_COVERED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RepayAllNotCovered: Self = Self::REPAY_ALL_NOT_COVERED;
 }
 impl ::core::default::Default for PoolRefusal {
     fn default() -> Self {
@@ -13400,6 +13446,8 @@ impl ::buffa::Enumeration for PoolRefusal {
             14i32 => ::core::option::Option::Some(Self::NOT_PROCESSED),
             15i32 => ::core::option::Option::Some(Self::POOL_QUEUE_FULL),
             16i32 => ::core::option::Option::Some(Self::WITHDRAWAL_RESUPPLIED),
+            17i32 => ::core::option::Option::Some(Self::NOTHING_OWED),
+            18i32 => ::core::option::Option::Some(Self::REPAY_ALL_NOT_COVERED),
             _ => ::core::option::Option::None,
         }
     }
@@ -13425,6 +13473,8 @@ impl ::buffa::Enumeration for PoolRefusal {
             Self::NOT_PROCESSED => "NOT_PROCESSED",
             Self::POOL_QUEUE_FULL => "POOL_QUEUE_FULL",
             Self::WITHDRAWAL_RESUPPLIED => "WITHDRAWAL_RESUPPLIED",
+            Self::NOTHING_OWED => "NOTHING_OWED",
+            Self::REPAY_ALL_NOT_COVERED => "REPAY_ALL_NOT_COVERED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -13466,6 +13516,10 @@ impl ::buffa::Enumeration for PoolRefusal {
             "WITHDRAWAL_RESUPPLIED" => {
                 ::core::option::Option::Some(Self::WITHDRAWAL_RESUPPLIED)
             }
+            "NOTHING_OWED" => ::core::option::Option::Some(Self::NOTHING_OWED),
+            "REPAY_ALL_NOT_COVERED" => {
+                ::core::option::Option::Some(Self::REPAY_ALL_NOT_COVERED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -13488,6 +13542,8 @@ impl ::buffa::Enumeration for PoolRefusal {
             Self::NOT_PROCESSED,
             Self::POOL_QUEUE_FULL,
             Self::WITHDRAWAL_RESUPPLIED,
+            Self::NOTHING_OWED,
+            Self::REPAY_ALL_NOT_COVERED,
         ]
     }
 }
@@ -13664,6 +13720,172 @@ impl ::buffa::Enumeration for HealthStatus {
             Self::NO_DEBT,
             Self::PRICE_UNAVAILABLE,
             Self::HEALTH_UNAVAILABLE,
+        ]
+    }
+}
+/// LiquidationStatus says whether a liquidation of the account is open.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum LiquidationStatus {
+    /// Not set.
+    LIQUIDATION_STATUS_UNSPECIFIED = 0i32,
+    /// A liquidation of the account is open. `liquidation` is set.
+    LIQUIDATING = 1i32,
+    /// No liquidation of the account is open at the time of the positions in
+    /// the same answer. `liquidation` is unset.
+    NOT_LIQUIDATING = 2i32,
+    /// Whether a liquidation of the account is open cannot be stated right
+    /// now. It does not say that none is open. `liquidation` is unset. The
+    /// rest of the answer stands. Read again after a second.
+    LIQUIDATION_UNAVAILABLE = 3i32,
+}
+impl LiquidationStatus {
+    ///Idiomatic alias for [`Self::LIQUIDATION_STATUS_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LiquidationStatusUnspecified: Self = Self::LIQUIDATION_STATUS_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::LIQUIDATING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Liquidating: Self = Self::LIQUIDATING;
+    ///Idiomatic alias for [`Self::NOT_LIQUIDATING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NotLiquidating: Self = Self::NOT_LIQUIDATING;
+    ///Idiomatic alias for [`Self::LIQUIDATION_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LiquidationUnavailable: Self = Self::LIQUIDATION_UNAVAILABLE;
+}
+impl ::core::default::Default for LiquidationStatus {
+    fn default() -> Self {
+        Self::LIQUIDATION_STATUS_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for LiquidationStatus {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for LiquidationStatus {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = LiquidationStatus;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ", stringify!(LiquidationStatus)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<LiquidationStatus, E> {
+                <LiquidationStatus as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<LiquidationStatus, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <LiquidationStatus as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<LiquidationStatus, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <LiquidationStatus as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<LiquidationStatus, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LiquidationStatus {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for LiquidationStatus {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::LIQUIDATION_STATUS_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::LIQUIDATING),
+            2i32 => ::core::option::Option::Some(Self::NOT_LIQUIDATING),
+            3i32 => ::core::option::Option::Some(Self::LIQUIDATION_UNAVAILABLE),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::LIQUIDATION_STATUS_UNSPECIFIED => "LIQUIDATION_STATUS_UNSPECIFIED",
+            Self::LIQUIDATING => "LIQUIDATING",
+            Self::NOT_LIQUIDATING => "NOT_LIQUIDATING",
+            Self::LIQUIDATION_UNAVAILABLE => "LIQUIDATION_UNAVAILABLE",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "LIQUIDATION_STATUS_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::LIQUIDATION_STATUS_UNSPECIFIED)
+            }
+            "LIQUIDATING" => ::core::option::Option::Some(Self::LIQUIDATING),
+            "NOT_LIQUIDATING" => ::core::option::Option::Some(Self::NOT_LIQUIDATING),
+            "LIQUIDATION_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::LIQUIDATION_UNAVAILABLE)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::LIQUIDATION_STATUS_UNSPECIFIED,
+            Self::LIQUIDATING,
+            Self::NOT_LIQUIDATING,
+            Self::LIQUIDATION_UNAVAILABLE,
         ]
     }
 }
@@ -14133,8 +14355,9 @@ pub const __POOL_COVERING_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buf
     from_json: ::buffa::type_registry::any_from_json::<PoolCovering>,
     is_wkt: false,
 };
-/// Pool is one lending pool, its figures read together from one state of the
-/// pool, which version names. Amounts are in units of the pool's asset × 10^18.
+/// Pool is one lending pool read at one state of the pool, which version
+/// names. Its figures are read together from that state or, when the pool has
+/// stopped, from its last state before the stop. Amounts are in units of the pool's asset × 10^18.
 /// Rates and ratios are decimal strings in percent, for example "4.5" for
 /// 4.5%. Fields may be added; clients ignore the ones they do not know.
 #[derive(Clone, PartialEq, Default)]
@@ -14352,10 +14575,14 @@ pub struct Pool {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub covering: ::buffa::MessageField<PoolCovering>,
-    /// Opaque version of the pool's figures, at most 64 characters: every
-    /// figure of this pool was read at it, the caps and the curve included. Two
-    /// reads of the pool with the same version carry the same figures. Compare
-    /// for equality only: a version says nothing about which read is the later.
+    /// Opaque version of this read of the pool, at most 64 characters: its
+    /// status and every figure of this pool were read at it, the caps and the
+    /// curve included. Two reads of the pool with the same version carry the
+    /// same status and figures. A pool that has stopped is read at the stop,
+    /// DISABLED, with the figures of its last state before it: its version is
+    /// the stop's, not the one those figures had while the pool was open.
+    /// Compare for equality only: a version says nothing about which read is
+    /// the later.
     ///
     /// Field 21: `version`
     #[serde(
@@ -16604,7 +16831,7 @@ pub struct LendingRequestTerms {
     )]
     pub command: ::buffa::EnumValue<LendingCommand>,
     /// The amount, in whole units of the asset scaled by 10^18. Absent for a
-    /// withdrawal of everything.
+    /// withdrawal or a repay of everything.
     ///
     /// Field 4: `amount_e18`
     #[serde(
@@ -16613,7 +16840,8 @@ pub struct LendingRequestTerms {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub amount_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
-    /// A withdrawal of everything the position held free.
+    /// A withdrawal of everything the position held free, or a repay of
+    /// everything the account owed the pool.
     ///
     /// Field 5: `all`
     #[serde(
@@ -16631,7 +16859,8 @@ pub struct LendingRequestTerms {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub not_after: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// A withdrawal's expected_position_revision, when it had one.
+    /// A withdrawal's expected_position_revision, when it had one. Absent for
+    /// a supply and a repay.
     ///
     /// Field 7: `expected_position_revision`
     #[serde(
@@ -16935,7 +17164,12 @@ pub struct LendingRequest {
     pub result: ::buffa::EnumValue<LendingRequestResult>,
     /// What the request has booked or paid so far, in whole units of the
     /// asset scaled by 10^18: the supply booked with DONE, the withdrawal paid
-    /// with QUEUED, DONE or CANCELLED. Absent otherwise.
+    /// with QUEUED, DONE or CANCELLED, and the repay taken with DONE: what the
+    /// pool took, interest first and then principal. For a repay of everything
+    /// it is the amount really taken, the whole debt when the pool took it,
+    /// which can be less than the request set aside; the rest is back in the
+    /// free balance. Read what the account still owes with the lending account
+    /// read. Absent otherwise.
     ///
     /// Field 5: `settled_e18`
     #[serde(
@@ -18470,8 +18704,10 @@ pub struct LendingPosition {
         super::super::polyester::r#type::v1::U128,
     >,
     /// Version of the pool's figures this row was valued on, as Pool.version:
-    /// equal to it when both were read from the same state of the pool.
-    /// Compare for equality only.
+    /// equal to it when both were read from the same state of the pool. While
+    /// the pool is stopped, the row is valued on its last figures and
+    /// Pool.version is the stop's, so the two differ. Compare for equality
+    /// only.
     ///
     /// Field 9: `pool_version`
     #[serde(
@@ -18954,6 +19190,267 @@ pub const __LENDING_ACCOUNT_HEALTH_JSON_ANY: ::buffa::type_registry::JsonAnyEntr
     from_json: ::buffa::type_registry::any_from_json::<LendingAccountHealth>,
     is_wkt: false,
 };
+/// AccountLiquidation is one liquidation of the account: the venue sells
+/// what the account holds to repay what it owes, in steps, until the
+/// account is back at its target or the liquidation ends another way.
+///
+/// While a liquidation is open the account takes no new order, no change to
+/// an order and no new trigger, supplies nothing to a pool, and moves no
+/// funds out of Trading. Its owner can still:
+///
+/// - repay, from the account's own balance. What the liquidation's sales
+///   have brought in is kept for the liquidation's own repayment, and a
+///   repay cannot spend it;
+/// - add funds to Trading, by a deposit or a transfer in;
+/// - withdraw what the account supplied to a pool, which returns to its
+///   Trading balance.
+///
+/// `LiquidationEndReason` says how a liquidation can end.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct AccountLiquidation {
+    /// Public identifier of the liquidation's receipt: the one
+    /// ListLiquidationReceipts and GetLiquidationReceipt answer with once the
+    /// liquidation has ended. Share it to point at this liquidation. Unset for
+    /// the first moments of an open liquidation, until its receipt is
+    /// recorded, and while receipts cannot be read: read again after a second.
+    ///
+    /// Field 1: `receipt_id`
+    #[serde(
+        rename = "receiptId",
+        alias = "receipt_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub receipt_id: ::core::option::Option<u64>,
+    /// When the liquidation started.
+    ///
+    /// Field 2: `started_at`
+    #[serde(
+        rename = "startedAt",
+        alias = "started_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub started_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// When it ended. Unset while it is open: a liquidation is still open
+    /// when `ended_at` is unset, whatever `end_reason` says.
+    ///
+    /// Field 3: `ended_at`
+    #[serde(
+        rename = "endedAt",
+        alias = "ended_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub ended_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Why it ended. `END_REASON_UNSPECIFIED` while it is open, and on an
+    /// ended liquidation whose reason this version of the API does not name.
+    ///
+    /// Field 4: `end_reason`
+    #[serde(
+        rename = "endReason",
+        alias = "end_reason",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub end_reason: ::buffa::EnumValue<LiquidationEndReason>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for AccountLiquidation {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("AccountLiquidation")
+            .field("receipt_id", &self.receipt_id)
+            .field("started_at", &self.started_at)
+            .field("ended_at", &self.ended_at)
+            .field("end_reason", &self.end_reason)
+            .finish()
+    }
+}
+impl AccountLiquidation {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.AccountLiquidation";
+}
+impl AccountLiquidation {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::receipt_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_receipt_id(mut self, value: u64) -> Self {
+        self.receipt_id = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(AccountLiquidation);
+impl ::buffa::MessageName for AccountLiquidation {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "AccountLiquidation";
+    const FULL_NAME: &'static str = "lending.v1.AccountLiquidation";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.AccountLiquidation";
+}
+impl ::buffa::Message for AccountLiquidation {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.receipt_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.started_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.started_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.ended_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.ended_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.end_reason.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.receipt_id {
+            ::buffa::types::put_fixed64_field(1u32, v, buf);
+        }
+        if self.started_at.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.started_at.write_to(__cache, buf);
+        }
+        if self.ended_at.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.ended_at.write_to(__cache, buf);
+        }
+        {
+            let val = self.end_reason.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(4u32, val, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.receipt_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.started_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.ended_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.end_reason = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.receipt_id = ::core::option::Option::None;
+        self.started_at = ::buffa::MessageField::none();
+        self.ended_at = ::buffa::MessageField::none();
+        self.end_reason = ::buffa::EnumValue::from(0);
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for AccountLiquidation {
+    const PROTO_FQN: &'static str = "lending.v1.AccountLiquidation";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for AccountLiquidation {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __ACCOUNT_LIQUIDATION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.AccountLiquidation",
+    to_json: ::buffa::type_registry::any_to_json::<AccountLiquidation>,
+    from_json: ::buffa::type_registry::any_from_json::<AccountLiquidation>,
+    is_wkt: false,
+};
 /// GetLendingAccountRequest names the account whose lending side to read.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -19099,6 +19596,10 @@ pub const __GET_LENDING_ACCOUNT_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAn
 /// the others. `health` is of the account's last valuation, at
 /// `health.valued_at`, which can be about a second before the positions. It
 /// carries no balance: read balances with the balance API.
+///
+/// The private lending account stream sends a `liquidation` hint when a
+/// liquidation of the account opens, takes a step or ends: read the account
+/// again on each.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -19145,6 +19646,41 @@ pub struct GetLendingAccountResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub health: ::buffa::MessageField<LendingAccountHealth>,
+    /// Whether a liquidation of the account is open. A status other than
+    /// `LIQUIDATING` or `NOT_LIQUIDATING` never fails the read, and never
+    /// means that none is open.
+    ///
+    /// Field 5: `liquidation_status`
+    #[serde(
+        rename = "liquidationStatus",
+        alias = "liquidation_status",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub liquidation_status: ::buffa::EnumValue<LiquidationStatus>,
+    /// The open liquidation. Set only when `liquidation_status` is
+    /// `LIQUIDATING`. Its `ended_at` is unset and its `end_reason` is
+    /// `END_REASON_UNSPECIFIED`.
+    ///
+    /// Field 6: `liquidation`
+    #[serde(
+        rename = "liquidation",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub liquidation: ::buffa::MessageField<AccountLiquidation>,
+    /// The account's last liquidation that has ended, with when and why it
+    /// ended: after a liquidation, this says plainly that it is over. Unset
+    /// when no liquidation of the account has ended, and while receipts
+    /// cannot be read, whatever `liquidation_status` says. Its receipt is the
+    /// one GetLiquidationReceipt answers for its `receipt_id`.
+    ///
+    /// Field 7: `last_liquidation`
+    #[serde(
+        rename = "lastLiquidation",
+        alias = "last_liquidation",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub last_liquidation: ::buffa::MessageField<AccountLiquidation>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -19156,6 +19692,9 @@ impl ::core::fmt::Debug for GetLendingAccountResponse {
             .field("positions", &self.positions)
             .field("health_status", &self.health_status)
             .field("health", &self.health)
+            .field("liquidation_status", &self.liquidation_status)
+            .field("liquidation", &self.liquidation)
+            .field("last_liquidation", &self.last_liquidation)
             .finish()
     }
 }
@@ -19209,6 +19748,28 @@ impl ::buffa::Message for GetLendingAccountResponse {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        {
+            let val = self.liquidation_status.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.liquidation.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.liquidation.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.last_liquidation.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.last_liquidation.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -19235,6 +19796,20 @@ impl ::buffa::Message for GetLendingAccountResponse {
         if self.health.is_set() {
             ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
             self.health.write_to(__cache, buf);
+        }
+        {
+            let val = self.liquidation_status.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(5u32, val, buf);
+            }
+        }
+        if self.liquidation.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.liquidation.write_to(__cache, buf);
+        }
+        if self.last_liquidation.is_set() {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            self.last_liquidation.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -19285,6 +19860,37 @@ impl ::buffa::Message for GetLendingAccountResponse {
                     ctx,
                 )?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.liquidation_status = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.liquidation.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.last_liquidation.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -19297,6 +19903,9 @@ impl ::buffa::Message for GetLendingAccountResponse {
         self.positions.clear();
         self.health_status = ::buffa::EnumValue::from(0);
         self.health = ::buffa::MessageField::none();
+        self.liquidation_status = ::buffa::EnumValue::from(0);
+        self.liquidation = ::buffa::MessageField::none();
+        self.last_liquidation = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -19383,7 +19992,10 @@ pub struct SupplyRequest {
     /// starting with "yr:", which is reserved. It names one request of the
     /// account for ever, across every pool and every command: never use one
     /// twice. Send a copy of a request under the same request_id and the same
-    /// terms, not_after included: a copy never takes effect twice.
+    /// terms, not_after included: a copy never takes effect twice. A supply
+    /// refused INSUFFICIENT_MARGIN had no effect and leaves the request_id free
+    /// to send again with the same terms until not_after, for example once the
+    /// account has more margin.
     ///
     /// Field 5: `request_id`
     #[serde(
@@ -21379,15 +21991,15 @@ pub mod repay_request {
     pub use super::__buffa::view::oneof::repay_request::Amount as AmountView;
 }
 /// RepayResponse says the repay was taken. What it sets aside leaves the
-/// free balance at once; the pool's outcome follows. Read what the account
-/// still owes with the lending account read.
+/// free balance at once; the pool's outcome follows, and the request lookup
+/// reads it. Read what the account still owes with the lending account read.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct RepayResponse {
     /// Public ID of this request, one per request taken. Unique within the
-    /// account only. Under another account, the caller's own included, it
-    /// names no request.
+    /// account only: read the request with it, naming the same account. Under
+    /// another account, the caller's own included, it names no request.
     ///
     /// Field 1: `lending_request_id`
     #[serde(
@@ -21723,9 +22335,15 @@ pub struct LendingSettings {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub margin_enabled: bool,
-    /// Highest borrow APR the account's orders accept by default, in percent,
+    /// Highest borrow APR the account accepts when it places an order, in percent,
     /// as a decimal string from 0 to 9999.9999999 inclusive with at most 7
-    /// decimal places, no sign and no exponent, for example "12.5". An order's own limit overrides it.
+    /// decimal places, no sign and no exponent, for example "12.5".
+    /// The limit is compared with the pool's estimated APR when an order that
+    /// would borrow is placed, and only then: an order above it is refused with
+    /// orders.v1 ERROR_CODE_BORROW_APR_ABOVE_LIMIT. Until a fresh pool APR
+    /// arrives, the estimate can be above the actual APR.
+    /// The limit is not a cap on what an open order or a debt pays later: each
+    /// pays the pool's current APR, also when that has risen above the limit.
     /// Whatever the mask names, at most 12 characters, the longest valid value.
     ///
     /// Field 2: `max_borrow_apr_percent`
@@ -24405,7 +25023,8 @@ pub mod __buffa {
             >,
             /// Version of the pool's figures the fund's figures are reconciled up to,
             /// as Pool.version: equal to it when both were read from the same state of
-            /// the pool. Compare for equality only.
+            /// the pool. While the pool is stopped, Pool.version is the stop's and
+            /// differs from it. Compare for equality only.
             ///
             /// Field 12: `pool_version`
             pub pool_version: &'a str,
@@ -25196,7 +25815,8 @@ pub mod __buffa {
             }
             /// Version of the pool's figures the fund's figures are reconciled up to,
             /// as Pool.version: equal to it when both were read from the same state of
-            /// the pool. Compare for equality only.
+            /// the pool. While the pool is stopped, Pool.version is the stop's and
+            /// differs from it. Compare for equality only.
             ///
             /// Field 12: `pool_version`
             #[must_use]
@@ -44124,8 +44744,9 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// Pool is one lending pool, its figures read together from one state of the
-        /// pool, which version names. Amounts are in units of the pool's asset × 10^18.
+        /// Pool is one lending pool read at one state of the pool, which version
+        /// names. Its figures are read together from that state or, when the pool has
+        /// stopped, from its last state before the stop. Amounts are in units of the pool's asset × 10^18.
         /// Rates and ratios are decimal strings in percent, for example "4.5" for
         /// 4.5%. Fields may be added; clients ignore the ones they do not know.
         #[derive(Clone, Debug, Default)]
@@ -44265,10 +44886,14 @@ pub mod __buffa {
             pub covering: ::buffa::MessageFieldView<
                 super::super::__buffa::view::PoolCoveringView<'a>,
             >,
-            /// Opaque version of the pool's figures, at most 64 characters: every
-            /// figure of this pool was read at it, the caps and the curve included. Two
-            /// reads of the pool with the same version carry the same figures. Compare
-            /// for equality only: a version says nothing about which read is the later.
+            /// Opaque version of this read of the pool, at most 64 characters: its
+            /// status and every figure of this pool were read at it, the caps and the
+            /// curve included. Two reads of the pool with the same version carry the
+            /// same status and figures. A pool that has stopped is read at the stop,
+            /// DISABLED, with the figures of its last state before it: its version is
+            /// the stop's, not the one those figures had while the pool was open.
+            /// Compare for equality only: a version says nothing about which read is
+            /// the later.
             ///
             /// Field 21: `version`
             pub version: &'a str,
@@ -45688,10 +46313,14 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().covering
             }
-            /// Opaque version of the pool's figures, at most 64 characters: every
-            /// figure of this pool was read at it, the caps and the curve included. Two
-            /// reads of the pool with the same version carry the same figures. Compare
-            /// for equality only: a version says nothing about which read is the later.
+            /// Opaque version of this read of the pool, at most 64 characters: its
+            /// status and every figure of this pool were read at it, the caps and the
+            /// curve included. Two reads of the pool with the same version carry the
+            /// same status and figures. A pool that has stopped is read at the stop,
+            /// DISABLED, with the figures of its last state before it: its version is
+            /// the stop's, not the one those figures had while the pool was open.
+            /// Compare for equality only: a version says nothing about which read is
+            /// the later.
             ///
             /// Field 21: `version`
             #[must_use]
@@ -48927,7 +49556,7 @@ pub mod __buffa {
             /// Field 3: `command`
             pub command: ::buffa::EnumValue<super::super::LendingCommand>,
             /// The amount, in whole units of the asset scaled by 10^18. Absent for a
-            /// withdrawal of everything.
+            /// withdrawal or a repay of everything.
             ///
             /// Field 4: `amount_e18`
             pub amount_e18: ::buffa::MessageFieldView<
@@ -48935,7 +49564,8 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// A withdrawal of everything the position held free.
+            /// A withdrawal of everything the position held free, or a repay of
+            /// everything the account owed the pool.
             ///
             /// Field 5: `all`
             pub all: bool,
@@ -48945,7 +49575,8 @@ pub mod __buffa {
             pub not_after: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// A withdrawal's expected_position_revision, when it had one.
+            /// A withdrawal's expected_position_revision, when it had one. Absent for
+            /// a supply and a repay.
             ///
             /// Field 7: `expected_position_revision`
             pub expected_position_revision: ::core::option::Option<u64>,
@@ -49406,7 +50037,7 @@ pub mod __buffa {
                 self.0.reborrow().command
             }
             /// The amount, in whole units of the asset scaled by 10^18. Absent for a
-            /// withdrawal of everything.
+            /// withdrawal or a repay of everything.
             ///
             /// Field 4: `amount_e18`
             #[must_use]
@@ -49419,7 +50050,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().amount_e18
             }
-            /// A withdrawal of everything the position held free.
+            /// A withdrawal of everything the position held free, or a repay of
+            /// everything the account owed the pool.
             ///
             /// Field 5: `all`
             #[must_use]
@@ -49437,7 +50069,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().not_after
             }
-            /// A withdrawal's expected_position_revision, when it had one.
+            /// A withdrawal's expected_position_revision, when it had one. Absent for
+            /// a supply and a repay.
             ///
             /// Field 7: `expected_position_revision`
             #[must_use]
@@ -49503,7 +50136,12 @@ pub mod __buffa {
             pub result: ::buffa::EnumValue<super::super::LendingRequestResult>,
             /// What the request has booked or paid so far, in whole units of the
             /// asset scaled by 10^18: the supply booked with DONE, the withdrawal paid
-            /// with QUEUED, DONE or CANCELLED. Absent otherwise.
+            /// with QUEUED, DONE or CANCELLED, and the repay taken with DONE: what the
+            /// pool took, interest first and then principal. For a repay of everything
+            /// it is the amount really taken, the whole debt when the pool took it,
+            /// which can be less than the request set aside; the rest is back in the
+            /// free balance. Read what the account still owes with the lending account
+            /// read. Absent otherwise.
             ///
             /// Field 5: `settled_e18`
             pub settled_e18: ::buffa::MessageFieldView<
@@ -50138,7 +50776,12 @@ pub mod __buffa {
             }
             /// What the request has booked or paid so far, in whole units of the
             /// asset scaled by 10^18: the supply booked with DONE, the withdrawal paid
-            /// with QUEUED, DONE or CANCELLED. Absent otherwise.
+            /// with QUEUED, DONE or CANCELLED, and the repay taken with DONE: what the
+            /// pool took, interest first and then principal. For a repay of everything
+            /// it is the amount really taken, the whole debt when the pool took it,
+            /// which can be less than the request set aside; the rest is back in the
+            /// free balance. Read what the account still owes with the lending account
+            /// read. Absent otherwise.
             ///
             /// Field 5: `settled_e18`
             #[must_use]
@@ -52172,8 +52815,10 @@ pub mod __buffa {
                 >,
             >,
             /// Version of the pool's figures this row was valued on, as Pool.version:
-            /// equal to it when both were read from the same state of the pool.
-            /// Compare for equality only.
+            /// equal to it when both were read from the same state of the pool. While
+            /// the pool is stopped, the row is valued on its last figures and
+            /// Pool.version is the stop's, so the two differ. Compare for equality
+            /// only.
             ///
             /// Field 9: `pool_version`
             pub pool_version: &'a str,
@@ -52890,8 +53535,10 @@ pub mod __buffa {
                 &self.0.reborrow().borrowed_unbooked_e18
             }
             /// Version of the pool's figures this row was valued on, as Pool.version:
-            /// equal to it when both were read from the same state of the pool.
-            /// Compare for equality only.
+            /// equal to it when both were read from the same state of the pool. While
+            /// the pool is stopped, the row is valued on its last figures and
+            /// Pool.version is the stop's, so the two differ. Compare for equality
+            /// only.
             ///
             /// Field 9: `pool_version`
             #[must_use]
@@ -53290,6 +53937,491 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// AccountLiquidation is one liquidation of the account: the venue sells
+        /// what the account holds to repay what it owes, in steps, until the
+        /// account is back at its target or the liquidation ends another way.
+        ///
+        /// While a liquidation is open the account takes no new order, no change to
+        /// an order and no new trigger, supplies nothing to a pool, and moves no
+        /// funds out of Trading. Its owner can still:
+        ///
+        /// - repay, from the account's own balance. What the liquidation's sales
+        ///   have brought in is kept for the liquidation's own repayment, and a
+        ///   repay cannot spend it;
+        /// - add funds to Trading, by a deposit or a transfer in;
+        /// - withdraw what the account supplied to a pool, which returns to its
+        ///   Trading balance.
+        ///
+        /// `LiquidationEndReason` says how a liquidation can end.
+        #[derive(Clone, Debug, Default)]
+        pub struct AccountLiquidationView<'a> {
+            /// Public identifier of the liquidation's receipt: the one
+            /// ListLiquidationReceipts and GetLiquidationReceipt answer with once the
+            /// liquidation has ended. Share it to point at this liquidation. Unset for
+            /// the first moments of an open liquidation, until its receipt is
+            /// recorded, and while receipts cannot be read: read again after a second.
+            ///
+            /// Field 1: `receipt_id`
+            pub receipt_id: ::core::option::Option<u64>,
+            /// When the liquidation started.
+            ///
+            /// Field 2: `started_at`
+            pub started_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// When it ended. Unset while it is open: a liquidation is still open
+            /// when `ended_at` is unset, whatever `end_reason` says.
+            ///
+            /// Field 3: `ended_at`
+            pub ended_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Why it ended. `END_REASON_UNSPECIFIED` while it is open, and on an
+            /// ended liquidation whose reason this version of the API does not name.
+            ///
+            /// Field 4: `end_reason`
+            pub end_reason: ::buffa::EnumValue<super::super::LiquidationEndReason>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for AccountLiquidationView<'a> {
+            type Owned = super::super::AccountLiquidation;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.receipt_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.started_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.started_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.ended_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.ended_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.end_reason = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::AccountLiquidation,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::AccountLiquidation,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::AccountLiquidation {
+                    receipt_id: self.receipt_id,
+                    started_at: match self.started_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    ended_at: match self.ended_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    end_reason: self.end_reason,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for AccountLiquidationView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.receipt_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.started_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.started_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.ended_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.ended_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.end_reason.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.receipt_id {
+                    ::buffa::types::put_fixed64_field(1u32, v, buf);
+                }
+                if self.started_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.started_at.write_to(__cache, buf);
+                }
+                if self.ended_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.ended_at.write_to(__cache, buf);
+                }
+                {
+                    let val = self.end_reason.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(4u32, val, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for AccountLiquidationView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.receipt_id {
+                    __map
+                        .serialize_entry(
+                            "receiptId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .started_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("startedAt", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.ended_at.as_option()
+                    {
+                        __map.serialize_entry("endedAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.end_reason,
+                ) {
+                    __map.serialize_entry("endReason", &self.end_reason)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for AccountLiquidationView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "AccountLiquidation";
+            const FULL_NAME: &'static str = "lending.v1.AccountLiquidation";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.AccountLiquidation";
+        }
+        ::buffa::impl_default_view_instance!(AccountLiquidationView);
+        ::buffa::impl_view_reborrow!(AccountLiquidationView);
+        /** Self-contained, `'static` owned view of a `AccountLiquidation` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`AccountLiquidationView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`AccountLiquidationView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct AccountLiquidationOwnedView(
+            ::buffa::OwnedView<AccountLiquidationView<'static>>,
+        );
+        impl AccountLiquidationOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AccountLiquidationOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AccountLiquidationOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::AccountLiquidation,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AccountLiquidationOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`AccountLiquidationView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &AccountLiquidationView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::AccountLiquidation,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public identifier of the liquidation's receipt: the one
+            /// ListLiquidationReceipts and GetLiquidationReceipt answer with once the
+            /// liquidation has ended. Share it to point at this liquidation. Unset for
+            /// the first moments of an open liquidation, until its receipt is
+            /// recorded, and while receipts cannot be read: read again after a second.
+            ///
+            /// Field 1: `receipt_id`
+            #[must_use]
+            pub fn receipt_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().receipt_id
+            }
+            /// When the liquidation started.
+            ///
+            /// Field 2: `started_at`
+            #[must_use]
+            pub fn started_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().started_at
+            }
+            /// When it ended. Unset while it is open: a liquidation is still open
+            /// when `ended_at` is unset, whatever `end_reason` says.
+            ///
+            /// Field 3: `ended_at`
+            #[must_use]
+            pub fn ended_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().ended_at
+            }
+            /// Why it ended. `END_REASON_UNSPECIFIED` while it is open, and on an
+            /// ended liquidation whose reason this version of the API does not name.
+            ///
+            /// Field 4: `end_reason`
+            #[must_use]
+            pub fn end_reason(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::LiquidationEndReason> {
+                self.0.reborrow().end_reason
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<AccountLiquidationView<'static>>>
+        for AccountLiquidationOwnedView {
+            fn from(inner: ::buffa::OwnedView<AccountLiquidationView<'static>>) -> Self {
+                AccountLiquidationOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<AccountLiquidationOwnedView>
+        for ::buffa::OwnedView<AccountLiquidationView<'static>> {
+            fn from(wrapper: AccountLiquidationOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<AccountLiquidationView<'static>>>
+        for AccountLiquidationOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<AccountLiquidationView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::AccountLiquidation {
+            type View<'a> = AccountLiquidationView<'a>;
+            type ViewHandle = AccountLiquidationOwnedView;
+        }
+        impl ::serde::Serialize for AccountLiquidationOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// GetLendingAccountRequest names the account whose lending side to read.
         #[derive(Clone, Debug, Default)]
         pub struct GetLendingAccountRequestView<'a> {
@@ -53577,6 +54709,10 @@ pub mod __buffa {
         /// the others. `health` is of the account's last valuation, at
         /// `health.valued_at`, which can be about a second before the positions. It
         /// carries no balance: read balances with the balance API.
+        ///
+        /// The private lending account stream sends a `liquidation` hint when a
+        /// liquidation of the account opens, takes a step or ends: read the account
+        /// again on each.
         #[derive(Clone, Debug, Default)]
         pub struct GetLendingAccountResponseView<'a> {
             /// Opaque version of the figures below, at most 64 characters. Two answers
@@ -53605,6 +54741,30 @@ pub mod __buffa {
             /// Field 4: `health`
             pub health: ::buffa::MessageFieldView<
                 super::super::__buffa::view::LendingAccountHealthView<'a>,
+            >,
+            /// Whether a liquidation of the account is open. A status other than
+            /// `LIQUIDATING` or `NOT_LIQUIDATING` never fails the read, and never
+            /// means that none is open.
+            ///
+            /// Field 5: `liquidation_status`
+            pub liquidation_status: ::buffa::EnumValue<super::super::LiquidationStatus>,
+            /// The open liquidation. Set only when `liquidation_status` is
+            /// `LIQUIDATING`. Its `ended_at` is unset and its `end_reason` is
+            /// `END_REASON_UNSPECIFIED`.
+            ///
+            /// Field 6: `liquidation`
+            pub liquidation: ::buffa::MessageFieldView<
+                super::super::__buffa::view::AccountLiquidationView<'a>,
+            >,
+            /// The account's last liquidation that has ended, with when and why it
+            /// ended: after a liquidation, this says plainly that it is over. Unset
+            /// when no liquidation of the account has ended, and while receipts
+            /// cannot be read, whatever `liquidation_status` says. Its receipt is the
+            /// one GetLiquidationReceipt answers for its `receipt_id`.
+            ///
+            /// Field 7: `last_liquidation`
+            pub last_liquidation: ::buffa::MessageFieldView<
+                super::super::__buffa::view::AccountLiquidationView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
@@ -53680,6 +54840,65 @@ pub mod __buffa {
                             }
                         }
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.liquidation_status = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.liquidation.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.liquidation = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::AccountLiquidationView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.last_liquidation.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.last_liquidation = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::AccountLiquidationView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -53739,6 +54958,23 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    liquidation_status: self.liquidation_status,
+                    liquidation: match self.liquidation.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::AccountLiquidation,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    last_liquidation: match self.last_liquidation.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::AccountLiquidation,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -53780,6 +55016,28 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                {
+                    let val = self.liquidation_status.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.liquidation.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.liquidation.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.last_liquidation.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.last_liquidation.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -53816,6 +55074,28 @@ pub mod __buffa {
                     );
                     self.health.write_to(__cache, buf);
                 }
+                {
+                    let val = self.liquidation_status.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(5u32, val, buf);
+                    }
+                }
+                if self.liquidation.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.liquidation.write_to(__cache, buf);
+                }
+                if self.last_liquidation.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.last_liquidation.write_to(__cache, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -53851,6 +55131,28 @@ pub mod __buffa {
                 {
                     if let ::core::option::Option::Some(__v) = self.health.as_option() {
                         __map.serialize_entry("health", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.liquidation_status,
+                ) {
+                    __map
+                        .serialize_entry("liquidationStatus", &self.liquidation_status)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .liquidation
+                        .as_option()
+                    {
+                        __map.serialize_entry("liquidation", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .last_liquidation
+                        .as_option()
+                    {
+                        __map.serialize_entry("lastLiquidation", __v)?;
                     }
                 }
                 __map.end()
@@ -53998,6 +55300,45 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().health
             }
+            /// Whether a liquidation of the account is open. A status other than
+            /// `LIQUIDATING` or `NOT_LIQUIDATING` never fails the read, and never
+            /// means that none is open.
+            ///
+            /// Field 5: `liquidation_status`
+            #[must_use]
+            pub fn liquidation_status(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::LiquidationStatus> {
+                self.0.reborrow().liquidation_status
+            }
+            /// The open liquidation. Set only when `liquidation_status` is
+            /// `LIQUIDATING`. Its `ended_at` is unset and its `end_reason` is
+            /// `END_REASON_UNSPECIFIED`.
+            ///
+            /// Field 6: `liquidation`
+            #[must_use]
+            pub fn liquidation(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::AccountLiquidationView<'_>,
+            > {
+                &self.0.reborrow().liquidation
+            }
+            /// The account's last liquidation that has ended, with when and why it
+            /// ended: after a liquidation, this says plainly that it is over. Unset
+            /// when no liquidation of the account has ended, and while receipts
+            /// cannot be read, whatever `liquidation_status` says. Its receipt is the
+            /// one GetLiquidationReceipt answers for its `receipt_id`.
+            ///
+            /// Field 7: `last_liquidation`
+            #[must_use]
+            pub fn last_liquidation(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::AccountLiquidationView<'_>,
+            > {
+                &self.0.reborrow().last_liquidation
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<GetLendingAccountResponseView<'static>>,
@@ -54068,7 +55409,10 @@ pub mod __buffa {
             /// starting with "yr:", which is reserved. It names one request of the
             /// account for ever, across every pool and every command: never use one
             /// twice. Send a copy of a request under the same request_id and the same
-            /// terms, not_after included: a copy never takes effect twice.
+            /// terms, not_after included: a copy never takes effect twice. A supply
+            /// refused INSUFFICIENT_MARGIN had no effect and leaves the request_id free
+            /// to send again with the same terms until not_after, for example once the
+            /// account has more margin.
             ///
             /// Field 5: `request_id`
             pub request_id: &'a str,
@@ -54533,7 +55877,10 @@ pub mod __buffa {
             /// starting with "yr:", which is reserved. It names one request of the
             /// account for ever, across every pool and every command: never use one
             /// twice. Send a copy of a request under the same request_id and the same
-            /// terms, not_after included: a copy never takes effect twice.
+            /// terms, not_after included: a copy never takes effect twice. A supply
+            /// refused INSUFFICIENT_MARGIN had no effect and leaves the request_id free
+            /// to send again with the same terms until not_after, for example once the
+            /// account has more margin.
             ///
             /// Field 5: `request_id`
             #[must_use]
@@ -57175,13 +58522,13 @@ pub mod __buffa {
             }
         }
         /// RepayResponse says the repay was taken. What it sets aside leaves the
-        /// free balance at once; the pool's outcome follows. Read what the account
-        /// still owes with the lending account read.
+        /// free balance at once; the pool's outcome follows, and the request lookup
+        /// reads it. Read what the account still owes with the lending account read.
         #[derive(Clone, Debug, Default)]
         pub struct RepayResponseView<'a> {
             /// Public ID of this request, one per request taken. Unique within the
-            /// account only. Under another account, the caller's own included, it
-            /// names no request.
+            /// account only: read the request with it, naming the same account. Under
+            /// another account, the caller's own included, it names no request.
             ///
             /// Field 1: `lending_request_id`
             pub lending_request_id: u64,
@@ -57482,8 +58829,8 @@ pub mod __buffa {
                 self.0.into_bytes()
             }
             /// Public ID of this request, one per request taken. Unique within the
-            /// account only. Under another account, the caller's own included, it
-            /// names no request.
+            /// account only: read the request with it, naming the same account. Under
+            /// another account, the caller's own included, it names no request.
             ///
             /// Field 1: `lending_request_id`
             #[must_use]
@@ -57550,9 +58897,15 @@ pub mod __buffa {
             ///
             /// Field 1: `margin_enabled`
             pub margin_enabled: bool,
-            /// Highest borrow APR the account's orders accept by default, in percent,
+            /// Highest borrow APR the account accepts when it places an order, in percent,
             /// as a decimal string from 0 to 9999.9999999 inclusive with at most 7
-            /// decimal places, no sign and no exponent, for example "12.5". An order's own limit overrides it.
+            /// decimal places, no sign and no exponent, for example "12.5".
+            /// The limit is compared with the pool's estimated APR when an order that
+            /// would borrow is placed, and only then: an order above it is refused with
+            /// orders.v1 ERROR_CODE_BORROW_APR_ABOVE_LIMIT. Until a fresh pool APR
+            /// arrives, the estimate can be above the actual APR.
+            /// The limit is not a cap on what an open order or a debt pays later: each
+            /// pays the pool's current APR, also when that has risen above the limit.
             /// Whatever the mask names, at most 12 characters, the longest valid value.
             ///
             /// Field 2: `max_borrow_apr_percent`
@@ -57925,9 +59278,15 @@ pub mod __buffa {
             pub fn margin_enabled(&self) -> bool {
                 self.0.reborrow().margin_enabled
             }
-            /// Highest borrow APR the account's orders accept by default, in percent,
+            /// Highest borrow APR the account accepts when it places an order, in percent,
             /// as a decimal string from 0 to 9999.9999999 inclusive with at most 7
-            /// decimal places, no sign and no exponent, for example "12.5". An order's own limit overrides it.
+            /// decimal places, no sign and no exponent, for example "12.5".
+            /// The limit is compared with the pool's estimated APR when an order that
+            /// would borrow is placed, and only then: an order above it is refused with
+            /// orders.v1 ERROR_CODE_BORROW_APR_ABOVE_LIMIT. Until a fresh pool APR
+            /// arrives, the estimate can be above the actual APR.
+            /// The limit is not a cap on what an open order or a debt pays later: each
+            /// pays the pool's current APR, also when that has risen above the limit.
             /// Whatever the mask names, at most 12 characters, the longest valid value.
             ///
             /// Field 2: `max_borrow_apr_percent`
@@ -62250,6 +63609,7 @@ pub mod __buffa {
         reg.register_json_any(super::__LIST_LENDING_REQUESTS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__LENDING_POSITION_JSON_ANY);
         reg.register_json_any(super::__LENDING_ACCOUNT_HEALTH_JSON_ANY);
+        reg.register_json_any(super::__ACCOUNT_LIQUIDATION_JSON_ANY);
         reg.register_json_any(super::__GET_LENDING_ACCOUNT_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_LENDING_ACCOUNT_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__SUPPLY_REQUEST_JSON_ANY);
@@ -62517,6 +63877,10 @@ pub use self::__buffa::view::LendingPositionOwnedView;
 pub use self::__buffa::view::LendingAccountHealthView;
 #[doc(inline)]
 pub use self::__buffa::view::LendingAccountHealthOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::AccountLiquidationView;
+#[doc(inline)]
+pub use self::__buffa::view::AccountLiquidationOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::GetLendingAccountRequestView;
 #[doc(inline)]
