@@ -1303,6 +1303,60 @@ async fn an_unconfirmed_price_band_is_a_retryable_refusal() {
     }
 }
 
+// The price band read's error when it is answered HTTP 503 with `body`.
+async fn price_band_error(content_type: &'static str, body: serde_json::Value) -> Error {
+    let body = body.to_string();
+    let (_http, client, _) = band_client(false, None, move |_| HttpScript::Raw {
+        status: 503,
+        headers: vec![("Content-Type".into(), content_type.into())],
+        body: body.clone().into_bytes(),
+    })
+    .await;
+    client
+        .market_data
+        .get_price_band(None, Some(1))
+        .await
+        .unwrap_err()
+}
+
+fn rest_problem(code: &str) -> serde_json::Value {
+    serde_json::json!({"code": code, "status": 503, "detail": code})
+}
+
+// A REST problem with the same codes reads as the ConnectRPC answer does.
+#[tokio::test]
+async fn an_unconfirmed_price_band_is_the_same_refusal_over_rest() {
+    for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
+        let err = price_band_error("application/problem+json", rest_problem(code)).await;
+        assert!(
+            matches!(&err, Error::AdmissionUnavailable { code: got, .. } if got == code),
+            "{code}: {err:?}"
+        );
+        assert!(
+            err.is_retryable() && !err.mutation_outcome_unknown(),
+            "{code}: {err:?}"
+        );
+    }
+}
+
+// The auction read's codes are not the price band read's: nothing is known.
+#[tokio::test]
+async fn a_price_band_read_does_not_take_the_auction_codes() {
+    for code in ["AUCTION_STALE", "AUCTION_UNKNOWN"] {
+        let connect = serde_json::json!({"code": "unavailable", "message": code});
+        for (content_type, body) in [
+            ("application/json", connect),
+            ("application/problem+json", rest_problem(code)),
+        ] {
+            let err = price_band_error(content_type, body).await;
+            assert!(
+                matches!(&err, Error::Server { .. }) && !err.is_retryable(),
+                "{code} {content_type}: {err:?}"
+            );
+        }
+    }
+}
+
 // The stream delivers each band of the pair's channel, one that lapsed to
 // `unknown` included, and starts by name or by ID.
 #[tokio::test]

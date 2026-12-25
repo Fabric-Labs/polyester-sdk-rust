@@ -563,8 +563,9 @@ impl MarketDataService {
             symbol_id,
             ..Default::default()
         };
-        let resp = unary::await_public(self.client().get_price_band(req))
-            .await?
+        let resp = unary::await_public_connect(self.client().get_price_band(req))
+            .await
+            .map_err(crate::errors::map_price_band_error)?
             .into_owned();
         price_band_from_response(&resp, symbol_id)
     }

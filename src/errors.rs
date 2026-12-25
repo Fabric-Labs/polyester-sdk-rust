@@ -1423,9 +1423,12 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
 ];
 
 /// The price band and auction reads' codes, whose contract status is
-/// `unavailable` (with `Retry-After: 1`): a refusal to retry later. ConnectRPC
-/// names them in the message; no detail this SDK reads carries them.
-const MARKETDATA_UNAVAILABLE: [&str; 4] = [
+/// `unavailable` (with `Retry-After: 1`): a refusal to retry later. A REST
+/// problem is read by the path it answers ([`is_marketdata_refusal`]).
+/// ConnectRPC names the code in the message only, which says nothing of the
+/// call it answers: [`map_price_band_error`] reads the price band's for that
+/// read alone.
+const MARKETDATA_REST_UNAVAILABLE: [&str; 4] = [
     "AUCTION_STALE",
     "AUCTION_UNKNOWN",
     "PRICE_BAND_STALE",
@@ -1546,7 +1549,7 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
         "notifications.v1" => named::<NotificationErrorCode>(code),
         #[cfg(feature = "marketoverview")]
         "marketoverview.v1" => named::<MarketOverviewErrorCode>(code),
-        "marketdata.v1" => MARKETDATA_UNAVAILABLE
+        "marketdata.v1" => MARKETDATA_REST_UNAVAILABLE
             .contains(&code)
             .then(|| code.to_owned()),
         "auth.v1" => named::<AuthErrorCode>(code)
@@ -1582,10 +1585,29 @@ pub(crate) fn rest_generic_code(path: &str, code: &str) -> bool {
 /// Whether the REST problem `code`, answered at HTTP 503 by the service the
 /// request `path` calls, is a refusal to retry later.
 pub(crate) fn rest_unavailable_refusal(path: &str, code: &str) -> bool {
-    path_package(path).is_some_and(|package| {
-        (package == "marketdata.v1" && MARKETDATA_UNAVAILABLE.contains(&code))
-            || package_defines(package, code) && is_unavailable_refusal(package, code)
-    })
+    match path_package(path) {
+        Some("marketdata.v1") => is_marketdata_refusal(path, code),
+        Some(package) => package_defines(package, code) && is_unavailable_refusal(package, code),
+        None => false,
+    }
+}
+
+/// Whether `code` is one of [`MARKETDATA_REST_UNAVAILABLE`] and the market
+/// data call `path` is the read that answers it: the price band read, by its
+/// procedure or its REST route, or the auction read. To any other call the
+/// code proves nothing.
+fn is_marketdata_refusal(path: &str, code: &str) -> bool {
+    let path = path.trim_end_matches('/');
+    match code {
+        "PRICE_BAND_STALE" | "PRICE_BAND_UNKNOWN" => {
+            path.ends_with("/marketdata.v1.MarketDataService/GetPriceBand")
+                || path.ends_with("/price-band")
+        }
+        "AUCTION_STALE" | "AUCTION_UNKNOWN" => {
+            path.ends_with("/marketdata.v1.MarketDataService/GetAuction")
+        }
+        _ => false,
+    }
 }
 
 /// Whether `code` names an authentication code (`AUTH_<code>`), which
@@ -2139,9 +2161,10 @@ impl Error {
     ///   withdraw, internal transfer, ledger or alerts call
     ///   ([`Error::AdmissionUnavailable`]), such as
     ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
-    ///   and the price band and auction reads' `PRICE_BAND_STALE`,
-    ///   `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN`; not
-    ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
+    ///   and the price band read's `PRICE_BAND_STALE` and
+    ///   `PRICE_BAND_UNKNOWN`, and over REST the auction read's
+    ///   `AUCTION_STALE` and `AUCTION_UNKNOWN`, never as the answer to a
+    ///   write; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
     /// - rate refusals (replay capacity included), but not a rate limiter that
     ///   could not decide ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]),
     ///   and timestamp skew;
@@ -3821,6 +3844,35 @@ pub fn map_connect_error(err: ConnectError) -> Error {
     mapped.redacted()
 }
 
+/// [`map_connect_error`] for an answer to the price band read
+/// (`/marketdata.v1.MarketDataService/GetPriceBand`) and no other call: a
+/// ConnectRPC `unavailable` whose message is `PRICE_BAND_STALE` or
+/// `PRICE_BAND_UNKNOWN` is that read's refusal to retry after a second. The
+/// same message proves nothing of any other call, least of all a write, whose
+/// outcome stays unknown.
+#[cfg(feature = "marketdata")]
+pub(crate) fn map_price_band_error(err: ConnectError) -> Error {
+    let named = ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"]
+        .into_iter()
+        .find(|code| err.code == ErrorCode::Unavailable && err.message.as_deref() == Some(code));
+    match (map_connect_error(err), named) {
+        (
+            Error::Server {
+                message,
+                code: None,
+                answer: Some(answer),
+            },
+            Some(code),
+        ) if answer.status == 503 => Error::AdmissionUnavailable {
+            message,
+            code: code.to_owned(),
+            problem: None,
+            answer: Some(answer),
+        },
+        (mapped, _) => mapped,
+    }
+}
+
 /// The `rateLimit` object of a REST rate-limit problem, with camelCase fields.
 /// Every field is optional: the gateway's own refusal sends only `reason` and
 /// `scope`. Integers arrive as decimal strings (problem bodies) or JSON
@@ -4667,19 +4719,6 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             answer: None,
         };
     }
-    // The price band and auction reads name theirs the same way, as sent.
-    if err.code == ErrorCode::Unavailable
-        && status == 503
-        && !rest_5xx
-        && MARKETDATA_UNAVAILABLE.contains(&named_code)
-    {
-        return Error::AdmissionUnavailable {
-            message: fallback_message,
-            code: named_code.to_owned(),
-            problem: None,
-            answer: None,
-        };
-    }
     // A code-only `resource_exhausted` message names an orders code as the
     // orders service does, and any other code as sent. Either is read as an
     // orders code: no other service's contract makes it retryable.
@@ -5434,10 +5473,34 @@ mod tests {
                 rest_unavailable_refusal("/marketdata.v1.MarketDataService/GetAuction", code),
                 "{code}"
             );
-            assert!(!rest_unavailable_refusal(
+            for other in [
                 "/orders.v1.OrdersService/CreateOrder",
-                code
-            ));
+                "/marketdata.v1.MarketDataService/GetPriceBand",
+                "/marketdata.v1.MarketDataService/GetTrades",
+            ] {
+                assert!(!rest_unavailable_refusal(other, code), "{other} {code}");
+            }
+        }
+    }
+
+    /// The price band read answers `PRICE_BAND_STALE` and
+    /// `PRICE_BAND_UNKNOWN`, by its procedure and its REST route; no other
+    /// call does, another market data read included.
+    #[test]
+    fn price_band_codes_are_refusals_of_the_price_band_read_only() {
+        for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
+            for (path, refusal) in [
+                ("/marketdata.v1.MarketDataService/GetPriceBand", true),
+                ("/v1/spot/markets/BTC-USDT/price-band", true),
+                ("/marketdata.v1.MarketDataService/GetTrades", false),
+                ("/marketdata.v1.MarketDataService/GetAuction", false),
+                ("/marketdata.v1.HeatmapService/GetOrderbookHeatmap", false),
+                ("/orders.v1.OrdersService/CreateOrder", false),
+                ("/triggers.v1.TriggersService/CancelTrigger", false),
+                ("/not-a-procedure", false),
+            ] {
+                assert_eq!(rest_unavailable_refusal(path, code), refusal, "{path}");
+            }
         }
     }
 
