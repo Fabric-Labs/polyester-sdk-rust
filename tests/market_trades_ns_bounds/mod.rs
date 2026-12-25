@@ -10,8 +10,8 @@
 
 use super::hardening_support::{MockHttpServer, connect_proto_ok};
 use buffa::Message as _;
-use polyester::models::GetTradesOpts;
-use polyester::proto::marketdata::v1::{GetTradesRequest, GetTradesResponse};
+use polyester::models::{CreateSide, GetTradesOpts};
+use polyester::proto::marketdata::v1::{GetTradesRequest, GetTradesResponse, SideFilter};
 use polyester::{Client, Config, Error};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -273,6 +273,64 @@ async fn through_trade_id_is_sent_with_its_page_token() {
         assert_eq!(req.after_trade_id, None);
     }
     assert_eq!(sent_for(opts()).await.through_trade_id, None);
+}
+
+/// The aggressor side is sent as the request's filter, with the time bounds
+/// and page token it goes with; left out, no filter is sent and every print
+/// comes back.
+#[tokio::test]
+async fn side_is_sent_as_the_aggressor_filter() {
+    for (side, want) in [
+        (None, SideFilter::SIDE_UNSPECIFIED),
+        (Some(CreateSide::Buy), SideFilter::BUY),
+        (Some(CreateSide::Sell), SideFilter::SELL),
+    ] {
+        let req = sent_for(GetTradesOpts {
+            side,
+            start_ts_ns: Some(TRADE_TS_NS),
+            page_token: Some("next".into()),
+            ..opts()
+        })
+        .await;
+        assert_eq!(req.side.as_known(), Some(want), "{side:?}");
+        assert_eq!(bound(&req.start_time), split(TRADE_TS_NS));
+        assert_eq!(req.page_token, "next");
+    }
+}
+
+/// `side` cannot be combined with a trade ID cursor, whose pages skip no
+/// print: refused before anything is sent.
+#[tokio::test]
+async fn side_with_a_trade_id_cursor_is_refused() {
+    for (cursor, opts) in [
+        (
+            "after_trade_id",
+            GetTradesOpts {
+                after_trade_id: Some(0),
+                ..opts()
+            },
+        ),
+        (
+            "through_trade_id",
+            GetTradesOpts {
+                through_trade_id: Some(101),
+                ..opts()
+            },
+        ),
+    ] {
+        for side in [CreateSide::Buy, CreateSide::Sell] {
+            let (client, _http, sent) = client().await;
+            let opts = GetTradesOpts {
+                side: Some(side),
+                ..opts.clone()
+            };
+            let err = client.market_data.get_trades_with(opts).await.unwrap_err();
+            assert!(matches!(err, Error::Validation(_)), "{cursor}: {err:?}");
+            let text = err.to_string();
+            assert!(text.contains(cursor) && text.contains("side"), "{text}");
+            assert!(sent.lock().unwrap().is_empty(), "{cursor}: sent");
+        }
+    }
 }
 
 /// `through_trade_id` cannot be combined with `after_trade_id` or a time

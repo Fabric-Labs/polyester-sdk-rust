@@ -1422,10 +1422,10 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
     "WALLET_RESOLUTION_UNAVAILABLE",
 ];
 
-/// The price band and auction reads' codes, answered over REST only (no
-/// ConnectRPC detail carries them), whose contract status is `unavailable`
-/// (with `Retry-After: 1`): a refusal to retry later.
-const MARKETDATA_REST_UNAVAILABLE: [&str; 4] = [
+/// The price band and auction reads' codes, whose contract status is
+/// `unavailable` (with `Retry-After: 1`): a refusal to retry later. ConnectRPC
+/// names them in the message; no detail this SDK reads carries them.
+const MARKETDATA_UNAVAILABLE: [&str; 4] = [
     "AUCTION_STALE",
     "AUCTION_UNKNOWN",
     "PRICE_BAND_STALE",
@@ -1546,7 +1546,7 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
         "notifications.v1" => named::<NotificationErrorCode>(code),
         #[cfg(feature = "marketoverview")]
         "marketoverview.v1" => named::<MarketOverviewErrorCode>(code),
-        "marketdata.v1" => MARKETDATA_REST_UNAVAILABLE
+        "marketdata.v1" => MARKETDATA_UNAVAILABLE
             .contains(&code)
             .then(|| code.to_owned()),
         "auth.v1" => named::<AuthErrorCode>(code)
@@ -1583,7 +1583,7 @@ pub(crate) fn rest_generic_code(path: &str, code: &str) -> bool {
 /// request `path` calls, is a refusal to retry later.
 pub(crate) fn rest_unavailable_refusal(path: &str, code: &str) -> bool {
     path_package(path).is_some_and(|package| {
-        (package == "marketdata.v1" && MARKETDATA_REST_UNAVAILABLE.contains(&code))
+        (package == "marketdata.v1" && MARKETDATA_UNAVAILABLE.contains(&code))
             || package_defines(package, code) && is_unavailable_refusal(package, code)
     })
 }
@@ -2140,8 +2140,7 @@ impl Error {
     ///   ([`Error::AdmissionUnavailable`]), such as
     ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
     ///   and the price band and auction reads' `PRICE_BAND_STALE`,
-    ///   `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN` (HTTP
-    ///   503 only); not
+    ///   `PRICE_BAND_UNKNOWN`, `AUCTION_STALE` and `AUCTION_UNKNOWN`; not
     ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
     /// - rate refusals (replay capacity included), but not a rate limiter that
     ///   could not decide ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]),
@@ -2160,6 +2159,10 @@ impl Error {
     ///   service's `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE` and
     ///   `ERROR_CODE_CONFLICT`, the latter only answered `aborted` or HTTP
     ///   409.
+    ///
+    /// A trading WebSocket refusal is retryable by the same orders codes, such
+    /// as `PAIR_BACKLOGGED`, `SETTLEMENT_BACKLOGGED` and `POLICY_UNAVAILABLE`,
+    /// and `UNAVAILABLE`, unless its outcome is unknown.
     ///
     /// Any other code answered `aborted` or HTTP 409 is a definite refusal
     /// that is not retryable.
@@ -3494,8 +3497,9 @@ fn batch_backlogged(procedure: &str, code: &str) -> bool {
 }
 
 /// The orders admission refusals a code-only ConnectRPC `unavailable`
-/// message names.
-fn known_admission_refusal(code: &str) -> bool {
+/// message names, and a trading WebSocket reject carries: the request was not
+/// admitted and nothing changed, so it can be retried later.
+pub(crate) fn known_admission_refusal(code: &str) -> bool {
     matches!(
         code.trim_start_matches("ERROR_CODE_"),
         "FEE_SCHEDULE_UNAVAILABLE"
@@ -4649,6 +4653,19 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
         return Error::AdmissionUnavailable {
             message: fallback_message,
             code: normalized_code,
+            problem: None,
+            answer: None,
+        };
+    }
+    // The price band and auction reads name theirs the same way, as sent.
+    if err.code == ErrorCode::Unavailable
+        && status == 503
+        && !rest_5xx
+        && MARKETDATA_UNAVAILABLE.contains(&named_code)
+    {
+        return Error::AdmissionUnavailable {
+            message: fallback_message,
+            code: named_code.to_owned(),
             problem: None,
             answer: None,
         };

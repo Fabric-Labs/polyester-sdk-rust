@@ -1490,24 +1490,20 @@ impl TradeError {
         match self {
             TradeError::NotSent { reason, .. } => *reason != NotSent::Closed,
             TradeError::Rejected(reject) => {
+                // Beside these four, the codes to retry later are the Orders
+                // API's own lists.
                 !reject.outcome_unknown()
-                    && [
+                    && ([
                         RejectCode::UNAVAILABLE,
                         RejectCode::OVERLOADED,
                         RejectCode::RATE_LIMIT_EXCEEDED,
                         RejectCode::SYSTEM_RATE_LIMITED,
-                        RejectCode::ACCOUNT_REPAIRING,
-                        RejectCode::REQUEST_DEADLINE_EXCEEDED,
-                        RejectCode::REQUEST_TIMESTAMP_AHEAD,
-                        RejectCode::CELL_BOOK_FULL,
-                        RejectCode::CELL_BACKLOGGED,
-                        RejectCode::SHARD_BACKLOGGED,
-                        RejectCode::BORROW_CAPACITY_UNAVAILABLE,
-                        RejectCode::INDEX_PRICE_STALE,
-                        RejectCode::LENDING_POOL_UNAVAILABLE,
-                        RejectCode::CAPITAL_VIEW_UNAVAILABLE,
                     ]
                     .contains(&reject.code)
+                        || reject.code.name().is_some_and(|name| {
+                            crate::errors::known_admission_refusal(&name)
+                                || crate::errors::retryable_refusal_order_code(&name)
+                        }))
             }
             TradeError::Upgrade { status, .. } => *status == 429 || *status == 503,
             _ => false,

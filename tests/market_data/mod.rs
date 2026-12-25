@@ -1,4 +1,4 @@
-//! Heatmap, market overview and candle reads and streams, through public paths
+//! Heatmap, market overview, candle and price band reads and streams, through public paths
 //! against real local sockets.
 
 use super::centrifugo::{Centrifugo, centrifugo_publication};
@@ -10,8 +10,9 @@ use polyester::proto::chain::zipper::v1::{
 };
 use polyester::proto::marketdata::v1::{
     AssetConfig, CandlePoint, GetCandlesRequest, GetCandlesResponse, GetOrderbookHeatmapRequest,
-    GetOrderbookHeatmapResponse, GetSpotConfigResponse, HeatmapInterval, HeatmapLiveBucket,
-    PairConfig, PairMarketdataConfig, Timeframe,
+    GetOrderbookHeatmapResponse, GetPriceBandRequest, GetPriceBandResponse, GetSpotConfigResponse,
+    HeatmapInterval, HeatmapLiveBucket, LivePriceBand, PairConfig, PairMarketdataConfig,
+    PriceBandReferenceSource, PriceBandState, Timeframe,
 };
 use polyester::proto::marketoverview::v1::{
     GetSpotVolumeHistoryRequest, GetSpotVolumeHistoryResponse, ListMarketOverviewRequest,
@@ -1134,4 +1135,216 @@ async fn a_market_data_refusal_exposes_its_reason() {
         !err.is_retryable() && !err.mutation_outcome_unknown(),
         "{err:?}"
     );
+}
+
+const PRICE_BAND: &str = "/marketdata.v1.MarketDataService/GetPriceBand";
+
+fn proto_band(symbol_id: u32) -> LivePriceBand {
+    LivePriceBand {
+        symbol_id,
+        state: PriceBandState::ACTIVE.into(),
+        reference_price_ticks: Some(61_000_250_000_000),
+        reference_source: PriceBandReferenceSource::LAST_TRADE.into(),
+        max_buy_price_ticks: Some(64_050_260_000_000),
+        min_sell_price_ticks: Some(57_950_240_000_000),
+        epoch: 3,
+        update_id: 41,
+        as_of_ts_ns: 1_000_000_000,
+        valid_until_ts_ns: 6_000_000_000,
+        ..Default::default()
+    }
+}
+
+fn band_response(band: LivePriceBand) -> GetPriceBandResponse {
+    GetPriceBandResponse {
+        band: band.into(),
+        ..Default::default()
+    }
+}
+
+/// A client of a server that answers `GetPriceBand` with `answer`, and the
+/// pairs it was asked for.
+async fn band_client(
+    hydrate_catalogs: bool,
+    ws_url: Option<String>,
+    answer: impl Fn(u32) -> HttpScript + Send + Sync + 'static,
+) -> (MockHttpServer, Client, Arc<Mutex<Vec<u32>>>) {
+    let asked: Arc<Mutex<Vec<u32>>> = Arc::default();
+    let sink = asked.clone();
+    let http = MockHttpServer::spawn(move |request| match request.path.as_str() {
+        SPOT_CONFIG => connect_proto_ok(&spot_config()),
+        ZIPPER_CONFIG => connect_proto_ok(&zipper_config()),
+        PRICE_BAND => {
+            let symbol_id = GetPriceBandRequest::decode_from_slice(&request.body)
+                .unwrap()
+                .symbol_id;
+            sink.lock().unwrap().push(symbol_id);
+            answer(symbol_id)
+        }
+        _ => HttpScript::NotFound,
+    })
+    .await;
+    let client = Client::new(Config {
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws_url.unwrap_or_else(|| "ws://127.0.0.1:9".into())),
+        hydrate_catalogs,
+        timeout: Duration::from_secs(2),
+        ..Default::default()
+    })
+    .unwrap();
+    if hydrate_catalogs {
+        client.wait_for_catalogs().await.unwrap();
+    }
+    (http, client, asked)
+}
+
+// The band is read by name or by ID with the prices the server sent.
+#[tokio::test]
+async fn price_band_is_read_by_symbol_or_symbol_id() {
+    let (_http, client, asked) = band_client(true, None, |id| {
+        connect_proto_ok(&band_response(proto_band(id)))
+    })
+    .await;
+    for (symbol, symbol_id, want) in [
+        (Some("BONK-USDT"), None, 7),
+        (None, Some(1), 1),
+        (Some("BTC-USDT"), Some(1), 1),
+    ] {
+        let band = client
+            .market_data
+            .get_price_band(symbol, symbol_id)
+            .await
+            .unwrap();
+        assert_eq!(asked.lock().unwrap().pop(), Some(want));
+        assert_eq!((band.symbol_id, band.state.as_str()), (want, "active"));
+        assert_eq!(band.reference_source, "last_trade");
+        let ticks = |price: &Option<polyester::Price>| price.as_ref().map(|p| p.as_ticks());
+        assert_eq!(ticks(&band.reference_price), Some(61_000_250_000_000));
+        assert_eq!(ticks(&band.max_buy_price), Some(64_050_260_000_000));
+        assert_eq!(ticks(&band.min_sell_price), Some(57_950_240_000_000));
+        assert_eq!(ticks(&band.min_buy_price), None);
+        assert_eq!((band.epoch, band.update_id), (3, 41));
+    }
+    // No pair, an unknown one, or two that differ: refused before sending.
+    for (symbol, symbol_id) in [
+        (None, None),
+        (Some("NOPE-USDT"), None),
+        (Some("BTC-USDT"), Some(7)),
+    ] {
+        let err = client
+            .market_data
+            .get_price_band(symbol, symbol_id)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Validation(_)), "{err:?}");
+    }
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+// Band prices need no catalog scale: an ID alone is read without catalogs.
+#[tokio::test]
+async fn price_band_by_symbol_id_needs_no_catalogs() {
+    let (_http, client, _) = band_client(false, None, |id| {
+        connect_proto_ok(&band_response(proto_band(id)))
+    })
+    .await;
+    let band = client.market_data.get_price_band(None, Some(9)).await;
+    assert_eq!(band.unwrap().symbol_id, 9);
+}
+
+// A reply without a band, or with another pair's, breaks the contract.
+#[tokio::test]
+async fn price_band_reply_must_carry_the_pairs_band() {
+    for reply in [
+        GetPriceBandResponse::default(),
+        band_response(proto_band(2)),
+    ] {
+        let (_http, client, _) = band_client(false, None, move |_| connect_proto_ok(&reply)).await;
+        let err = client
+            .market_data
+            .get_price_band(None, Some(1))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::ResponseContract { .. }), "{err:?}");
+    }
+}
+
+// No band confirmed within the last 5 seconds: a refusal to read again, with
+// the code the ConnectRPC answer names in its message.
+#[tokio::test]
+async fn an_unconfirmed_price_band_is_a_retryable_refusal() {
+    for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
+        let body = serde_json::json!({
+            "code": "unavailable",
+            "message": code,
+            "details": [{"type": "marketdata.v1.ErrorDetail", "value": "EAY"}],
+        })
+        .to_string();
+        let (_http, client, _) = band_client(false, None, move |_| HttpScript::Raw {
+            status: 503,
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: body.clone().into_bytes(),
+        })
+        .await;
+        let err = client
+            .market_data
+            .get_price_band(None, Some(1))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, Error::AdmissionUnavailable { code: got, .. } if got == code),
+            "{code}: {err:?}"
+        );
+        assert!(
+            err.is_retryable() && !err.mutation_outcome_unknown(),
+            "{code}: {err:?}"
+        );
+    }
+}
+
+// The stream delivers each band of the pair's channel, one that lapsed to
+// `unknown` included, and starts by name or by ID.
+#[tokio::test]
+async fn price_band_stream_delivers_each_band() {
+    let lapsed = LivePriceBand {
+        symbol_id: 7,
+        state: PriceBandState::UNKNOWN.into(),
+        epoch: 3,
+        update_id: 41,
+        ..Default::default()
+    };
+    for (symbol, symbol_id) in [(Some("BONK-USDT"), None), (None, Some(7))] {
+        let ws = Centrifugo::spawn().await;
+        let (_http, client, asked) =
+            band_client(true, Some(ws.url.clone()), |_| HttpScript::NotFound).await;
+        let mut sub = client
+            .market_data
+            .subscribe_price_band(symbol, symbol_id)
+            .await
+            .unwrap();
+        ws.await_subscribes(1).await;
+        let channel = "public:spot:market:price_band:7:proto";
+        for (band, state, max_buy) in [
+            (proto_band(7), "active", Some(64_050_260_000_000)),
+            (lapsed.clone(), "unknown", None),
+        ] {
+            assert!(
+                ws.try_push(
+                    channel,
+                    centrifugo_publication(&band_response(band).encode_to_vec())
+                ),
+                "the SDK did not subscribe to {channel}"
+            );
+            let Some(polyester::realtime::SubscriptionEvent::Publication(got)) =
+                tokio::time::timeout(WAIT, sub.recv())
+                    .await
+                    .expect("no price band")
+            else {
+                panic!("no price band publication");
+            };
+            assert_eq!((got.symbol_id, got.state.as_str()), (7, state));
+            assert_eq!(got.max_buy_price.as_ref().map(|p| p.as_ticks()), max_buy);
+        }
+        assert!(asked.lock().unwrap().is_empty(), "the stream reads nothing");
+    }
 }

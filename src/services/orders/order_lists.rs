@@ -2,7 +2,7 @@
 //! limit order (OTO) or take-profit and stop-loss OCO (OTOCO), the pending
 //! member placed once the working order has fully executed and settled.
 
-use super::OrdersService;
+use super::{OrdersService, leg_codes};
 use crate::catalogs::Market;
 use crate::codecs::decode::{
     attach_order_list_scale, cancel_order_list_from_proto, create_order_list_from_proto,
@@ -70,8 +70,9 @@ fn order_list_id_input(kind: IdKind, raw: &str) -> Result<u64> {
 
 /// A member's base quantity at the pair's scale. One that does not fit the
 /// pair (another domain, scale, symbol or symbol ID) keeps its uncoded
-/// refusal, and one that fits and is not positive breaks the contract's
-/// `int64.gt` rule on `{field}.base_qty_scaled`.
+/// refusal, and one that fits and is not positive is refused as the API
+/// refuses it: `ERROR_CODE_BAD_QTY` with the contract's `int64.gt` rule on
+/// `{field}.base_qty_scaled`.
 fn member_qty(qty: &Quantity, market: &Market, field: &str) -> Result<i64> {
     let (scale, symbol, symbol_id) = (
         market.base_quantity_scale,
@@ -85,7 +86,8 @@ fn member_qty(qty: &Quantity, market: &Market, field: &str) -> Result<i64> {
             symbol,
             symbol_id,
         )?;
-        return Err(violation_text::rule_refusal(
+        return Err(violation_text::refusal(
+            leg_codes::BAD_QTY,
             format!("{field}.base_qty_scaled"),
             "int64.gt",
             format!("{field} qty must be positive"),
@@ -96,12 +98,14 @@ fn member_qty(qty: &Quantity, market: &Market, field: &str) -> Result<i64> {
 }
 
 /// A limit member's price in ticks: one bound to another market keeps its
-/// uncoded refusal, and zero breaks the contract's `int64.gt` rule on
+/// uncoded refusal, and zero is refused as the API refuses it:
+/// `ERROR_CODE_BAD_PRICE` with the contract's `int64.gt` rule on
 /// `{field}.price_ticks`.
 fn member_price(price: &Price, market: &Market, field: &str) -> Result<i64> {
     let ticks = resolve_price_ticks(price, Some(&market.symbol))?;
     if ticks <= 0 {
-        return Err(violation_text::rule_refusal(
+        return Err(violation_text::refusal(
+            leg_codes::BAD_PRICE,
             format!("{field}.price_ticks"),
             "int64.gt",
             format!("{field} price must be positive"),
@@ -161,8 +165,10 @@ impl OrdersService {
     /// Refused before sending: neither pending member (`ERROR_CODE_VALIDATION_ERROR`,
     /// violation `pending`, rule `required`), both ([`Error::Validation`]),
     /// a `client_list_id` that breaks its rule (`ERROR_CODE_CLIENT_LIST_ID_INVALID`),
-    /// a quantity or price that is not positive (`ERROR_CODE_VALIDATION_ERROR`,
-    /// rule `int64.gt`), `Decrement` self-trade prevention
+    /// a member's quantity that is not positive (`ERROR_CODE_BAD_QTY`, violation
+    /// such as `working.base_qty_scaled`) or price (`ERROR_CODE_BAD_PRICE`,
+    /// violation such as `pending_order.price_ticks`), both with rule
+    /// `int64.gt`, `Decrement` self-trade prevention
     /// (`ERROR_CODE_STP_MODE_NOT_ALLOWED`, as the API answers it), and an OCO leg refused as an order's attached
     /// take-profit or stop-loss leg is (a missing or non-positive trigger
     /// price `ERROR_CODE_TRIGGER_PRICE_INVALID`, a limit leg without a price
@@ -833,12 +839,73 @@ mod tests {
         assert_eq!(req.client_list_id, params.client_list_id);
     }
 
-    /// A quantity or price of zero breaks the contract's `int64.gt` rule on
-    /// the member's field, and the request's oneof is named before any field.
+    /// A member's quantity or price of zero is refused with the code a single
+    /// order's is, `BAD_QTY` or `BAD_PRICE`, and the violation of the member's
+    /// field.
     #[test]
     fn a_create_refuses_zero_quantities_and_prices() {
         let client = client();
-        let zero_qty = Quantity::from_scaled(
+        let zero_qty = || {
+            Quantity::from_scaled(
+                0,
+                Some(8),
+                crate::QuantityDomain::OrderBase,
+                Some("BTC-USDT".into()),
+                Some(7),
+            )
+            .unwrap()
+        };
+        let zero_price = || Price::from_ticks(0, None).unwrap();
+        let mut working_qty = oto();
+        working_qty.working.qty = zero_qty();
+        let mut working_price = oto();
+        working_price.working.price = zero_price();
+        let mut pending_qty = oto();
+        pending_qty.pending_order.as_mut().unwrap().qty = zero_qty();
+        let mut pending_price = oto();
+        pending_price.pending_order.as_mut().unwrap().price = zero_price();
+        let mut oco_qty = otoco();
+        oco_qty.pending_oco.as_mut().unwrap().qty = zero_qty();
+        for (params, want, field) in [
+            (working_qty, "ERROR_CODE_BAD_QTY", "working.base_qty_scaled"),
+            (working_price, "ERROR_CODE_BAD_PRICE", "working.price_ticks"),
+            (
+                pending_qty,
+                "ERROR_CODE_BAD_QTY",
+                "pending_order.base_qty_scaled",
+            ),
+            (
+                pending_price,
+                "ERROR_CODE_BAD_PRICE",
+                "pending_order.price_ticks",
+            ),
+            (oco_qty, "ERROR_CODE_BAD_QTY", "pending_oco.base_qty_scaled"),
+        ] {
+            let (code, violations) =
+                refusal(client.orders.encode_create_order_list(&params).unwrap_err());
+            assert_eq!(code, want, "{field}");
+            assert_eq!(
+                violations,
+                violation(field, "int64.gt", "must be greater than 0")
+            );
+        }
+    }
+
+    /// The API codes a refused request with its first violation that has a
+    /// precise code: a zero quantity answers before a missing pending member,
+    /// which only a validation rule names, and after a client list ID, whose
+    /// field comes first.
+    #[test]
+    fn a_zero_quantity_is_named_in_the_apis_order() {
+        let client = client();
+        let mut params = oto();
+        params.pending_order = None;
+        let (code, violations) =
+            refusal(client.orders.encode_create_order_list(&params).unwrap_err());
+        assert_eq!(code, "ERROR_CODE_VALIDATION_ERROR");
+        assert_eq!(violations[0].0, "pending");
+
+        params.working.qty = Quantity::from_scaled(
             0,
             Some(8),
             crate::QuantityDomain::OrderBase,
@@ -846,47 +913,12 @@ mod tests {
             Some(7),
         )
         .unwrap();
-        let mut params = oto();
-        params.working.qty = zero_qty.clone();
-        let (_, violations) = refusal(client.orders.encode_create_order_list(&params).unwrap_err());
-        assert_eq!(
-            violations,
-            violation(
-                "working.base_qty_scaled",
-                "int64.gt",
-                "must be greater than 0"
-            )
-        );
+        let (code, _) = refusal(client.orders.encode_create_order_list(&params).unwrap_err());
+        assert_eq!(code, "ERROR_CODE_BAD_QTY");
 
-        let mut params = oto();
-        params.pending_order.as_mut().unwrap().price = Price::from_ticks(0, None).unwrap();
-        let (code, violations) =
-            refusal(client.orders.encode_create_order_list(&params).unwrap_err());
-        assert_eq!(code, "ERROR_CODE_VALIDATION_ERROR");
-        assert_eq!(
-            violations,
-            violation(
-                "pending_order.price_ticks",
-                "int64.gt",
-                "must be greater than 0"
-            )
-        );
-
-        let mut params = otoco();
-        params.pending_oco.as_mut().unwrap().qty = zero_qty;
-        let (_, violations) = refusal(client.orders.encode_create_order_list(&params).unwrap_err());
-        assert_eq!(
-            violations,
-            violation(
-                "pending_oco.base_qty_scaled",
-                "int64.gt",
-                "must be greater than 0"
-            )
-        );
-
-        params.pending_oco = None;
-        let (_, violations) = refusal(client.orders.encode_create_order_list(&params).unwrap_err());
-        assert_eq!(violations[0].0, "pending");
+        params.client_list_id = String::new();
+        let (code, _) = refusal(client.orders.encode_create_order_list(&params).unwrap_err());
+        assert_eq!(code, "ERROR_CODE_CLIENT_LIST_ID_INVALID");
     }
 
     /// An OCO leg is refused as an attached leg is: a missing trigger price

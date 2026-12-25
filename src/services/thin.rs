@@ -1382,8 +1382,11 @@ pub struct GetSubaccountOpts {
     /// ([`crate::models::GetSubaccountResult::balances`]). It needs the
     /// `READ_BALANCES` action on the sub-account (its role, its attached
     /// policy and, for an API key, the key's policy), or the read fails with
-    /// `PermissionDenied` (`AUTH_SUBACCOUNT_ACCESS_DENIED`). A root-scoped API
-    /// key cannot read a sub-account's balances. When balances cannot be
+    /// [`crate::Error::Api`], code `AUTH_SUBACCOUNT_ACCESS_DENIED`
+    /// ([`crate::Error::auth_code`]). A main account's API key is refused so
+    /// too: only a key of the sub-account itself reads its balances. Another
+    /// sub-account's key cannot read the sub-account at all, with or without
+    /// balances: `AUTH_RESOURCE_NOT_FOUND`. When balances cannot be
     /// read right now the read fails with the retryable
     /// `AUTH_TEMPORARILY_UNAVAILABLE`; send it again, or leave this unset to
     /// get the rest of the view.

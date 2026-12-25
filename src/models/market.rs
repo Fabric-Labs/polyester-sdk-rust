@@ -1,5 +1,6 @@
 //! Market-data SDK models (Go `models/market.go` / `models/common.go` parity).
 
+use super::CreateSide;
 use crate::types::{Price, Quantity};
 use serde_json::Value;
 
@@ -62,12 +63,19 @@ pub struct GetTradesOpts {
     /// `end` or `end_ts_ns`, not both. A start after the end is refused when
     /// either bound is in nanoseconds.
     pub end_ts_ns: Option<u64>,
+    /// Only the trades whose aggressor (taker) bought (`Buy`) or sold
+    /// (`Sell`) the base asset. An auction print has no aggressor, so either
+    /// side leaves auction prints out. `None` returns every print. Cannot be
+    /// combined with `after_trade_id` or `through_trade_id`.
+    pub side: Option<CreateSide>,
+    /// Continue with the same `side` and time bounds the token was returned
+    /// for.
     pub page_token: Option<String>,
     /// Gap-free backfill cursor: return the symbol's trades with `match_id`
     /// greater than this, ascending by `match_id`, up to `limit`. Pass 0 to
     /// start from the first trade, then the response's
     /// [`MarketTradesResult::next_after_trade_id`]. Cannot be combined with
-    /// a time bound or `page_token`.
+    /// a time bound, `side` or `page_token`.
     pub after_trade_id: Option<u64>,
     /// Read back from a known trade: return the symbol's newest prints whose
     /// [`MarketTrade::first_trade_id`] is at or below this (a print that
@@ -76,7 +84,7 @@ pub struct GetTradesOpts {
     /// `through_trade_id`. A value newer than the trades available yet is
     /// answered `unavailable`, which this read retries with backoff for
     /// about 2 s before returning the error. Cannot be combined with
-    /// `after_trade_id` or a time bound.
+    /// `after_trade_id`, a time bound or `side`.
     pub through_trade_id: Option<u64>,
 }
 
@@ -413,7 +421,10 @@ pub struct MarketOverviewEntry {
     pub version: u64,
 }
 
-/// A pair's live price band. Prices are exact price ticks (quote units
+/// A pair's live price band, as
+/// [`crate::services::MarketDataService::get_price_band`] reads it,
+/// [`crate::services::MarketDataService::subscribe_price_band`] streams it and
+/// a market overview row copies it. Prices are exact price ticks (quote units
 /// scaled by 1e9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LivePriceBand {
