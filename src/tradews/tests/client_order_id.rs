@@ -46,6 +46,7 @@ fn order(client: &str) -> PostOnlyOrder {
         qty: Quantity::from_scaled(1_000_000, None, QuantityDomain::OrderBase, None, Some(PAIR))
             .unwrap(),
         client_order_id: client.into(),
+        allow_borrow: false,
     }
 }
 

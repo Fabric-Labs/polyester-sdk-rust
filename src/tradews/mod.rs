@@ -226,6 +226,16 @@ pub struct PostOnlyOrder {
     /// client order ID; such an order cannot be found by one after an
     /// unknown outcome. A whitespace-only one is refused before sending.
     pub client_order_id: String,
+    /// Lets the order be funded by borrowing when the free balance does not
+    /// cover it (`OrderFlags.allowBorrow`); `false` never borrows. An order the
+    /// balance covers is a cash order whatever this says. It needs the margin
+    /// trading permission whenever it is true: without it the order is refused
+    /// ([`RejectCode::ROLE_MARGIN_TRADE_DENY`],
+    /// [`RejectCode::API_KEY_MARGIN_TRADE_DENY`] or
+    /// [`RejectCode::POLICY_MARGIN_TRADE_DENY`]), never placed as a cash order.
+    /// An order funded by borrowing cannot be modified or replaced: cancel it
+    /// and place another.
+    pub allow_borrow: bool,
 }
 
 /// How a modification changes an order.

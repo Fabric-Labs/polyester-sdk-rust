@@ -68,6 +68,7 @@ pub(super) fn order_intent_as_given(
             FeeAsset::Base => ProtoFeeAsset::Base.into(),
         },
         self_trade_prevention_mode: stp_mode(params.self_trade_prevention),
+        allow_borrow: params.allow_borrow.unwrap_or_default(),
         ..Default::default()
     };
     intent.sizing = match (

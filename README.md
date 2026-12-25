@@ -743,7 +743,8 @@ received (including millisecond-shaped values if a producer emits them).
 
 ## Create and cancel orders
 
-Margin borrowing is not available yet: every order is a cash order, and the SDK has no option to borrow.
+An order is a cash order unless it sets `allow_borrow` (see
+[Orders that may borrow](#orders-that-may-borrow)).
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
@@ -1237,6 +1238,57 @@ if let Some((order, symbol_id)) = read.order.and_then(|o| o.symbol_id.map(|id| (
 # Ok(())
 # }
 ```
+
+### Orders that may borrow
+
+`allow_borrow = Some(true)` on `CreateOrderParams` (`orders.create` and each
+`orders.batch_create` item) or `PreviewOrderParams` lets the order be funded by
+borrowing when the free balance and the account's own lent funds do not cover
+it. Left out, or `Some(false)`, the order never borrows. An order the balance
+covers is a cash order whatever this says. The trading WebSocket takes the same
+option as `allow_borrow` on `tradews::PostOnlyOrder`, for `create_order` and
+each `batch_create_orders` item.
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+# use polyester::models::{CreateOrderParams, CreateOrderType, CreateSide};
+# use polyester::types::{Price, Quantity};
+client.wait_for_catalogs().await?;
+let mut buy = CreateOrderParams::new("BTC-USDT", CreateSide::Buy, CreateOrderType::Limit);
+buy.quantity = Some(Quantity::from_decimal_str("0.01", 8, None, None)?);
+buy.price = Some(Price::from_decimal_str("60000", None)?);
+buy.client_order_id = Some("margin-001".into());
+buy.allow_borrow = Some(true);
+match client.orders.create(buy).await {
+    Ok(order) => println!("{} {}", order.status, order.order_id),
+    // No borrow capacity right now: the same order can pass later.
+    Err(e) if e.is_retryable() => eprintln!("retry later: {e}"),
+    Err(e) => eprintln!("not placed: {e}"),
+}
+# Ok(())
+# }
+```
+
+The order is refused, never placed as a cash order instead, when:
+
+| Code | Why | Retryable |
+| --- | --- | --- |
+| `ROLE_MARGIN_TRADE_DENY`, `API_KEY_MARGIN_TRADE_DENY`, `POLICY_MARGIN_TRADE_DENY` | The role, the API key's policy or the sub-account's policy lacks `TRADE_MARGIN`. Answered even when the balance covers the order | No |
+| `ACCOUNT_MARGIN_NOT_ENABLED` | Margin is not enabled for the account | No |
+| `ASSET_NOT_BORROWABLE` | The asset the order would pay with is not offered for borrowing | No |
+| `ACCOUNT_DEBT_LIMIT_REACHED` | The order would take the account's debt past its limit | No |
+| `BORROW_CAPACITY_UNAVAILABLE` | No borrow capacity is free right now | Yes |
+
+The three `TRADE_MARGIN` refusals are an `Error::PermissionDenied` and the others
+an `Error::Api`, each with the code's full name (`ERROR_CODE_...`). On the trading
+WebSocket each is a `TradeError::Rejected` with its `RejectCode`.
+`Error::is_retryable()` reads the table's last column on both.
+
+`allow_borrow` cannot be combined with `attached_risk`: `orders.create` and
+`orders.preview` refuse the two before sending with `ERROR_CODE_VALIDATION_ERROR`
+(field `order.allow_borrow`, rule `no_attached_risk`), and the API refuses a batch
+item alone. An order funded by borrowing cannot be modified or replaced
+(`ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE`): cancel it and place another.
 
 ### Waiting for an order's trades
 

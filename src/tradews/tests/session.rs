@@ -748,6 +748,7 @@ fn order(client: &str) -> PostOnlyOrder {
         price: Price::from_ticks(1_000_000_000, None).unwrap(),
         qty: Quantity::from_scaled(1, None, QuantityDomain::OrderBase, None, Some(7)).unwrap(),
         client_order_id: client.into(),
+        allow_borrow: false,
     }
 }
 

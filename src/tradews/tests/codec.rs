@@ -918,6 +918,7 @@ fn order(side: Side, ticks: i64, client: &str) -> PostOnlyOrder {
         price: price(ticks),
         qty: qty(1_000_000),
         client_order_id: client.into(),
+        allow_borrow: false,
     }
 }
 
@@ -1423,6 +1424,44 @@ fn named_codes_and_reasons_are_the_schemas() {
         Some(WorkingReason::Unknown(20))
     );
     assert_eq!(WorkingReason::Unknown(20).raw(), 20);
+}
+
+/// `frame`'s message header, for a generated decoder.
+fn header(frame: &[u8]) -> sbe::message_header_codec::MessageHeaderDecoder<sbe::ReadBuf<'_>> {
+    sbe::message_header_codec::MessageHeaderDecoder::default().wrap(sbe::ReadBuf::new(frame), 0)
+}
+
+/// A create and each batch create item set `allowBorrow` beside `postOnly`
+/// only when the order asks for it. An order that does not is the frame it was
+/// before the option: the recorded client frames.
+#[test]
+fn a_new_order_sets_allow_borrow_only_when_asked() {
+    let d = deadline(500);
+    let pairs = &*super::pairs();
+    let ask = |allow_borrow, client: &str| PostOnlyOrder {
+        allow_borrow,
+        ..order(Side::Buy, 95_000_000_000_000, client)
+    };
+    for allow_borrow in [false, true] {
+        let frame = codec::encode_create(&ask(allow_borrow, "b-1"), 1, &d, pairs).unwrap();
+        let flags = sbe::create_order_codec::CreateOrderDecoder::default()
+            .header(header(&frame), 0)
+            .flags();
+        assert_eq!(flags.0, if allow_borrow { 0b11 } else { 0b01 });
+    }
+    let batch =
+        BatchCreateOrders::new(vec![ask(false, "b-1"), ask(true, "b-2"), ask(false, "b-3")]);
+    let frame = codec::encode_batch_create(&batch, &d, pairs).unwrap();
+    let mut items = sbe::batch_create_orders_codec::BatchCreateOrdersDecoder::default()
+        .header(header(&frame), 0)
+        .items_decoder();
+    let mut flags = Vec::new();
+    while items.advance().expect("an item").is_some() {
+        flags.push(items.flags().0);
+        // The decoder steps to the next item from the end of this one's ID.
+        items.client_order_id_decoder();
+    }
+    assert_eq!(flags, [0b01, 0b11, 0b01]);
 }
 
 fn validation(result: crate::errors::Result<Vec<u8>>) -> bool {

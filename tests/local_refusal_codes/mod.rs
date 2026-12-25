@@ -210,6 +210,7 @@ fn preview(p: &CreateOrderParams) -> PreviewOrderParams {
     v.market_max_slippage = p.market_max_slippage;
     v.attached_risk = p.attached_risk.clone();
     v.expire_at = p.expire_at;
+    v.allow_borrow = p.allow_borrow;
     v
 }
 
@@ -1649,6 +1650,7 @@ fn answered_per_item(name: &str) -> bool {
         "attached stop_loss without trigger_price",
         "attached take_profit mark",
         "attached take_profit without trigger_price",
+        "allow_borrow with attached risk",
         "attached trailing_stop mark",
         "client_order_id charset",
         "client_order_id length",
@@ -1696,6 +1698,10 @@ fn answered_per_item(name: &str) -> bool {
         "a trg: client_order_id and a limit price of 0",
         "a trg: client_order_id and a sell's base fee",
         "a trg: client_order_id and no size",
+        "allow_borrow with attached risk and a limit IOC price of 0",
+        "allow_borrow with attached risk and a take_profit trigger price of 0",
+        "allow_borrow with attached risk and no size",
+        "allow_borrow with attached risk and the oco shape",
         "attached stop_loss limit child price 0",
         "attached stop_loss trigger_price 0",
         "attached trailing_stop cap bps 0",
@@ -2454,6 +2460,7 @@ const OCO_SHAPE: &str =
     "attached_risk oco=true requires take_profit plus exactly one of stop_loss or trailing_stop";
 const OCO_RULE: &str = "risk_policy.oco_requires_tp_and_one_stop";
 const NO_ATTACHED_RISK: &str = "quote_proceeds_scaled cannot carry attached_risk";
+const BORROW_NO_ATTACHED_RISK: &str = "allow_borrow cannot be combined with attached_risk";
 const TRAILING_MAX_ON_A_BUY: &str = "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)";
 
 /// A mistake only a validation rule names, refused as the server answers it:
@@ -2557,6 +2564,22 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         rule(
             NO_ATTACHED_RISK,
             "order.quote_proceeds_scaled",
+            "no_attached_risk",
+        ),
+    );
+    // Neither does an order that may borrow.
+    let mut p = limit(Buy, None);
+    p.allow_borrow = Some(true);
+    p.attached_risk = Some(AttachedRisk {
+        take_profit: Some(RiskLeg::market(px("110"))),
+        ..Default::default()
+    });
+    add(
+        "allow_borrow with attached risk",
+        p,
+        rule(
+            BORROW_NO_ATTACHED_RISK,
+            "order.allow_borrow",
             "no_attached_risk",
         ),
     );
@@ -3540,6 +3563,64 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
             "attached_risk take_profit trigger_price must be positive",
             "order.attached_risk.take_profit.trigger_price_ticks",
             "positive",
+        ),
+    );
+    // An order that may borrow is checked for attached risk after the peg and
+    // before the risk's own shape; a precise code answers first.
+    let borrow = |risk: AttachedRisk| {
+        let mut p = limit(Buy, None);
+        p.allow_borrow = Some(true);
+        p.attached_risk = Some(risk);
+        p
+    };
+    let take_profit = |price: &str| AttachedRisk {
+        take_profit: Some(RiskLeg::market(px(price))),
+        ..Default::default()
+    };
+    add(
+        "allow_borrow with attached risk and a take_profit trigger price of 0",
+        borrow(take_profit("0")),
+        want_at(
+            "TRIGGER_PRICE_INVALID",
+            "attached_risk take_profit trigger_price must be positive",
+            "order.attached_risk.take_profit.trigger_price_ticks",
+            "positive",
+        ),
+    );
+    let mut p = borrow(take_profit("110"));
+    p.time_in_force = Some(CreateTimeInForce::Ioc);
+    p.price = Some(px("0"));
+    add(
+        "allow_borrow with attached risk and a limit IOC price of 0",
+        p,
+        want_at(
+            "BAD_PRICE",
+            "price must be positive for a limit order",
+            "order.limit_ioc.price_ticks",
+            "positive",
+        ),
+    );
+    let mut p = borrow(take_profit("110"));
+    p.quantity = None;
+    add(
+        "allow_borrow with attached risk and no size",
+        p,
+        rule(
+            "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled",
+            "order.sizing",
+            "required",
+        ),
+    );
+    add(
+        "allow_borrow with attached risk and the oco shape",
+        borrow(AttachedRisk {
+            oco: true,
+            ..take_profit("110")
+        }),
+        rule(
+            BORROW_NO_ATTACHED_RISK,
+            "order.allow_borrow",
+            "no_attached_risk",
         ),
     );
     let mut p = market(Buy);

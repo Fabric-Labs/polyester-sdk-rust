@@ -210,6 +210,8 @@ const SIZING_MISSING: &str =
     "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled";
 /// A quote proceeds order with attached risk.
 const NO_ATTACHED_RISK: &str = "quote_proceeds_scaled cannot carry attached_risk";
+/// An order that may borrow with attached risk.
+const BORROW_NO_ATTACHED_RISK: &str = "allow_borrow cannot be combined with attached_risk";
 
 /// The refusal of a batch replace whose items name the same order twice: the
 /// contract's `batch_replace_orders.unique_targets` rule, which compares each
@@ -296,6 +298,8 @@ enum IntentRule {
     Oco,
     /// Attached risk on an order sized by its quote proceeds.
     NoAttachedRisk,
+    /// Attached risk on an order that may borrow.
+    BorrowNoAttachedRisk,
     /// A time in force, post-only flag or display quantity the execution
     /// sent cannot carry: off the wire, it ranks where the execution does.
     Execution,
@@ -342,8 +346,9 @@ impl RuleIds {
     /// quote size needs, the limit price, the peg, the attached risk, then
     /// an attached trailing stop's side rule. A mistake with a precise code
     /// answers before one of the order's shape (`ERROR_CODE_VALIDATION_ERROR`:
-    /// no size, a quote size's side, time in force or attached risk, an OCO
-    /// without its legs), the first of which answers only when no precise
+    /// no size, a quote size's side, time in force or attached risk, an order
+    /// that may borrow with attached risk, an OCO without its legs), the
+    /// first of which answers only when no precise
     /// one does; the trading engine's checks come after both.
     ///
     /// An order has no request validation step: every check of it is the
@@ -364,6 +369,7 @@ impl RuleIds {
             IntentRule::Eligibility { ioc_only: false } => SHAPE_RANK + 21,
             IntentRule::NoAttachedRisk => SHAPE_RANK + 22,
             IntentRule::Eligibility { ioc_only: true } => SHAPE_RANK + 70,
+            IntentRule::BorrowNoAttachedRisk => SHAPE_RANK + 95,
             IntentRule::Oco => SHAPE_RANK + 100,
             IntentRule::QtyStep => LATER_RANK,
             IntentRule::ReservedPrefix => LATER_RANK + 31,
@@ -391,6 +397,7 @@ impl RuleIds {
                 | IntentRule::ReservedPrefix
                 | IntentRule::Peg
                 | IntentRule::NoAttachedRisk
+                | IntentRule::BorrowNoAttachedRisk
                 | IntentRule::TrailingSide
                 | IntentRule::RiskLater
                 | IntentRule::QtyStep => HANDLER_AFTER_SCHEMA + handler(mistake),
@@ -1208,6 +1215,7 @@ impl OrdersService {
                 CreateSide::Buy => Side::Buy.into(),
                 CreateSide::Sell => Side::Sell.into(),
             },
+            allow_borrow: params.allow_borrow.unwrap_or_default(),
             ..Default::default()
         };
         // Each mistake that could reach the wire is held at its place in the
@@ -1703,6 +1711,18 @@ impl OrdersService {
             };
         }
         if let Some(risk) = params.attached_risk.as_ref() {
+            // The account's own balance funds attached legs.
+            if intent.allow_borrow {
+                held.hold_at(
+                    rank(IntentRule::BorrowNoAttachedRisk),
+                    violation_text::rule_refusal(
+                        "order.allow_borrow",
+                        "no_attached_risk",
+                        BORROW_NO_ATTACHED_RISK,
+                        BORROW_NO_ATTACHED_RISK,
+                    ),
+                );
+            }
             let policy = self.encode_attached_risk(
                 risk,
                 Some(symbol),
@@ -2477,6 +2497,7 @@ impl OrdersService {
             market_max_slippage: params.market_max_slippage,
             attached_risk: params.attached_risk.clone(),
             expire_at: params.expire_at,
+            allow_borrow: params.allow_borrow,
         };
         let (subaccount_id, order, market) = self.checked_order(&create)?;
         let mut req = PreviewOrderRequest {
@@ -2504,7 +2525,8 @@ impl OrdersService {
     /// quantity or price that is not positive, a quote amount on the wrong
     /// side or execution, a base fee asset on a sell, a GTD expiry missing or
     /// out of range, a peg the order cannot take, a slippage cap out of
-    /// range, an attached risk the API refuses, a client order ID the API
+    /// range, an attached risk the API refuses, `allow_borrow` beside an
+    /// attached risk, a client order ID the API
     /// refuses (its format, its length, the reserved `trg:` or `liq:` prefix), or one
     /// an earlier item uses. Its result carries the API's code and, when it
     /// names a field, the violation (`order.<field>`).
@@ -4397,6 +4419,7 @@ mod tests {
             market_max_slippage: None,
             attached_risk: None,
             expire_at: None,
+            allow_borrow: None,
         }
     }
 
@@ -5757,6 +5780,7 @@ mod tests {
             market_max_slippage: None,
             attached_risk: None,
             expire_at: None,
+            allow_borrow: None,
         };
         let wire = client.orders.encode_preview_params(&preview).unwrap();
         assert_eq!(wire.subaccount_id, Some(9));

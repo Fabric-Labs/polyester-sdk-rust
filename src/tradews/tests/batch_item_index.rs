@@ -42,6 +42,7 @@ fn order(client: &str) -> PostOnlyOrder {
         price: price(95_000_000_000_000),
         qty: qty(1_000_000, Some(PAIR)),
         client_order_id: client.into(),
+        allow_borrow: false,
     }
 }
 

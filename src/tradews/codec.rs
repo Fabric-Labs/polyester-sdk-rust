@@ -94,9 +94,11 @@ fn wire_side(s: Side) -> side::Side {
     }
 }
 
-fn post_only() -> order_flags::OrderFlags {
+/// A new order's flags: always post-only, and `allowBorrow` as asked.
+fn new_order_flags(order: &PostOnlyOrder) -> order_flags::OrderFlags {
     let mut flags = order_flags::OrderFlags::default();
     flags.set_post_only(true);
+    flags.set_allow_borrow(order.allow_borrow);
     flags
 }
 
@@ -169,7 +171,7 @@ macro_rules! order_fields {
         $e.time_in_force(time_in_force::TimeInForce::GTC);
         $e.base_qty_scaled($qty);
         $e.price_ticks($price);
-        $e.flags(post_only());
+        $e.flags(new_order_flags($order));
         $e.fee_asset(fee_asset::FeeAsset::QUOTE);
         $e.stp_mode(stp_mode::STPMode::EXPIRE_MAKER);
         $e.market_client_ref_price_ticks(NULL_I64);

@@ -187,3 +187,28 @@ fn a_whole_batch_keeps_its_unknown_outcome() {
         }
     }
 }
+
+/// The refusals only an order that sets `allow_borrow` meets: nothing was
+/// placed, and only `BORROW_CAPACITY_UNAVAILABLE` passes on a later retry, of
+/// a whole batch too.
+#[test]
+fn margin_refusals_are_final_except_for_borrow_capacity() {
+    for (code, retryable) in [
+        (RejectCode::ROLE_MARGIN_TRADE_DENY, false),
+        (RejectCode::API_KEY_MARGIN_TRADE_DENY, false),
+        (RejectCode::POLICY_MARGIN_TRADE_DENY, false),
+        (RejectCode::ASSET_NOT_BORROWABLE, false),
+        (RejectCode::BORROW_CAPACITY_UNAVAILABLE, true),
+        (RejectCode::ACCOUNT_MARGIN_NOT_ENABLED, false),
+        (RejectCode::ACCOUNT_DEBT_LIMIT_REACHED, false),
+    ] {
+        for command in [Command::CreateOrder, Command::BatchCreateOrders] {
+            let err = refused(command, code);
+            assert_eq!(
+                (err.is_retryable(), err.mutation_outcome_unknown()),
+                (retryable, false),
+                "{code} on {command}"
+            );
+        }
+    }
+}

@@ -1579,6 +1579,32 @@ pub struct CreateOrderParams {
     pub attached_risk: Option<AttachedRisk>,
     /// Required when `time_in_force` is [`CreateTimeInForce::Gtd`].
     pub expire_at: Option<std::time::SystemTime>,
+    /// `Some(true)` lets the order be funded by borrowing when the free
+    /// balance and the account's own lent funds do not cover it. `None` and
+    /// `Some(false)`, the default, never borrow. An order the balance covers
+    /// is a cash order whatever this says.
+    ///
+    /// It needs the `TRADE_MARGIN` permission whenever it is true, even when
+    /// the balance covers the order: without it the order is refused with
+    /// `ERROR_CODE_ROLE_MARGIN_TRADE_DENY`,
+    /// `ERROR_CODE_API_KEY_MARGIN_TRADE_DENY` or
+    /// `ERROR_CODE_POLICY_MARGIN_TRADE_DENY`, never placed as a cash order.
+    /// An order the balance does not cover also needs margin enabled for the
+    /// account (`ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED`), an asset open for
+    /// borrowing (`ERROR_CODE_ASSET_NOT_BORROWABLE`) and room under the
+    /// account's debt limit (`ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED`). Each of
+    /// these is final until something changes;
+    /// `ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE`, no borrow capacity free right
+    /// now, is retryable.
+    ///
+    /// Not allowed with `attached_risk`: refused before sending with
+    /// `ERROR_CODE_VALIDATION_ERROR` ([`crate::Error::Api`], violation
+    /// `order.allow_borrow`, rule `no_attached_risk`). An
+    /// [`orders.batch_create`](crate::services::OrdersService::batch_create)
+    /// item is sent, and the API refuses that item alone. An order funded by
+    /// borrowing cannot be modified or replaced
+    /// (`ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE`): cancel it and place another.
+    pub allow_borrow: Option<bool>,
 }
 
 impl CreateOrderParams {
@@ -1607,6 +1633,7 @@ impl CreateOrderParams {
             market_max_slippage: None,
             attached_risk: None,
             expire_at: None,
+            allow_borrow: None,
         }
     }
 
@@ -1730,6 +1757,9 @@ pub struct PreviewOrderParams {
     pub attached_risk: Option<AttachedRisk>,
     /// Required when `time_in_force` is [`CreateTimeInForce::Gtd`].
     pub expire_at: Option<std::time::SystemTime>,
+    /// As [`CreateOrderParams::allow_borrow`]: whether the order may be funded
+    /// by borrowing. A preview borrows nothing.
+    pub allow_borrow: Option<bool>,
 }
 
 /// One actionable field-level validation failure from preview/create rejection.
@@ -1759,6 +1789,7 @@ impl PreviewOrderParams {
             market_max_slippage: None,
             attached_risk: None,
             expire_at: None,
+            allow_borrow: None,
         }
     }
 

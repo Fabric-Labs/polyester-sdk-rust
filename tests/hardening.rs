@@ -3,6 +3,8 @@
 //! These exercise production paths (subscribe_raw, JsonRpcClient, wait_for_catalogs,
 //! Quantity::format, SnapshotThenStream) against in-process servers — not private helpers.
 
+#[path = "allow_borrow/mod.rs"]
+mod allow_borrow;
 #[path = "api_key_display/mod.rs"]
 mod api_key_display;
 #[path = "batch_backlogged_outcome/mod.rs"]
