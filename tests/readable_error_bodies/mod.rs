@@ -971,11 +971,26 @@ async fn future_typed_code_keeps_its_label_on_a_recognised_refusal_control() {
             let case = format!("{detail_type}/{code}");
             let (err, calls) = call("write", status, JSON, &body, None).await;
             let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
-            assert!(
-                matches!(&err, Error::Api { code, .. } if code.contains("999999")),
+            // The call is an order create: a detail of another service proves
+            // nothing of it, and keeps its label.
+            let foreign = !matches!(
+                detail_type,
+                "orders.v1.ErrorDetail" | "auth.v1.AuthErrorDetail"
+            );
+            assert_eq!(
+                matches!(&err, Error::Server { .. }),
+                foreign,
                 "{case}: {err:?}"
             );
-            assert_flags(&err, false, false, &case);
+            let label = match &err {
+                Error::Api { code, .. }
+                | Error::Server {
+                    code: Some(code), ..
+                } => code.clone(),
+                other => panic!("{case}: {other:?}"),
+            };
+            assert!(label.contains("999999"), "{case}: {err:?}");
+            assert_flags(&err, false, foreign, &case);
             assert_eq!(calls, 1, "{case}");
         }
     }

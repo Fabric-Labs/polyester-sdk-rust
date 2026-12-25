@@ -3,7 +3,7 @@
 //! dust conversion, statement export files, exact balance history and the
 //! new refusals.
 
-use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
+use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok, pid};
 use base64::Engine as _;
 use buffa::Message as _;
 use polyester::models::{
@@ -28,6 +28,7 @@ use polyester::proto::transfer::v1::{
     ListDustConversionsRequest, ListDustConversionsResponse, QuoteDustConversionRequest,
     QuoteDustConversionResponse, ResolvedDestination, internal_transfer_batch_leg,
 };
+use polyester::public_id::IdKind;
 use polyester::services::CreateStatementExportOptions;
 use polyester::{AssetAmount, Client, Config, Error, QuantityDomain};
 use serde_json::json;
@@ -1610,7 +1611,11 @@ async fn route_suspended_withdrawal_is_final() {
                 .unwrap_or(HttpScript::NotFound)
         })
         .await;
-        let err = client.auth.me().await.unwrap_err();
+        let err = client
+            .withdraw
+            .validate_destination(6, "0xabc")
+            .await
+            .unwrap_err();
         assert!(err.is_withdraw_route_suspended(), "{shape}: {err:?}");
         assert!(!err.is_retryable(), "{shape}: {err:?}");
         assert!(!err.mutation_outcome_unknown(), "{shape}: {err:?}");
@@ -1660,7 +1665,11 @@ async fn swap_deposit_address_destination_is_final() {
                 .unwrap_or(HttpScript::NotFound)
         })
         .await;
-        let err = client.auth.me().await.unwrap_err();
+        let err = client
+            .withdraw
+            .validate_destination(6, "0xabc")
+            .await
+            .unwrap_err();
         assert!(
             err.is_withdraw_destination_swap_deposit_address(),
             "{shape}: {err:?}"
@@ -1784,7 +1793,14 @@ async fn dust_and_export_refusals_follow_their_retry_rule() {
                 .unwrap_or(HttpScript::NotFound)
         })
         .await;
-        let err = client.auth.me().await.unwrap_err();
+        // A detail reads so only as the answer to a call of its own service.
+        let err = if detail_type.starts_with("ledger") {
+            let export = pid(IdKind::StatementExport, 7);
+            client.statements.get_export(&export).await.err()
+        } else {
+            client.internal_transfers.get_batch("7").await.err()
+        }
+        .expect("refused");
         assert!(
             matches!(&err, Error::Api { code, .. } if code == want),
             "{want}: {err:?}"
@@ -1875,7 +1891,11 @@ async fn rate_limited_ladder_keeps_cause_and_level() {
                 .unwrap_or(HttpScript::NotFound)
         })
         .await;
-        let err = client.auth.me().await.unwrap_err();
+        let err = client
+            .triggers
+            .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
+            .await
+            .unwrap_err();
         assert!(
             matches!(&err, Error::RateLimit { code: Some(code), .. } if code == "ERROR_CODE_LADDER_LEVEL_REJECTED"),
             "{err:?}"
@@ -1928,7 +1948,11 @@ async fn ladder_refusal_names_the_cause_and_level() {
                 .unwrap_or(HttpScript::NotFound)
         })
         .await;
-        let err = client.auth.me().await.unwrap_err();
+        let err = client
+            .orders
+            .list_open(polyester::models::SubAccountScope::Default)
+            .await
+            .unwrap_err();
         assert_eq!(
             err.cause_code(),
             cause.map(|c| buffa::Enumeration::proto_name(&c)),

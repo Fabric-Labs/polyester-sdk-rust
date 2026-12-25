@@ -1670,24 +1670,17 @@ pub(crate) fn is_status_echo_code(name: &str) -> bool {
 /// refusal to retry later ([`Error::AdmissionUnavailable`]). `None`: the
 /// service's mapping reads it.
 ///
-/// An error does not say which call it answers, and the price band and auction
-/// codes refuse only their own read ([`market_read_answers`]): here they prove
-/// nothing. [`map_price_band_error`] reads the price band's for that read, and
-/// [`Error::for_procedure`] takes back what a market data or order book detail
-/// says of another service's call.
+/// [`map_connect_error`] takes back what another service's detail says of the
+/// call ([`take_foreign_details`]).
 fn typed_code_error(service: &str, code: &str, connect: ErrorCode, message: &str) -> Option<Error> {
-    let own_read_only = service == MARKETDATA_PACKAGE
-        && matches!(
-            code,
-            "PRICE_BAND_STALE" | "PRICE_BAND_UNKNOWN" | "AUCTION_STALE" | "AUCTION_UNKNOWN"
-        );
-    (connect == ErrorCode::Unavailable && !own_read_only && is_unavailable_refusal(service, code))
-        .then(|| Error::AdmissionUnavailable {
+    (connect == ErrorCode::Unavailable && is_unavailable_refusal(service, code)).then(|| {
+        Error::AdmissionUnavailable {
             message: message.to_owned(),
             code: code.to_owned(),
             problem: None,
             answer: None,
-        })
+        }
+    })
 }
 
 /// Whether `code` is an enum's zero value: "no code was provided", never a code
@@ -2202,8 +2195,10 @@ impl Error {
     ///
     /// A service error code is read by the service that answered it: the
     /// ConnectRPC detail's, or over REST the one the request path names
-    /// (trigger calls answer with the orders codes). It is retryable only
-    /// where the contract says to retry it:
+    /// (trigger calls answer with the orders codes). As the answer to a call
+    /// of another service a detail proves nothing, whatever its code: the
+    /// outcome is unknown. It is retryable only where the contract says to
+    /// retry it:
     ///
     /// - a code whose own contract status is `unavailable`, answered
     ///   ConnectRPC `unavailable` or HTTP 503 by an orders, triggers,
@@ -2567,8 +2562,7 @@ impl Error {
     /// [`Error::PermissionDenied`] whose answer did not: a ConnectRPC error
     /// carries no request path. A batch create or batch cancel answered a
     /// code of [`batch_backlogged`] becomes an [`Error::Server`], whose
-    /// outcome is unknown, and so does any call but a market data or order
-    /// book read answered with one of their codes.
+    /// outcome is unknown.
     pub(crate) fn for_procedure(self, procedure: &str) -> Self {
         match self {
             Self::AdmissionUnavailable {
@@ -2582,15 +2576,11 @@ impl Error {
                 code: Some(code),
                 answer,
                 ..
-            } if batch_backlogged(procedure, &code)
-                || foreign_market_unavailable(procedure, &code) =>
-            {
-                Self::Server {
-                    message,
-                    code: Some(code),
-                    answer,
-                }
-            }
+            } if batch_backlogged(procedure, &code) => Self::Server {
+                message,
+                code: Some(code),
+                answer,
+            },
             Self::PermissionDenied {
                 message,
                 status,
@@ -3352,6 +3342,124 @@ fn answer_status(err: &ConnectError) -> Option<u16> {
         .and_then(|value| value.to_str().ok()?.parse::<u16>().ok())
 }
 
+/// The path the answer behind `err` was called on, as the transport recorded
+/// it; `None` when it is not known.
+fn answer_path(err: &ConnectError) -> Option<&str> {
+    err.response_headers()
+        .get(crate::transport::ANSWER_PATH_HEADER)?
+        .to_str()
+        .ok()
+}
+
+/// The details of `err` that are another service's than the called one's.
+///
+/// A typed service detail speaks for its own service alone (the triggers
+/// service answers with the orders codes). In the answer to any other call, a
+/// write above all, it is never read, whatever it says. Authentication,
+/// rate-limit and request-size details are answered for every service, and a
+/// call that is not known reads by any detail.
+enum ForeignDetails {
+    /// None that says anything.
+    None,
+    /// Beside a detail that speaks for the called service, which decides.
+    PassedOver,
+    /// Alone: they prove nothing of this call. With the first one's code.
+    ProveNothing(Option<String>),
+}
+
+/// Removes from `err` the details of other services than the called one's when
+/// a detail that speaks for it decides, and says which there were. A REST
+/// problem names its service by its path and was read so by the transport,
+/// whose own details it carries: none of them is foreign.
+fn take_foreign_details(err: &mut ConnectError) -> ForeignDetails {
+    // A ConnectRPC error body, whose `code` is lowercase, can be kept as a
+    // problem too: it is still read by its details.
+    let rest_problem = err.details.iter().any(|detail| {
+        detail.type_url == crate::transport::HTTP_PROBLEM_TYPE
+            && detail
+                .debug
+                .as_ref()
+                .and_then(|problem| problem.get("code")?.as_str())
+                .is_some_and(|code| code.contains(|c: char| c.is_ascii_uppercase()))
+    });
+    let Some(path) = answer_path(err).filter(|_| !rest_problem) else {
+        return ForeignDetails::None;
+    };
+    let called = [
+        path_package(path),
+        path.trim_end_matches('/')
+            .rsplit('/')
+            .nth(1)
+            .and_then(|service| service.rsplit_once('.'))
+            .map(|(package, _)| package),
+    ];
+    let server_failure = matches!(
+        err.code,
+        ErrorCode::Unavailable
+            | ErrorCode::Internal
+            | ErrorCode::Unknown
+            | ErrorCode::DataLoss
+            | ErrorCode::Canceled
+            | ErrorCode::DeadlineExceeded
+    );
+    // Bytes that are not a detail of the type this SDK reads under that name.
+    let undecodable = |detail: &ErrorDetail| {
+        typed_detail_code(detail).is_none()
+            && decode_order_error_detail(detail).is_none()
+            && is_placeholder_detail(&ErrorDetail {
+                value: Some(String::new()),
+                ..detail.clone()
+            })
+    };
+    let says_nothing = |detail: &ErrorDetail| {
+        is_placeholder_detail(detail)
+            || undecodable(detail)
+            || server_failure && has_future_code(detail)
+    };
+    // The type name alone says whose refusal a detail is.
+    let foreign = |detail: &ErrorDetail| {
+        let name = detail.type_url.rsplit('/').next().unwrap_or_default();
+        name.rsplit_once('.').is_some_and(|(package, message)| {
+            matches!(message, "ErrorDetail" | "ProfileErrorDetail")
+                && !called.contains(&Some(package))
+        })
+    };
+    let marks: Vec<bool> = err
+        .details
+        .iter()
+        .map(|detail| !says_nothing(detail) && foreign(detail))
+        .collect();
+    let Some(first) = marks.iter().position(|mark| *mark) else {
+        return ForeignDetails::None;
+    };
+    let decided = err.message.as_deref() == Some(auth_codes::TIMESTAMP_SKEW)
+        || err.details.iter().zip(&marks).any(|(detail, mark)| {
+            !mark
+                && !says_nothing(detail)
+                && match decode_request_error_detail(detail) {
+                    Some(request) => request
+                        .code
+                        .as_known()
+                        .is_some_and(|code| code.to_i32() != 0),
+                    None => {
+                        decode_rate_limit_detail(detail).is_some()
+                            || typed_detail_code(detail).is_some()
+                    }
+                }
+        });
+    if !decided {
+        return ForeignDetails::ProveNothing(typed_detail_code(&err.details[first]));
+    }
+    let mut marks = marks.into_iter();
+    err.details.retain(|detail| {
+        // An unknown outcome stays one, whichever service names it.
+        !marks.next().unwrap_or_default()
+            || generic_outcome_unknown_code(detail).is_some()
+            || typed_detail_code(detail).is_some_and(|code| is_outcome_unknown_code(&code))
+    });
+    ForeignDetails::PassedOver
+}
+
 /// The structured code a failed answer names: the first typed detail's code
 /// (auth, orders, transfer, withdraw, ledger, alerts, claims or the request-size
 /// detail, read as given even when the detail is otherwise malformed), else
@@ -3587,17 +3695,6 @@ fn never_retried_code(code: &str) -> bool {
     code.trim_start_matches("ERROR_CODE_") == "CANCEL_ALL_AFTER_KEY_LIMIT_REACHED"
 }
 
-/// Whether `procedure` is no market data or order book read and `code` is the
-/// `UNAVAILABLE` only their details name as a refusal: every other service's
-/// carries the `ERROR_CODE_` prefix or leaves the outcome unknown.
-fn foreign_market_unavailable(procedure: &str, code: &str) -> bool {
-    code == "UNAVAILABLE"
-        && !matches!(
-            path_package(procedure),
-            Some(MARKETDATA_PACKAGE | ORDERBOOK_PACKAGE)
-        )
-}
-
 /// Whether `procedure` is a batch create or batch cancel answered with a
 /// whole-request busy `code` that proves nothing there: other items of the
 /// request may already be in effect. The same code refuses a single order.
@@ -3776,7 +3873,8 @@ fn retry_after_seconds(err: &ConnectError) -> Option<f64> {
 
 /// Map a ConnectRPC error into an SDK error.
 pub fn map_connect_error(err: ConnectError) -> Error {
-    let err = crate::transport::dry_run::explain_refusal(err);
+    let mut err = crate::transport::dry_run::explain_refusal(err);
+    let foreign = take_foreign_details(&mut err);
     if err
         .details
         .iter()
@@ -3931,6 +4029,15 @@ pub fn map_connect_error(err: ConnectError) -> Error {
         Some(service) => mapped.with_service(service),
         None => mapped,
     };
+    // Another service's refusal proves nothing of this call.
+    let mapped = match foreign {
+        ForeignDetails::ProveNothing(code) if !mapped.mutation_outcome_unknown() => Error::Server {
+            message: mapped.to_string(),
+            code,
+            answer: mapped.answer().cloned().map(Box::new),
+        },
+        _ => mapped,
+    };
     // Every SDK error for a call is mapped here: redact it once, so no field
     // its Display, Debug or source() prints holds a credential.
     mapped.redacted()
@@ -3938,38 +4045,29 @@ pub fn map_connect_error(err: ConnectError) -> Error {
 
 /// [`map_connect_error`] for an answer to the price band read
 /// (`/marketdata.v1.MarketDataService/GetPriceBand`) and no other call: a
-/// ConnectRPC `unavailable` whose message or typed detail is
-/// `PRICE_BAND_STALE` or `PRICE_BAND_UNKNOWN` is that read's refusal to retry
-/// after a second. The same answer proves nothing of any other call, least of
-/// all a write, whose outcome stays unknown.
+/// ConnectRPC `unavailable` whose message is `PRICE_BAND_STALE` or
+/// `PRICE_BAND_UNKNOWN` is that read's refusal to retry after a second. The
+/// same message proves nothing of any other call, least of all a write, whose
+/// outcome stays unknown.
 #[cfg(feature = "marketdata")]
 pub(crate) fn map_price_band_error(err: ConnectError) -> Error {
     let named = ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"]
         .into_iter()
-        .find(|code| {
-            err.code == ErrorCode::Unavailable
-                && (err.message.as_deref() == Some(code)
-                    || err.details.iter().any(|detail| {
-                        detail_package(detail) == Some(MARKETDATA_PACKAGE)
-                            && typed_detail_code(detail).as_deref() == Some(code)
-                    }))
-        });
+        .find(|code| err.code == ErrorCode::Unavailable && err.message.as_deref() == Some(code));
     match (map_connect_error(err), named) {
         (
             Error::Server {
                 message,
-                code: kept,
+                code: None,
                 answer: Some(answer),
             },
             Some(code),
-        ) if answer.status == 503 && kept.as_deref().is_none_or(|kept| kept == code) => {
-            Error::AdmissionUnavailable {
-                message,
-                code: code.to_owned(),
-                problem: None,
-                answer: Some(answer),
-            }
-        }
+        ) if answer.status == 503 => Error::AdmissionUnavailable {
+            message,
+            code: code.to_owned(),
+            problem: None,
+            answer: Some(answer),
+        },
         (mapped, _) => mapped,
     }
 }
@@ -4756,7 +4854,12 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                     answer: None,
                 };
             }
-            if let Some(typed) =
+            // The price band and auction codes refuse only their own read.
+            if market_read_answers(
+                answer_path(&err).unwrap_or_default(),
+                service.package,
+                &code,
+            ) && let Some(typed) =
                 typed_code_error(service.package, &code, err.code, &fallback_message)
             {
                 return typed;

@@ -3091,9 +3091,13 @@ before retrying and reuse the same logical request identity.
 
 A service error code is read by the service that answered it: over ConnectRPC the typed detail
 names the service, over REST the service the request path names (trigger calls answer with the
-orders codes). A code its service defines and whose reading proves the outcome is a definite server
-decision: `mutation_outcome_unknown()` is false, and the error is retryable only where the contract
-says to retry the code. An answer is read in one order, and the first step that applies decides:
+orders codes). A typed detail is a refusal, final or retryable, only as the answer to a call of its
+own service: alone in the answer to any other call, a write above all, it proves nothing, so the
+outcome is unknown, never retryable, and the error is an `Error::Server` that keeps the code.
+Authentication, rate-limit and request-size details are answered for every service. A code its
+service defines and whose reading proves the outcome is a definite server decision:
+`mutation_outcome_unknown()` is false, and the error is retryable only where the contract says to
+retry the code. An answer is read in one order, and the first step that applies decides:
 
 1. A ConnectRPC error with a `null` detail is a malformed answer, an `Error::ResponseContract` with
    an unknown outcome. A REST problem is read by its code, whatever its details hold.

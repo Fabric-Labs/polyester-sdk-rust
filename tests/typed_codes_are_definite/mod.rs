@@ -83,6 +83,12 @@ async fn call(
             headers: vec![
                 ("Content-Type".into(), content_type.into()),
                 ("Content-Length".into(), body.len().to_string()),
+                // The SDK's own record of the called path, which no server
+                // can supply.
+                (
+                    "polyester-sdk-answer-path".into(),
+                    "/ledger.read.v1.LedgerReadService/GetBalances".into(),
+                ),
             ],
             body: body.as_bytes().to_vec(),
         }
@@ -359,6 +365,63 @@ async fn fund_movement_service_unavailable_leaves_a_write_unknown() {
     }
 }
 
+/// A write answered with another service's detail keeps an unknown
+/// outcome: that service refused some other call, not this one. The server
+/// cannot make it its own by naming a called path itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_services_detail_leaves_a_write_unknown() {
+    use polyester::proto::ledger::read::v1::{ErrorCode, ErrorDetail};
+    // A retryable refusal, and a final one: "nothing happened, use a new key"
+    // would place the write twice.
+    for (code, connect, status) in [
+        (ErrorCode::ERROR_CODE_UPSTREAM_ERROR, "unavailable", 503),
+        (ErrorCode::ERROR_CODE_NOT_FOUND, "not_found", 404),
+    ] {
+        let name = code.proto_name();
+        let ledger = connect_body(
+            "ledger.read.v1.ErrorDetail",
+            &ErrorDetail {
+                code: code.into(),
+                ..Default::default()
+            },
+        )
+        .replacen("unavailable", connect, 1);
+        for op in [
+            Op::CreateOrder,
+            Op::ModifyTrigger,
+            Op::Withdraw,
+            Op::Transfer,
+        ] {
+            let case = format!("{name} {}", op.path());
+            let (err, calls) = call(op, status, JSON, ledger.clone(), None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(server_code(&err), Some(name), "{case}: {err:?}");
+            assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+            assert!(!err.is_retryable(), "{case}: {err:?}");
+            assert_eq!(calls, 1, "{case}: the SDK never resends a write");
+        }
+    }
+
+    // The one refusal read at HTTP 504, a withdrawal's or transfer's late
+    // attempt, counts only from its own service too.
+    let late = |body: String| body.replacen("unavailable", "deadline_exceeded", 1);
+    let code = "REQUEST_DEADLINE_EXCEEDED";
+    for (op, body, own) in [
+        (Op::Withdraw, withdraw_body(code), true),
+        (Op::Transfer, transfer_body(code), true),
+        (Op::CreateOrder, withdraw_body(code), false),
+        (Op::ModifyTrigger, transfer_body(code), false),
+        (Op::Withdraw, transfer_body(code), false),
+        (Op::Transfer, withdraw_body(code), false),
+    ] {
+        let case = format!("504 {} own={own}", op.path());
+        let (err, _) = call(op, 504, JSON, late(body), None).await;
+        let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+        assert_eq!(err.is_retryable(), own, "{case}: {err:?}");
+        assert_eq!(err.mutation_outcome_unknown(), !own, "{case}: {err:?}");
+    }
+}
+
 /// Every other typed fund-movement code answered as unavailable is definite
 /// and retryable, over a ConnectRPC detail and a REST 503 problem alike.
 #[tokio::test(flavor = "multi_thread")]
@@ -449,7 +512,9 @@ async fn codes_unknown_to_the_sdk_under_aborted_or_409_are_definite() {
             assert_eq!(calls, 1, "{case}");
         }
     }
-    for detail_type in ["orders.v1.ErrorDetail", "strategies.v1.ErrorDetail"] {
+    {
+        // The detail of the orders service, which both calls are answered with.
+        let detail_type = "orders.v1.ErrorDetail";
         for op in [Op::CreateOrder, Op::GetTrigger] {
             let case = format!("{detail_type}/{}", op.path());
             let body = json!({

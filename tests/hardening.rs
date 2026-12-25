@@ -12065,11 +12065,21 @@ async fn l2_refusal_code_is_the_same_over_rest_and_connect() {
             ("application/problem+json", rest),
         ] {
             let http = MockHttpServer::spawn(move |_| json_body(400, content_type, &body)).await;
-            let err = api_key_client(&http)
-                .orders
-                .list_open(SubAccountScope::Default)
-                .await
-                .expect_err("refused");
+            let client = api_key_client(&http);
+            // A detail is read only in the answer to a call of its own service.
+            let err = match detail_type {
+                "transfer.v1.ErrorDetail" => client.internal_transfers.get_batch("7").await.err(),
+                "chain.withdraw.v1.ErrorDetail" => {
+                    client.withdraw.validate_destination(6, "0xabc").await.err()
+                }
+                "ledger.read.v1.ErrorDetail" => client.statements.get_history().await.err(),
+                _ => client
+                    .orders
+                    .list_open(SubAccountScope::Default)
+                    .await
+                    .err(),
+            }
+            .expect("refused");
             match &err {
                 Error::Api { code, .. } => {
                     assert_eq!(code, &full(name), "{content_type}: {err:?}")

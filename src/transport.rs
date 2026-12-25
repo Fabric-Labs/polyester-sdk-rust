@@ -542,6 +542,15 @@ impl ClientTransport for GatewayTransport {
                 http::HeaderName::from_static(ANSWER_STATUS_HEADER),
                 http::HeaderValue::from(parts.status.as_u16()),
             );
+            // The called path, recorded the same way: it names the service
+            // whose typed details the answer may be read by. Whatever the
+            // server sent under this name is dropped.
+            parts.headers.remove(ANSWER_PATH_HEADER);
+            if let Ok(called) = http::HeaderValue::from_str(&path) {
+                parts
+                    .headers
+                    .insert(http::HeaderName::from_static(ANSWER_PATH_HEADER), called);
+            }
             let read = Limited::new(body, MAX_CONNECT_RESPONSE_BYTES).collect();
             let read = match body_deadline {
                 Some(deadline) => tokio::time::timeout_at(deadline, read)
@@ -617,6 +626,10 @@ fn no_answer(err: ConnectError) -> ConnectError {
 /// error made from it. The transport sets it on every failed answer; it never
 /// leaves the client.
 pub(crate) const ANSWER_STATUS_HEADER: &str = "polyester-sdk-answer-status";
+
+/// Carries the called path (`/package.Service/Method`) of a failed answer, as
+/// [`ANSWER_STATUS_HEADER`] carries its status.
+pub(crate) const ANSWER_PATH_HEADER: &str = "polyester-sdk-answer-path";
 
 /// What a failed answer's `Content-Type` says its body is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

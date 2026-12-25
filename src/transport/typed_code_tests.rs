@@ -73,6 +73,25 @@ fn answered(mut err: ConnectError, status: u16) -> ConnectError {
     err
 }
 
+/// A ConnectRPC answer of `code` with `detail` to a call of `path`, as the
+/// transport records it.
+fn answer_to(path: &str, code: ErrorCode, detail: ErrorDetail) -> Error {
+    let err = ConnectError::new(code, "d").with_detail(detail);
+    let status = err.http_status().as_u16();
+    map_connect_error(called(answered(err, status), path))
+}
+
+/// `err` with the called path of its answer, as the transport records it.
+fn called(mut err: ConnectError, path: &str) -> ConnectError {
+    let mut headers = err.response_headers().clone();
+    headers.insert(
+        ANSWER_PATH_HEADER,
+        http::HeaderValue::from_str(path).expect("path"),
+    );
+    err.set_response_headers(headers);
+    err
+}
+
 fn connect(detail: ErrorDetail) -> Error {
     map_connect_error(answered(
         ConnectError::new(ErrorCode::Unavailable, "d").with_detail(detail),
@@ -328,65 +347,50 @@ fn rest_unavailable_problems_read_as_the_services_connect_detail() {
 /// A market data, heatmap or order book read answered `UNAVAILABLE`, whose
 /// contract status is 503, is a refusal to retry later over both transports,
 /// not an unknown outcome: the read changed nothing. So are the price band and
-/// auction codes over REST, each from its own read. The same `UNAVAILABLE` from
-/// the orders service stays an unknown outcome.
+/// auction codes, each from its own read. The same `UNAVAILABLE` from the orders
+/// service stays an unknown outcome.
 #[test]
 fn market_reads_unavailable_is_a_refusal_to_retry() {
     const HEATMAP: &str = "/marketdata.v1.HeatmapService/GetOrderbookHeatmap";
     const PRICE_BAND: &str = "/marketdata.v1.MarketDataService/GetPriceBand";
     const AUCTION: &str = "/marketdata.v1.MarketDataService/GetAuction";
     const ORDER_BOOK: &str = "/orderbook.v1.OrderbookService/GetOrderBook";
-    let answers = [
-        ("UNAVAILABLE", rest(503, "UNAVAILABLE", PRICE_BAND)),
-        ("UNAVAILABLE", connect(market_data("UNAVAILABLE"))),
-        ("UNAVAILABLE", rest(503, "UNAVAILABLE", HEATMAP)),
-        ("UNAVAILABLE", rest(503, "UNAVAILABLE", ORDER_BOOK)),
-        ("UNAVAILABLE", connect(order_book("UNAVAILABLE"))),
+    for (path, code, detail) in [
+        (PRICE_BAND, "UNAVAILABLE", market_data("UNAVAILABLE")),
+        (HEATMAP, "UNAVAILABLE", market_data("UNAVAILABLE")),
+        (ORDER_BOOK, "UNAVAILABLE", order_book("UNAVAILABLE")),
         (
+            PRICE_BAND,
             "PRICE_BAND_STALE",
-            rest(503, "PRICE_BAND_STALE", PRICE_BAND),
+            market_data("PRICE_BAND_STALE"),
         ),
         (
+            PRICE_BAND,
             "PRICE_BAND_UNKNOWN",
-            rest(503, "PRICE_BAND_UNKNOWN", PRICE_BAND),
+            market_data("PRICE_BAND_UNKNOWN"),
         ),
-        ("AUCTION_STALE", rest(503, "AUCTION_STALE", AUCTION)),
-        ("AUCTION_UNKNOWN", rest(503, "AUCTION_UNKNOWN", AUCTION)),
-    ];
-    for (code, err) in answers {
-        assert!(
-            matches!(&err, Error::AdmissionUnavailable { code: got, .. } if got == code),
-            "{code}: {err:?}"
-        );
-        assert!(
-            err.is_retryable() && !err.mutation_outcome_unknown(),
-            "{code}"
-        );
+        (AUCTION, "AUCTION_STALE", market_data("AUCTION_STALE")),
+        (AUCTION, "AUCTION_UNKNOWN", market_data("AUCTION_UNKNOWN")),
+    ] {
+        for err in [
+            rest(503, code, path),
+            answer_to(path, ErrorCode::Unavailable, detail),
+        ] {
+            assert!(
+                matches!(&err, Error::AdmissionUnavailable { code: got, .. } if got == code),
+                "{path} {code}: {err:?}"
+            );
+            assert!(
+                err.is_retryable() && !err.mutation_outcome_unknown(),
+                "{path} {code}"
+            );
+        }
     }
     let orders = rest(503, "UNAVAILABLE", CREATE_ORDER);
     assert!(
         orders.mutation_outcome_unknown() && !orders.is_retryable(),
         "{orders:?}"
     );
-}
-
-/// The price band read takes its codes from a typed detail as from the message
-/// alone, whatever the message says beside the detail.
-#[cfg(feature = "marketdata")]
-#[test]
-fn the_price_band_read_takes_its_codes_from_a_detail() {
-    for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
-        for message in [code, "no band is current"] {
-            let err = crate::errors::map_price_band_error(answered(
-                ConnectError::new(ErrorCode::Unavailable, message).with_detail(market_data(code)),
-                503,
-            ));
-            assert!(
-                matches!(&err, Error::AdmissionUnavailable { code: got, .. } if got == code),
-                "{code}: {err:?}"
-            );
-        }
-    }
 }
 
 /// Named by the answer to any call but the read that answers it, a market data
@@ -411,8 +415,8 @@ fn a_market_data_code_proves_nothing_of_another_call() {
     ] {
         for path in writes {
             for err in [
-                connect(detail.clone()).for_procedure(path),
-                rest(503, code, path).for_procedure(path),
+                answer_to(path, ErrorCode::Unavailable, detail.clone()),
+                rest(503, code, path),
             ] {
                 assert!(
                     matches!(&err, Error::Server { .. })
@@ -423,6 +427,234 @@ fn a_market_data_code_proves_nothing_of_another_call() {
             }
         }
     }
+}
+
+/// A typed detail is its own service's refusal. As the answer to a call of that
+/// service a retryable code may be retried; as the answer to any other call, a
+/// write above all, it proves nothing: the outcome is unknown, the error is not
+/// retryable and keeps the code.
+#[test]
+fn a_retryable_detail_counts_only_from_the_called_service() {
+    const FEES: &str = "/fees.v1.FeeService/GetSpotFeeRates";
+    let calls = [
+        CREATE_ORDER,
+        "/orders.v1.OrdersService/CancelOrder",
+        "/orders.v1.OrdersService/BatchCreateOrders",
+        CREATE_TRIGGER,
+        WITHDRAW,
+        TRANSFER,
+        DUST,
+        STRATEGIES,
+        CLAIMS,
+        ALERTS,
+        FEES,
+    ];
+    let order_calls: &[&str] = &[CREATE_ORDER, CREATE_TRIGGER];
+    use ErrorCode::{
+        Aborted, DeadlineExceeded, FailedPrecondition, ResourceExhausted, Unavailable,
+    };
+    for (own, connect, detail) in [
+        (&[LEDGER][..], Unavailable, ledger("UPSTREAM_ERROR")),
+        (order_calls, Unavailable, orders("PAIR_BACKLOGGED")),
+        (order_calls, FailedPrecondition, orders("ACCOUNT_REPAIRING")),
+        (
+            order_calls,
+            ResourceExhausted,
+            orders("PRICE_LEVELS_EXHAUSTED"),
+        ),
+        (
+            &[WITHDRAW],
+            ResourceExhausted,
+            withdraw("RATE_LIMIT_EXCEEDED"),
+        ),
+        (
+            &[WITHDRAW],
+            DeadlineExceeded,
+            withdraw("REQUEST_DEADLINE_EXCEEDED"),
+        ),
+        (
+            &[TRANSFER, DUST],
+            DeadlineExceeded,
+            transfer("REQUEST_DEADLINE_EXCEEDED"),
+        ),
+        (&[TRANSFER, DUST], ResourceExhausted, transfer("DUST_BUSY")),
+        (
+            &[TRANSFER],
+            Unavailable,
+            transfer("BATCH_OUTCOME_UNAVAILABLE"),
+        ),
+        (&[CLAIMS], Aborted, claims("CONFLICT")),
+        (
+            &[CLAIMS],
+            Unavailable,
+            claims("CLAIM_TEMPORARILY_UNAVAILABLE"),
+        ),
+        (&[ALERTS], Unavailable, alerts("PRICE_UNAVAILABLE")),
+    ] {
+        let code = crate::errors::typed_detail_code(&detail).expect("code");
+        let service = crate::errors::path_package(own[0]);
+        for path in own {
+            let err = answer_to(path, connect, detail.clone());
+            assert!(err.is_retryable(), "{code} answering {path}: {err:?}");
+            assert!(!err.mutation_outcome_unknown(), "{code} answering {path}");
+        }
+        for path in calls {
+            if crate::errors::path_package(path) == service {
+                continue;
+            }
+            let err = answer_to(path, connect, detail.clone());
+            assert!(
+                matches!(&err, Error::Server { code: Some(kept), .. } if *kept == code),
+                "{code} answering {path}: {err:?}"
+            );
+            assert!(
+                err.mutation_outcome_unknown() && !err.is_retryable(),
+                "{code} answering {path}: {err:?}"
+            );
+            assert!(err.answer().is_some(), "{code} answering {path}");
+        }
+        // A call that is not known reads by the detail, as before.
+        assert!(
+            map_connect_error(answered(
+                ConnectError::new(connect, "d").with_detail(detail.clone()),
+                ConnectError::new(connect, "d").http_status().as_u16(),
+            ))
+            .is_retryable(),
+            "{code}"
+        );
+    }
+}
+
+/// A refusal that is not retryable proves as little: "nothing happened, use a
+/// new key" from another service would place a write twice. Whatever a detail of
+/// another service says, under whatever ConnectRPC code, the outcome is unknown.
+#[test]
+fn a_refusal_of_another_service_is_never_final() {
+    let writes = [
+        CREATE_ORDER,
+        "/orders.v1.OrdersService/BatchCreateOrders",
+        CREATE_TRIGGER,
+        WITHDRAW,
+        TRANSFER,
+        DUST,
+        STRATEGIES,
+        CLAIMS,
+        "/fees.v1.FeeService/GetSpotFeeRates",
+    ];
+    for (own, detail) in [
+        (LEDGER, ledger("NOT_FOUND")),
+        (CREATE_ORDER, orders("INSUFFICIENT_FUNDS")),
+        (CREATE_ORDER, orders("ORDER_SEQUENCE_EXHAUSTED")),
+        (WITHDRAW, withdraw("WITHDRAWAL_NOT_ACCEPTED")),
+        (TRANSFER, transfer("INSUFFICIENT_FUNDS")),
+        (CLAIMS, claims("CLAIM_UNAVAILABLE")),
+        (ALERTS, alerts("ALERT_NOT_FOUND")),
+        (
+            "/marketdata.v1.MarketDataService/GetTrades",
+            market_data("UNKNOWN_SYMBOL"),
+        ),
+    ] {
+        let code = crate::errors::typed_detail_code(&detail).expect("code");
+        for connect in [
+            ErrorCode::NotFound,
+            ErrorCode::FailedPrecondition,
+            ErrorCode::InvalidArgument,
+            ErrorCode::Aborted,
+            ErrorCode::AlreadyExists,
+            ErrorCode::PermissionDenied,
+            ErrorCode::Unauthenticated,
+            ErrorCode::ResourceExhausted,
+            ErrorCode::Unimplemented,
+            ErrorCode::Internal,
+        ] {
+            let case = format!("{code} {connect:?}");
+            if !matches!(connect, ErrorCode::ResourceExhausted | ErrorCode::Internal) {
+                let err = answer_to(own, connect, detail.clone());
+                assert!(!err.mutation_outcome_unknown(), "{case} {own}: {err:?}");
+                assert!(!err.is_retryable(), "{case} {own}: {err:?}");
+            }
+            for path in writes {
+                if crate::errors::path_package(path) == crate::errors::path_package(own) {
+                    continue;
+                }
+                let err = answer_to(path, connect, detail.clone());
+                assert!(
+                    matches!(&err, Error::Server { code: Some(kept), .. } if *kept == code),
+                    "{case} {path}: {err:?}"
+                );
+                assert!(
+                    err.mutation_outcome_unknown() && !err.is_retryable(),
+                    "{case} {path}: {err:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Beside a detail that speaks for the call, another service's is passed over,
+/// in either order: the called service's own refusal, and an authentication
+/// detail, which every service answers. A detail this SDK does not decode is
+/// another service's by its type name.
+#[test]
+fn a_detail_that_speaks_for_the_call_decides() {
+    use crate::proto::auth::v1::{AuthErrorCode, AuthErrorDetail};
+    let auth = detail(
+        "auth.v1.AuthErrorDetail",
+        &AuthErrorDetail {
+            code: AuthErrorCode::AUTH_API_KEY_NOT_ACCEPTED.into(),
+            ..Default::default()
+        },
+    );
+    for (connect, own, unknown, retryable) in [
+        (
+            ErrorCode::FailedPrecondition,
+            orders("INSUFFICIENT_FUNDS"),
+            false,
+            false,
+        ),
+        (
+            ErrorCode::ResourceExhausted,
+            orders("ORDER_SEQUENCE_EXHAUSTED"),
+            false,
+            false,
+        ),
+        (
+            ErrorCode::Unavailable,
+            orders("PAIR_BACKLOGGED"),
+            false,
+            true,
+        ),
+        (
+            ErrorCode::FailedPrecondition,
+            orders("ORDER_CREATE_OUTCOME_UNKNOWN"),
+            true,
+            false,
+        ),
+        (ErrorCode::PermissionDenied, auth, false, false),
+    ] {
+        let foreign = ledger("NOT_FOUND");
+        for details in [
+            vec![own.clone()],
+            vec![own.clone(), foreign.clone()],
+            vec![foreign.clone(), own.clone()],
+        ] {
+            let mut err = ConnectError::new(connect, "d");
+            for detail in details {
+                err = err.with_detail(detail);
+            }
+            let status = err.http_status().as_u16();
+            let err = map_connect_error(called(answered(err, status), CREATE_ORDER));
+            assert_eq!(err.mutation_outcome_unknown(), unknown, "{err:?}");
+            assert_eq!(err.is_retryable(), retryable, "{err:?}");
+        }
+    }
+    let newer = ErrorDetail {
+        type_url: "newer.v1.ErrorDetail".into(),
+        value: Some("CAU".into()),
+        debug: None,
+    };
+    let err = answer_to(CREATE_ORDER, ErrorCode::NotFound, newer);
+    assert!(err.mutation_outcome_unknown(), "{err:?}");
 }
 
 /// Any other market data or order book code reads by its ConnectRPC status,
