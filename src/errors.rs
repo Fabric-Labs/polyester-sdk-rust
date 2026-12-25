@@ -2161,7 +2161,7 @@ impl Error {
     ///   409.
     ///
     /// A trading WebSocket refusal is retryable by the same orders codes, such
-    /// as `PAIR_BACKLOGGED`, `SETTLEMENT_BACKLOGGED` and `POLICY_UNAVAILABLE`,
+    /// as `PAIR_BACKLOGGED`, `POLICY_UNAVAILABLE` and `PRICE_LEVELS_EXHAUSTED`,
     /// and `UNAVAILABLE`, unless its outcome is unknown.
     ///
     /// Any other code answered `aborted` or HTTP 409 is a definite refusal
@@ -3496,10 +3496,20 @@ fn batch_backlogged(procedure: &str, code: &str) -> bool {
     )
 }
 
+/// Whether the Orders API's refusal with `code` changed nothing and may be
+/// retried later: a resource limit that frees up, a code whose status is
+/// `unavailable`, or one retried under any status. A trading WebSocket reject,
+/// which carries a code and no status, reads by it. Never one of
+/// [`GENERIC_OUTCOME_UNKNOWN_CODES`].
+pub(crate) fn retryable_order_refusal(code: &str) -> bool {
+    retryable_resource_code(code)
+        || retryable_refusal_order_code(code)
+        || is_unavailable_refusal(ORDERS_PACKAGE, code)
+}
+
 /// The orders admission refusals a code-only ConnectRPC `unavailable`
-/// message names, and a trading WebSocket reject carries: the request was not
-/// admitted and nothing changed, so it can be retried later.
-pub(crate) fn known_admission_refusal(code: &str) -> bool {
+/// message names.
+fn known_admission_refusal(code: &str) -> bool {
     matches!(
         code.trim_start_matches("ERROR_CODE_"),
         "FEE_SCHEDULE_UNAVAILABLE"
