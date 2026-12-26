@@ -64,11 +64,11 @@ type Ws = WebSocketStream<super::upgrade::Recoverable>;
 /// Commands that may wait to be written; a full queue refuses the next one
 /// ([`NotSent::QueueFull`]).
 pub const COMMAND_QUEUE: usize = 1024;
-/// Commands that may await an answer; the server takes up to 1024 in flight
-/// before TCP pushes back, and the session stops at half of that, so a slow
-/// server shows as refusals ([`NotSent::InFlightFull`]) rather than a stalled
-/// writer.
-pub const MAX_IN_FLIGHT: usize = 512;
+/// Commands that may await an answer. The server allows at most 32 unanswered
+/// commands per connection and reads no further one until it has answered, so
+/// the session refuses the next one ([`NotSent::InFlightFull`]) rather than
+/// leave it unread on the connection.
+pub const MAX_IN_FLIGHT: usize = 32;
 
 const DEFAULT_QUEUE: usize = 1000;
 const DEFAULT_PING: Duration = Duration::from_secs(5);
@@ -115,9 +115,10 @@ pub struct Config {
     /// carries another pair's scale or symbol.
     pub pairs: Arc<dyn Pairs>,
     /// The cancel-on-disconnect grace period, whole seconds from 10 to 120:
-    /// once no session of the account that opted in has been connected for
-    /// this long, the account's open orders are cancelled with
-    /// [`super::CancelReason::CancelOnDisconnect`]. `None` opts out. Default:
+    /// once no session of this API key that opted in has been connected for
+    /// this long, the account's open orders are cancelled, whichever API key
+    /// placed them, with [`super::CancelReason::CancelOnDisconnect`]. Another
+    /// API key's session does not hold that off. `None` opts out. Default:
     /// 15 seconds. Every upgrade, reconnects included, opts in until
     /// [`TradeSender::disable_cancel_on_disconnect`] is called. The API key
     /// must allow every pair to opt in: a key limited to some pairs has its
@@ -854,9 +855,11 @@ impl TradeSender {
         }
     }
 
-    /// Arms the account's cancel-all-after timer for `timeout` (10 to 120
-    /// whole seconds), refreshes an armed one, or disarms it with
-    /// [`Duration::ZERO`]. The timer covers every pair and side. Writing a
+    /// Arms the calling API key's cancel-all-after timer for `timeout` (10 to
+    /// 120 whole seconds), refreshes an armed one, or disarms it with
+    /// [`Duration::ZERO`]. Each API key has its own timer on an account, and
+    /// one that expires cancels the account's orders whichever key placed
+    /// them. The timer covers every pair and side. Writing a
     /// disarm closes this connection's timer gate at once, and writing an arm
     /// or refresh bounds it by `timeout` from now; an armed acknowledgement
     /// then opens it until the acknowledged expiry. A lost answer is [`TradeError::OutcomeUnknown`]:

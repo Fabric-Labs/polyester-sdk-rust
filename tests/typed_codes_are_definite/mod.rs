@@ -16,8 +16,10 @@ use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok, on_
 use base64::Engine as _;
 use buffa::Enumeration as _;
 use polyester::models::{
-    CreateApiKeyTradingWithdrawParams, CreateInternalTransferParams, CreateOrderParams,
-    CreateOrderType, CreateSide, CreateTimeInForce, ModifyTriggerParams, SubAccountScope,
+    BatchCreateInternalTransfersParams, CreateApiKeyTradingWithdrawParams,
+    CreateInternalTransferParams, CreateOrderParams, CreateOrderType, CreateSide,
+    CreateTimeInForce, CreateTriggerParams, CreateTriggerType, InternalTransferBatchLeg,
+    ModifyOrderParams, ModifyTriggerParams, OrderKey, SubAccountScope,
 };
 use polyester::proto::triggers::v1::{GetTriggerResponse, Trigger};
 use polyester::public_id::IdKind;
@@ -33,20 +35,30 @@ const PROBLEM: &str = "application/problem+json";
 #[derive(Clone, Copy, PartialEq)]
 enum Op {
     CreateOrder,
+    CancelOrder,
+    ModifyOrder,
+    CreateTrigger,
     GetTrigger,
     ModifyTrigger,
     Withdraw,
     Transfer,
+    BatchTransfer,
 }
 
 impl Op {
     fn path(self) -> &'static str {
         match self {
             Op::CreateOrder => "/orders.v1.OrdersService/CreateOrder",
+            Op::CancelOrder => "/orders.v1.OrdersService/CancelOrder",
+            Op::ModifyOrder => "/orders.v1.OrdersService/ModifyOrder",
+            Op::CreateTrigger => "/triggers.v1.TriggersService/CreateTrigger",
             Op::GetTrigger => "/triggers.v1.TriggersService/GetTrigger",
             Op::ModifyTrigger => "/triggers.v1.TriggersService/ModifyTrigger",
             Op::Withdraw => "/chain.withdraw.v1.WithdrawService/CreateTradingWithdraw",
             Op::Transfer => "/transfer.v1.InternalTransferService/CreateInternalTransfer",
+            Op::BatchTransfer => {
+                "/transfer.v1.InternalTransferService/BatchCreateInternalTransfers"
+            }
         }
     }
 }
@@ -83,6 +95,12 @@ async fn call(
             headers: vec![
                 ("Content-Type".into(), content_type.into()),
                 ("Content-Length".into(), body.len().to_string()),
+                // The SDK's own record of the called path, which no server
+                // can supply.
+                (
+                    "polyester-sdk-answer-path".into(),
+                    "/ledger.read.v1.LedgerReadService/GetBalances".into(),
+                ),
             ],
             body: body.as_bytes().to_vec(),
         }
@@ -121,6 +139,63 @@ async fn call(
             params.time_in_force = Some(CreateTimeInForce::Gtc);
             client.orders.create(params).await.err()
         }
+        Op::CancelOrder => client
+            .orders
+            .cancel_by_order_id(&pid(IdKind::Order, 9), SubAccountScope::Default)
+            .await
+            .err(),
+        Op::ModifyOrder => client
+            .orders
+            .modify(ModifyOrderParams {
+                symbol: "BTC-USDT".into(),
+                key: OrderKey::OrderId(pid(IdKind::Order, 9)),
+                subaccount_id: SubAccountScope::Default,
+                request_id: Some("typed-codes".into()),
+                new_price: Some(Price::from_ticks(1, Some("BTC-USDT".into())).expect("price")),
+                new_qty: None,
+                new_attached_risk: None,
+                clear_attached_risk: false,
+                behavior: None,
+                new_client_order_id: None,
+            })
+            .await
+            .err(),
+        Op::CreateTrigger => {
+            let mut params = CreateTriggerParams::new(
+                "BTC-USDT",
+                CreateTriggerType::StopLoss,
+                CreateSide::Sell,
+                CreateOrderType::Market,
+                Quantity::from_scaled(
+                    1,
+                    Some(8),
+                    QuantityDomain::OrderBase,
+                    Some("BTC-USDT".into()),
+                    Some(1),
+                )
+                .expect("quantity"),
+            );
+            params.client_trigger_id = "typed-codes".into();
+            params.trigger_price =
+                Some(Price::from_ticks(1, Some("BTC-USDT".into())).expect("price"));
+            client.triggers.create(params).await.err()
+        }
+        Op::BatchTransfer => client
+            .internal_transfers
+            .batch_create(BatchCreateInternalTransfersParams {
+                legs: vec![InternalTransferBatchLeg {
+                    asset_id: 7,
+                    quantity: amount().expect("amount"),
+                    quantity_scale: Some(18),
+                    subaccount_id: SubAccountScope::Main,
+                    destination_account_id: Some(pid(IdKind::Account, 9)),
+                    destination_subaccount_id: None,
+                    destination_smart_account_address: None,
+                }],
+                idempotency_key: "typed-codes".into(),
+            })
+            .await
+            .err(),
         Op::GetTrigger => client
             .triggers
             .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
@@ -359,46 +434,272 @@ async fn fund_movement_service_unavailable_leaves_a_write_unknown() {
     }
 }
 
-/// Every other typed fund-movement code answered as unavailable is definite
-/// and retryable, over a ConnectRPC detail and a REST 503 problem alike.
+/// A write answered with another service's detail keeps an unknown
+/// outcome: that service refused some other call, not this one. The server
+/// cannot make it its own by naming a called path itself.
 #[tokio::test(flavor = "multi_thread")]
-async fn typed_fund_movement_unavailable_codes_are_definite_and_retryable() {
-    let mut cases = Vec::new();
-    for code in [
-        "ACCOUNT_SHARD_UNAVAILABLE",
-        "CAPITAL_VIEW_UNAVAILABLE",
-        "CHAIN_METADATA_UNAVAILABLE",
-        "DESTINATION_VALIDATION_UNAVAILABLE",
-        "FEE_UNAVAILABLE",
-        "STEP_UP_UNAVAILABLE",
-        "SUPPLY_UNAVAILABLE",
+async fn another_services_detail_leaves_a_write_unknown() {
+    use polyester::proto::ledger::read::v1::{ErrorCode, ErrorDetail};
+    // A retryable refusal, and a final one: "nothing happened, use a new key"
+    // would place the write twice.
+    for (code, connect, status) in [
+        (ErrorCode::ERROR_CODE_UPSTREAM_ERROR, "unavailable", 503),
+        (ErrorCode::ERROR_CODE_NOT_FOUND, "not_found", 404),
     ] {
-        cases.push((Op::Withdraw, code, withdraw_body(code)));
-    }
-    for code in [
-        "ACCOUNT_SHARD_UNAVAILABLE",
-        "CAPITAL_VIEW_UNAVAILABLE",
-        "STEP_UP_UNAVAILABLE",
-    ] {
-        cases.push((Op::Transfer, code, transfer_body(code)));
-    }
-    for (op, code, connect) in cases {
-        let expected = format!("ERROR_CODE_{code}");
-        for (shape, content_type, body) in [
-            ("connect", JSON, connect),
-            ("rest", PROBLEM, problem_body(503, code)),
+        let name = code.proto_name();
+        let ledger = connect_body(
+            "ledger.read.v1.ErrorDetail",
+            &ErrorDetail {
+                code: code.into(),
+                ..Default::default()
+            },
+        )
+        .replacen("unavailable", connect, 1);
+        for op in [
+            Op::CreateOrder,
+            Op::ModifyTrigger,
+            Op::Withdraw,
+            Op::Transfer,
         ] {
-            let case = format!("{}/{code}/{shape}", op.path());
-            let (err, calls) = call(op, 503, content_type, body, None).await;
+            let case = format!("{name} {}", op.path());
+            let (err, calls) = call(op, status, JSON, ledger.clone(), None).await;
             let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
-            assert!(
-                matches!(&err, Error::AdmissionUnavailable { code, .. } if *code == expected),
-                "{case}: {err:?}"
-            );
-            assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
-            assert!(err.is_retryable(), "{case}: {err:?}");
+            assert_eq!(server_code(&err), Some(name), "{case}: {err:?}");
+            assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+            assert!(!err.is_retryable(), "{case}: {err:?}");
             assert_eq!(calls, 1, "{case}: the SDK never resends a write");
         }
+    }
+
+    // The one refusal read at HTTP 504, a withdrawal's or transfer's late
+    // attempt, counts only from its own service too.
+    let late = |body: String| body.replacen("unavailable", "deadline_exceeded", 1);
+    let code = "REQUEST_DEADLINE_EXCEEDED";
+    for (op, body, own) in [
+        (Op::Withdraw, withdraw_body(code), true),
+        (Op::Transfer, transfer_body(code), true),
+        (Op::CreateOrder, withdraw_body(code), false),
+        (Op::ModifyTrigger, transfer_body(code), false),
+        (Op::Withdraw, transfer_body(code), false),
+        (Op::Transfer, withdraw_body(code), false),
+    ] {
+        let case = format!("504 {} own={own}", op.path());
+        let (err, _) = call(op, 504, JSON, late(body), None).await;
+        let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+        assert_eq!(err.is_retryable(), own, "{case}: {err:?}");
+        assert_eq!(err.mutation_outcome_unknown(), !own, "{case}: {err:?}");
+    }
+}
+
+/// Several typed details of one answer are read together, whatever their order,
+/// through the public calls: another service's makes the outcome unknown beside
+/// any other, and the helpers that name a refusal say nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_foreign_detail_beside_an_own_one_leaves_a_write_unknown() {
+    let withdraw_late: serde_json::Value =
+        serde_json::from_str(&withdraw_body("REQUEST_DEADLINE_EXCEEDED")).expect("body");
+    let foreign = &withdraw_late["details"][0];
+    let own_deadline = orders_detail("REQUEST_DEADLINE_EXCEEDED");
+    let abandoned = transfer_detail("IDEMPOTENCY_KEY_ABANDONED");
+    let mut cases = Vec::new();
+    for op in [
+        Op::CreateOrder,
+        Op::CancelOrder,
+        Op::ModifyOrder,
+        Op::CreateTrigger,
+        Op::ModifyTrigger,
+    ] {
+        cases.push((op, 504, "deadline_exceeded", &own_deadline));
+    }
+    for op in [Op::Transfer, Op::BatchTransfer] {
+        cases.push((op, 400, "failed_precondition", &abandoned));
+        cases.push((op, 504, "deadline_exceeded", &abandoned));
+    }
+    for (op, status, connect, own) in cases {
+        for details in [[own, foreign], [foreign, own]] {
+            let body = json!({"code": connect, "message": "m", "details": details}).to_string();
+            let case = format!("{} {status} {body}", op.path());
+            let (err, calls) = call(op, status, JSON, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                (err.mutation_outcome_unknown(), err.is_retryable()),
+                (true, false),
+                "{case}: {err:?}"
+            );
+            assert!(
+                !err.is_idempotency_key_abandoned() && !err.is_request_deadline_exceeded(),
+                "{case}: {err:?}"
+            );
+            assert_eq!(calls, 1, "{case}: the SDK never resends a write");
+        }
+    }
+    // Alone, an abandoned batch key is final, as a single transfer's is.
+    let body = json!({"code": "failed_precondition", "message": "m", "details": [abandoned]});
+    let (err, _) = call(Op::BatchTransfer, 400, JSON, body.to_string(), None).await;
+    let err = err.expect("an error");
+    assert!(err.is_idempotency_key_abandoned(), "{err:?}");
+}
+
+/// Under every status, a helper that names a transfer batch's refusal is true
+/// only of a known outcome. An abandoned key is the one a batch create has, and
+/// only below HTTP 500; its late attempt, unlike a single transfer's, leaves
+/// the batch unknown.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_transfers_helpers_are_false_on_an_unknown_outcome() {
+    let abandoned = transfer_detail("IDEMPOTENCY_KEY_ABANDONED");
+    let late = transfer_detail("REQUEST_DEADLINE_EXCEEDED");
+    for (status, connect) in [
+        (400, "failed_precondition"),
+        (429, "resource_exhausted"),
+        (500, "internal"),
+        (501, "unimplemented"),
+        (503, "unavailable"),
+        (504, "deadline_exceeded"),
+        (504, "unavailable"),
+    ] {
+        for (detail, code, known) in [
+            (
+                &abandoned,
+                "ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED",
+                status < 500,
+            ),
+            (&late, "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED", false),
+        ] {
+            let body = json!({"code": connect, "message": "m", "details": [detail]}).to_string();
+            let case = format!("{status} {connect} {code}");
+            let (err, calls) = call(Op::BatchTransfer, status, JSON, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                reading(&err),
+                (Some(code), !known, false),
+                "{case}: {err:?}"
+            );
+            assert_eq!(err.is_idempotency_key_abandoned(), known, "{case}: {err:?}");
+            assert!(!err.is_request_deadline_exceeded(), "{case}: {err:?}");
+            assert_eq!(calls, 1, "{case}: the SDK never resends a write");
+        }
+    }
+}
+
+/// A withdrawal answered with a code whose contract says to send the same
+/// request again with the same idempotency key may have been accepted by an
+/// earlier attempt: an unknown outcome over a ConnectRPC detail and a REST
+/// problem alike, never a refusal and never a plain retry.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawal_an_earlier_attempt_may_have_made_is_unknown() {
+    for (code, connect_code, status) in [
+        ("CONFLICT", "aborted", 409),
+        ("FUNDS_LOCK_CONFLICT", "aborted", 409),
+        ("WITHDRAWAL_UNRESOLVED", "failed_precondition", 400),
+        ("ACCOUNT_SHARD_UNAVAILABLE", "unavailable", 503),
+        ("CAPITAL_VIEW_UNAVAILABLE", "unavailable", 503),
+        ("DESTINATION_VALIDATION_UNAVAILABLE", "unavailable", 503),
+        ("FEE_UNAVAILABLE", "unavailable", 503),
+        ("STEP_UP_UNAVAILABLE", "unavailable", 503),
+        ("SUPPLY_UNAVAILABLE", "unavailable", 503),
+    ] {
+        for (shape, content_type, body) in withdraw_answers(code, connect_code, status) {
+            let case = format!("{code}/{shape}");
+            let (err, calls) = call(Op::Withdraw, status, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                server_code(&err),
+                Some(format!("ERROR_CODE_{code}").as_str()),
+                "{case}: {err:?}"
+            );
+            assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+            assert!(!err.is_retryable(), "{case}: {err:?}");
+            assert_eq!(calls, 1, "{case}: a write is sent once");
+        }
+    }
+}
+
+/// The codes that settle the withdrawal of an idempotency key stay refusals
+/// that are not retryable: only a new request, with a new key, can follow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawal_refused_for_its_key_is_final() {
+    for (code, connect_code, status) in [
+        ("WITHDRAWAL_NOT_ACCEPTED", "failed_precondition", 400),
+        ("WITHDRAWAL_CAPACITY_EXCEEDED", "failed_precondition", 400),
+        ("IDEMPOTENCY_CONFLICT", "already_exists", 409),
+    ] {
+        for (shape, content_type, body) in withdraw_answers(code, connect_code, status) {
+            let case = format!("{code}/{shape}");
+            let (err, _) = call(Op::Withdraw, status, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            let expected = format!("ERROR_CODE_{code}");
+            assert!(
+                matches!(&err, Error::Api { code, .. } if *code == expected),
+                "{case}: {err:?}"
+            );
+            assert!(
+                !err.mutation_outcome_unknown() && !err.is_retryable(),
+                "{case}: {err:?}"
+            );
+        }
+    }
+}
+
+/// A withdraw refusal as a ConnectRPC error and as a REST problem.
+fn withdraw_answers(
+    code: &str,
+    connect_code: &str,
+    status: u16,
+) -> [(&'static str, &'static str, String); 2] {
+    let connect = withdraw_body(code).replacen("unavailable", connect_code, 1);
+    [
+        ("connect", JSON, connect),
+        ("rest", PROBLEM, problem_body(status, code)),
+    ]
+}
+
+/// An internal transfer answered with a code whose contract says to send the
+/// same request again with the same idempotency key did not go through or has
+/// an outcome not known yet: an unknown outcome over a ConnectRPC detail and a
+/// REST 503 problem alike.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transfer_an_earlier_attempt_may_have_made_is_unknown() {
+    for code in [
+        "ACCOUNT_SHARD_UNAVAILABLE",
+        "CAPITAL_VIEW_UNAVAILABLE",
+        "STEP_UP_UNAVAILABLE",
+    ] {
+        for (shape, content_type, body) in [
+            ("connect", JSON, transfer_body(code)),
+            ("rest", PROBLEM, problem_body(503, code)),
+        ] {
+            let case = format!("{code}/{shape}");
+            let (err, calls) = call(Op::Transfer, 503, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                server_code(&err),
+                Some(format!("ERROR_CODE_{code}").as_str()),
+                "{case}: {err:?}"
+            );
+            assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+            assert!(!err.is_retryable(), "{case}: {err:?}");
+            assert_eq!(calls, 1, "{case}: the SDK never resends a write");
+        }
+    }
+}
+
+/// An idempotency key that can never move funds again is final: the transfer
+/// goes out again under a new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transfer_under_an_abandoned_key_is_final() {
+    let code = "IDEMPOTENCY_KEY_ABANDONED";
+    let connect = transfer_body(code).replacen("unavailable", "failed_precondition", 1);
+    for (shape, content_type, body) in [
+        ("connect", JSON, connect),
+        ("rest", PROBLEM, problem_body(400, code)),
+    ] {
+        let (err, _) = call(Op::Transfer, 400, content_type, body, None).await;
+        let err = err.unwrap_or_else(|| panic!("{shape}: expected an error"));
+        assert!(err.is_idempotency_key_abandoned(), "{shape}: {err:?}");
+        assert!(
+            !err.mutation_outcome_unknown() && !err.is_retryable(),
+            "{shape}: {err:?}"
+        );
     }
 }
 
@@ -450,7 +751,9 @@ async fn codes_unknown_to_the_sdk_under_aborted_or_409_are_definite() {
             assert_eq!(calls, 1, "{case}");
         }
     }
-    for detail_type in ["orders.v1.ErrorDetail", "strategies.v1.ErrorDetail"] {
+    {
+        // The detail of the orders service, which both calls are answered with.
+        let detail_type = "orders.v1.ErrorDetail";
         for op in [Op::CreateOrder, Op::GetTrigger] {
             let case = format!("{detail_type}/{}", op.path());
             let body = json!({

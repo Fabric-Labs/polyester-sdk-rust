@@ -269,7 +269,12 @@ async fn page_sizes_the_contract_refuses_are_never_sent() {
     );
     assert_refused(
         "heatmap.get",
-        c.heatmap.get("BTC-USDT", "1s", 50, 20_001, "close").await,
+        c.heatmap.get("BTC-USDT", "1m", 50, 20_001, "close").await,
+    );
+    // One-second buckets have a lower maximum.
+    assert_refused(
+        "heatmap.get",
+        c.heatmap.get("BTC-USDT", "1s", 50, 5_001, "close").await,
     );
     assert_refused(
         "sub_accounts.list_activity",

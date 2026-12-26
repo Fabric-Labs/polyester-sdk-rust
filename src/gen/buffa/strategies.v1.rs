@@ -190,6 +190,11 @@ pub enum ErrorCode {
     /// days (ten years); ListBotActivityHours' at most 744 whole hours, its
     /// start floored and its end rounded up to the hour.
     WINDOW_TOO_LONG = 51i32,
+    /// The bot has stopped, and none of its decisions placed or was refused an
+    /// order with this client order ID. None can arrive later, so a retry
+    /// answers the same. field_path names client_order_id. A bot that hasn't
+    /// stopped answers DECISION_PENDING instead: it may still decide one.
+    DECISION_NOT_FOUND = 52i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -339,6 +344,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::WINDOW_TOO_LONG`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const WindowTooLong: Self = Self::WINDOW_TOO_LONG;
+    ///Idiomatic alias for [`Self::DECISION_NOT_FOUND`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const DecisionNotFound: Self = Self::DECISION_NOT_FOUND;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -485,6 +493,7 @@ impl ::buffa::Enumeration for ErrorCode {
             49i32 => ::core::option::Option::Some(Self::BOT_FUNDING_CLOSED),
             50i32 => ::core::option::Option::Some(Self::BOT_PAUSE_ID_MISMATCH),
             51i32 => ::core::option::Option::Some(Self::WINDOW_TOO_LONG),
+            52i32 => ::core::option::Option::Some(Self::DECISION_NOT_FOUND),
             _ => ::core::option::Option::None,
         }
     }
@@ -544,6 +553,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::BOT_FUNDING_CLOSED => "BOT_FUNDING_CLOSED",
             Self::BOT_PAUSE_ID_MISMATCH => "BOT_PAUSE_ID_MISMATCH",
             Self::WINDOW_TOO_LONG => "WINDOW_TOO_LONG",
+            Self::DECISION_NOT_FOUND => "DECISION_NOT_FOUND",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -657,6 +667,9 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::BOT_PAUSE_ID_MISMATCH)
             }
             "WINDOW_TOO_LONG" => ::core::option::Option::Some(Self::WINDOW_TOO_LONG),
+            "DECISION_NOT_FOUND" => {
+                ::core::option::Option::Some(Self::DECISION_NOT_FOUND)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -711,6 +724,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::BOT_FUNDING_CLOSED,
             Self::BOT_PAUSE_ID_MISMATCH,
             Self::WINDOW_TOO_LONG,
+            Self::DECISION_NOT_FOUND,
         ]
     }
 }
@@ -2542,10 +2556,14 @@ pub enum BotOrderDecisionState {
     /// Not set. Never returned.
     DECISION_STATE_UNSPECIFIED = 0i32,
     /// The decision is read: created_by, and cancelled_by when the bot's code
-    /// cancelled the order.
+    /// cancelled the order. An order the bot's own limits refused before it was
+    /// sent is found too: created_by's refused action says why.
     DECISION_FOUND = 1i32,
     /// The decision is not readable yet, as with an order placed moments ago:
-    /// retry shortly.
+    /// retry shortly. A bot that hasn't stopped may still decide an order under
+    /// an ID it hasn't used yet, so such an ID reads pending too. Once the bot
+    /// has stopped and all its decisions are readable, an ID none of them names
+    /// answers DECISION_NOT_FOUND instead, usually within a minute of the stop.
     DECISION_PENDING = 2i32,
     /// The bot's record of this decision was lost in a recovery: the order is
     /// the bot's, which took it over when it found it on the exchange. Read
@@ -14667,7 +14685,11 @@ pub struct BacktestMetrics {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub trades: u32,
-    /// Share of closed trades that made a profit, in percent.
+    /// Share of the period's sells that made a profit, in percent: those whose
+    /// BacktestTrade.realized_pnl is above 0. "0" without a sell. A sell is
+    /// compared with the average cost of what the bot held, never with the one
+    /// buy it was meant to close, so a bot that buys and sells in steps, such as
+    /// a grid, can sell above that buy and still count a loss.
     ///
     /// Field 4: `win_rate_percent`
     #[serde(
@@ -14707,8 +14729,9 @@ pub struct BacktestMetrics {
     )]
     pub sharpe_ratio: ::core::option::Option<::buffa::alloc::string::String>,
     /// Profit and loss realized by the period's sells, in the quote asset, after
-    /// their fees. Signed base-10 decimal string, for example "12.5" or
-    /// "-3.25".
+    /// fees: the sum of their BacktestTrade.realized_pnl, at average cost. What
+    /// the bot still holds isn't in it: return_percent and end_equity count both.
+    /// Signed base-10 decimal string, for example "12.5" or "-3.25".
     ///
     /// Field 8: `realized_pnl`
     #[serde(
@@ -15734,9 +15757,13 @@ pub struct BacktestTrade {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub reason: ::buffa::alloc::string::String,
-    /// Profit and loss this trade realized, in the quote asset, after its fee.
-    /// Signed base-10 decimal string, for example "4.1" or "-0.75". Empty on a
-    /// buy, which only opens or adds to a position.
+    /// Profit and loss this sell realized, in the quote asset: what it brought
+    /// in after its fee, less the average cost of the quantity it sold. The
+    /// average is over everything the bot held in the market just before the
+    /// sell, buy fees included, so it isn't the profit over any one buy. A
+    /// starting balance of the base asset is part of it, at the window's first
+    /// reference open. Signed base-10 decimal string, for example "4.1" or
+    /// "-0.75". Empty on a buy, which only opens or adds to a position.
     ///
     /// Field 8: `realized_pnl`
     #[serde(
@@ -44736,8 +44763,9 @@ pub struct GetBotOrderDecisionRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub bot_id: u64,
-    /// The order's client order ID, as the bot's code placed it and the
-    /// exchange's order shows it.
+    /// The client order ID the bot's order call returned. The exchange's order
+    /// shows the same one; an order the bot's own limits refused has none on
+    /// the exchange.
     ///
     /// Field 2: `client_order_id`
     #[serde(
@@ -44891,7 +44919,8 @@ pub struct GetBotOrderDecisionResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub state: ::buffa::EnumValue<BotOrderDecisionState>,
-    /// DECISION_FOUND: the call that placed the order.
+    /// DECISION_FOUND: the call that placed the order, or whose order the bot's
+    /// own limits refused.
     ///
     /// Field 2: `created_by`
     #[serde(
@@ -85712,7 +85741,11 @@ pub mod __buffa {
             ///
             /// Field 3: `trades`
             pub trades: u32,
-            /// Share of closed trades that made a profit, in percent.
+            /// Share of the period's sells that made a profit, in percent: those whose
+            /// BacktestTrade.realized_pnl is above 0. "0" without a sell. A sell is
+            /// compared with the average cost of what the bot held, never with the one
+            /// buy it was meant to close, so a bot that buys and sells in steps, such as
+            /// a grid, can sell above that buy and still count a loss.
             ///
             /// Field 4: `win_rate_percent`
             pub win_rate_percent: &'a str,
@@ -85733,8 +85766,9 @@ pub mod __buffa {
             /// Field 7: `sharpe_ratio`
             pub sharpe_ratio: ::core::option::Option<&'a str>,
             /// Profit and loss realized by the period's sells, in the quote asset, after
-            /// their fees. Signed base-10 decimal string, for example "12.5" or
-            /// "-3.25".
+            /// fees: the sum of their BacktestTrade.realized_pnl, at average cost. What
+            /// the bot still holds isn't in it: return_percent and end_equity count both.
+            /// Signed base-10 decimal string, for example "12.5" or "-3.25".
             ///
             /// Field 8: `realized_pnl`
             pub realized_pnl: &'a str,
@@ -86350,7 +86384,11 @@ pub mod __buffa {
             pub fn trades(&self) -> u32 {
                 self.0.reborrow().trades
             }
-            /// Share of closed trades that made a profit, in percent.
+            /// Share of the period's sells that made a profit, in percent: those whose
+            /// BacktestTrade.realized_pnl is above 0. "0" without a sell. A sell is
+            /// compared with the average cost of what the bot held, never with the one
+            /// buy it was meant to close, so a bot that buys and sells in steps, such as
+            /// a grid, can sell above that buy and still count a loss.
             ///
             /// Field 4: `win_rate_percent`
             #[must_use]
@@ -86383,8 +86421,9 @@ pub mod __buffa {
                 self.0.reborrow().sharpe_ratio
             }
             /// Profit and loss realized by the period's sells, in the quote asset, after
-            /// their fees. Signed base-10 decimal string, for example "12.5" or
-            /// "-3.25".
+            /// fees: the sum of their BacktestTrade.realized_pnl, at average cost. What
+            /// the bot still holds isn't in it: return_percent and end_equity count both.
+            /// Signed base-10 decimal string, for example "12.5" or "-3.25".
             ///
             /// Field 8: `realized_pnl`
             #[must_use]
@@ -87647,9 +87686,13 @@ pub mod __buffa {
             ///
             /// Field 7: `reason`
             pub reason: &'a str,
-            /// Profit and loss this trade realized, in the quote asset, after its fee.
-            /// Signed base-10 decimal string, for example "4.1" or "-0.75". Empty on a
-            /// buy, which only opens or adds to a position.
+            /// Profit and loss this sell realized, in the quote asset: what it brought
+            /// in after its fee, less the average cost of the quantity it sold. The
+            /// average is over everything the bot held in the market just before the
+            /// sell, buy fees included, so it isn't the profit over any one buy. A
+            /// starting balance of the base asset is part of it, at the window's first
+            /// reference open. Signed base-10 decimal string, for example "4.1" or
+            /// "-0.75". Empty on a buy, which only opens or adds to a position.
             ///
             /// Field 8: `realized_pnl`
             pub realized_pnl: &'a str,
@@ -88191,9 +88234,13 @@ pub mod __buffa {
             pub fn reason(&self) -> &'_ str {
                 self.0.reborrow().reason
             }
-            /// Profit and loss this trade realized, in the quote asset, after its fee.
-            /// Signed base-10 decimal string, for example "4.1" or "-0.75". Empty on a
-            /// buy, which only opens or adds to a position.
+            /// Profit and loss this sell realized, in the quote asset: what it brought
+            /// in after its fee, less the average cost of the quantity it sold. The
+            /// average is over everything the bot held in the market just before the
+            /// sell, buy fees included, so it isn't the profit over any one buy. A
+            /// starting balance of the base asset is part of it, at the window's first
+            /// reference open. Signed base-10 decimal string, for example "4.1" or
+            /// "-0.75". Empty on a buy, which only opens or adds to a position.
             ///
             /// Field 8: `realized_pnl`
             #[must_use]
@@ -137850,8 +137897,9 @@ pub mod __buffa {
             ///
             /// Field 1: `bot_id`
             pub bot_id: u64,
-            /// The order's client order ID, as the bot's code placed it and the
-            /// exchange's order shows it.
+            /// The client order ID the bot's order call returned. The exchange's order
+            /// shows the same one; an order the bot's own limits refused has none on
+            /// the exchange.
             ///
             /// Field 2: `client_order_id`
             pub client_order_id: &'a str,
@@ -138111,8 +138159,9 @@ pub mod __buffa {
             pub fn bot_id(&self) -> u64 {
                 self.0.reborrow().bot_id
             }
-            /// The order's client order ID, as the bot's code placed it and the
-            /// exchange's order shows it.
+            /// The client order ID the bot's order call returned. The exchange's order
+            /// shows the same one; an order the bot's own limits refused has none on
+            /// the exchange.
             ///
             /// Field 2: `client_order_id`
             #[must_use]
@@ -138163,7 +138212,8 @@ pub mod __buffa {
             ///
             /// Field 1: `state`
             pub state: ::buffa::EnumValue<super::super::BotOrderDecisionState>,
-            /// DECISION_FOUND: the call that placed the order.
+            /// DECISION_FOUND: the call that placed the order, or whose order the bot's
+            /// own limits refused.
             ///
             /// Field 2: `created_by`
             pub created_by: ::buffa::MessageFieldView<
@@ -138577,7 +138627,8 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::BotOrderDecisionState> {
                 self.0.reborrow().state
             }
-            /// DECISION_FOUND: the call that placed the order.
+            /// DECISION_FOUND: the call that placed the order, or whose order the bot's
+            /// own limits refused.
             ///
             /// Field 2: `created_by`
             #[must_use]

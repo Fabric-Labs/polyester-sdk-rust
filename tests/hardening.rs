@@ -6551,7 +6551,6 @@ async fn l2_rest_order_unavailable_classification() {
         ("CAPITAL_VIEW_UNAVAILABLE", 503),
         ("INDEX_PRICE_STALE", 503),
         ("LENDING_POOL_UNAVAILABLE", 503),
-        ("CHAIN_METADATA_UNAVAILABLE", 503),
         ("DESTINATION_VALIDATION_UNAVAILABLE", 503),
         ("FEE_UNAVAILABLE", 503),
         ("STEP_UP_UNAVAILABLE", 503),
@@ -6572,7 +6571,6 @@ async fn l2_rest_order_unavailable_classification() {
             code,
             "SERVICE_UNAVAILABLE"
                 | "ACCOUNT_SHARD_UNAVAILABLE"
-                | "CHAIN_METADATA_UNAVAILABLE"
                 | "DESTINATION_VALIDATION_UNAVAILABLE"
                 | "FEE_UNAVAILABLE"
                 | "STEP_UP_UNAVAILABLE"
@@ -8358,6 +8356,13 @@ async fn margin_and_new_order_codes_read_as_the_contract_says() {
             false,
         ),
         (360, "CAPITAL_VIEW_UNAVAILABLE", "unavailable", 503, true),
+        (
+            361,
+            "BORROW_APR_ABOVE_LIMIT",
+            "failed_precondition",
+            400,
+            false,
+        ),
         // The retryable four are retryable whatever status carries them.
         (351, "BORROW_CAPACITY_UNAVAILABLE", "unavailable", 503, true),
         (356, "INDEX_PRICE_STALE", "failed_precondition", 400, true),
@@ -12067,11 +12072,21 @@ async fn l2_refusal_code_is_the_same_over_rest_and_connect() {
             ("application/problem+json", rest),
         ] {
             let http = MockHttpServer::spawn(move |_| json_body(400, content_type, &body)).await;
-            let err = api_key_client(&http)
-                .orders
-                .list_open(SubAccountScope::Default)
-                .await
-                .expect_err("refused");
+            let client = api_key_client(&http);
+            // A detail is read only in the answer to a call of its own service.
+            let err = match detail_type {
+                "transfer.v1.ErrorDetail" => client.internal_transfers.get_batch("7").await.err(),
+                "chain.withdraw.v1.ErrorDetail" => {
+                    client.withdraw.validate_destination(6, "0xabc").await.err()
+                }
+                "ledger.read.v1.ErrorDetail" => client.statements.get_history().await.err(),
+                _ => client
+                    .orders
+                    .list_open(SubAccountScope::Default)
+                    .await
+                    .err(),
+            }
+            .expect("refused");
             match &err {
                 Error::Api { code, .. } => {
                     assert_eq!(code, &full(name), "{content_type}: {err:?}")

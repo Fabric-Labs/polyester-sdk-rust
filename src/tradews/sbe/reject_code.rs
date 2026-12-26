@@ -235,8 +235,12 @@ pub enum RejectCode {
     INSUFFICIENT_MARGIN = 0x163_u16,
     INDEX_PRICE_STALE = 0x164_u16,
     LENDING_POOL_UNAVAILABLE = 0x165_u16,
+    CREDIT_ORDER_NOT_MODIFIABLE = 0x166_u16,
     ACCOUNT_LIQUIDATING = 0x167_u16,
     CAPITAL_VIEW_UNAVAILABLE = 0x168_u16,
+    BORROW_APR_ABOVE_LIMIT = 0x169_u16,
+    EXIT_PRICE_OUT_OF_BOUNDS = 0x153_u16,
+    EXIT_MARGIN_INSUFFICIENT = 0x16a_u16,
     #[default]
     NullVal = 0xffff_u16,
 }
@@ -478,8 +482,12 @@ impl From<u16> for RejectCode {
             0x163_u16 => Self::INSUFFICIENT_MARGIN,
             0x164_u16 => Self::INDEX_PRICE_STALE,
             0x165_u16 => Self::LENDING_POOL_UNAVAILABLE,
+            0x166_u16 => Self::CREDIT_ORDER_NOT_MODIFIABLE,
             0x167_u16 => Self::ACCOUNT_LIQUIDATING,
             0x168_u16 => Self::CAPITAL_VIEW_UNAVAILABLE,
+            0x169_u16 => Self::BORROW_APR_ABOVE_LIMIT,
+            0x153_u16 => Self::EXIT_PRICE_OUT_OF_BOUNDS,
+            0x16a_u16 => Self::EXIT_MARGIN_INSUFFICIENT,
             _ => Self::NullVal,
         }
     }
@@ -722,8 +730,12 @@ impl From<RejectCode> for u16 {
             RejectCode::INSUFFICIENT_MARGIN => 0x163_u16,
             RejectCode::INDEX_PRICE_STALE => 0x164_u16,
             RejectCode::LENDING_POOL_UNAVAILABLE => 0x165_u16,
+            RejectCode::CREDIT_ORDER_NOT_MODIFIABLE => 0x166_u16,
             RejectCode::ACCOUNT_LIQUIDATING => 0x167_u16,
             RejectCode::CAPITAL_VIEW_UNAVAILABLE => 0x168_u16,
+            RejectCode::BORROW_APR_ABOVE_LIMIT => 0x169_u16,
+            RejectCode::EXIT_PRICE_OUT_OF_BOUNDS => 0x153_u16,
+            RejectCode::EXIT_MARGIN_INSUFFICIENT => 0x16a_u16,
             RejectCode::NullVal => 0xffff_u16,
         }
     }
@@ -978,8 +990,12 @@ impl core::str::FromStr for RejectCode {
             "INSUFFICIENT_MARGIN" => Ok(Self::INSUFFICIENT_MARGIN),
             "INDEX_PRICE_STALE" => Ok(Self::INDEX_PRICE_STALE),
             "LENDING_POOL_UNAVAILABLE" => Ok(Self::LENDING_POOL_UNAVAILABLE),
+            "CREDIT_ORDER_NOT_MODIFIABLE" => Ok(Self::CREDIT_ORDER_NOT_MODIFIABLE),
             "ACCOUNT_LIQUIDATING" => Ok(Self::ACCOUNT_LIQUIDATING),
             "CAPITAL_VIEW_UNAVAILABLE" => Ok(Self::CAPITAL_VIEW_UNAVAILABLE),
+            "BORROW_APR_ABOVE_LIMIT" => Ok(Self::BORROW_APR_ABOVE_LIMIT),
+            "EXIT_PRICE_OUT_OF_BOUNDS" => Ok(Self::EXIT_PRICE_OUT_OF_BOUNDS),
+            "EXIT_MARGIN_INSUFFICIENT" => Ok(Self::EXIT_MARGIN_INSUFFICIENT),
             _ => Ok(Self::NullVal),
         }
     }
@@ -1252,8 +1268,12 @@ impl core::fmt::Display for RejectCode {
             Self::INSUFFICIENT_MARGIN => write!(f, "INSUFFICIENT_MARGIN"),
             Self::INDEX_PRICE_STALE => write!(f, "INDEX_PRICE_STALE"),
             Self::LENDING_POOL_UNAVAILABLE => write!(f, "LENDING_POOL_UNAVAILABLE"),
+            Self::CREDIT_ORDER_NOT_MODIFIABLE => write!(f, "CREDIT_ORDER_NOT_MODIFIABLE"),
             Self::ACCOUNT_LIQUIDATING => write!(f, "ACCOUNT_LIQUIDATING"),
             Self::CAPITAL_VIEW_UNAVAILABLE => write!(f, "CAPITAL_VIEW_UNAVAILABLE"),
+            Self::BORROW_APR_ABOVE_LIMIT => write!(f, "BORROW_APR_ABOVE_LIMIT"),
+            Self::EXIT_PRICE_OUT_OF_BOUNDS => write!(f, "EXIT_PRICE_OUT_OF_BOUNDS"),
+            Self::EXIT_MARGIN_INSUFFICIENT => write!(f, "EXIT_MARGIN_INSUFFICIENT"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }

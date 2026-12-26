@@ -353,6 +353,11 @@ async fn status_401_and_403_stay_definite_auth_refusals() {
         {
             for op in OPS {
                 let case = format!("{status}/{name}/{op}");
+                if *name == "unknown-detail" {
+                    // Another service's detail proves nothing of this call.
+                    expect_server(op, status, content_type, body, &case).await;
+                    continue;
+                }
                 let (err, calls) = call(op, status, content_type, body, None).await;
                 let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
                 assert!(
@@ -547,6 +552,17 @@ const NO_CODE_STATUSES: [u16; 16] = [
     400, 402, 404, 405, 409, 410, 412, 413, 418, 422, 431, 500, 501, 505, 520, 599,
 ];
 
+/// Whether an order create or a trigger read can be answered with a detail of
+/// this type; any other is another service's, and proves nothing of the call.
+fn answers_the_calls(detail_type: &str) -> bool {
+    matches!(
+        detail_type,
+        "orders.v1.ErrorDetail"
+            | "auth.v1.AuthErrorDetail"
+            | "polyester.ratelimit.v1.RateLimitDetail"
+    )
+}
+
 fn detail_body(detail_type: &str, value: &[u8], code: Option<&str>) -> String {
     let mut body = json!({
         "message": "m",
@@ -639,13 +655,12 @@ async fn detail_with_no_code_is_no_code() {
                 }
             }
             for status in [401, 403] {
-                expect_auth(
-                    status,
-                    JSON,
-                    &body,
-                    &format!("{detail_type}/{name}/{status}"),
-                )
-                .await;
+                let case = format!("{detail_type}/{name}/{status}");
+                if name == "empty" && answers_the_calls(detail_type) {
+                    expect_auth(status, JSON, &body, &case).await;
+                } else {
+                    expect_server("write", status, JSON, &body, &case).await;
+                }
             }
             for status in [429, 502, 503, 504] {
                 let case = format!("{detail_type}/{name}/{status}");
@@ -681,6 +696,10 @@ async fn recognised_connect_code_stands_without_its_empty_detail() {
         ] {
             let body = detail_body(detail_type, b"", Some(code));
             let case = format!("{detail_type}/{code}");
+            if !answers_the_calls(detail_type) {
+                expect_server("write", status, JSON, &body, &case).await;
+                continue;
+            }
             let (err, calls) = call("write", status, JSON, &body, None).await;
             let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
             assert!(
@@ -971,11 +990,23 @@ async fn future_typed_code_keeps_its_label_on_a_recognised_refusal_control() {
             let case = format!("{detail_type}/{code}");
             let (err, calls) = call("write", status, JSON, &body, None).await;
             let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
-            assert!(
-                matches!(&err, Error::Api { code, .. } if code.contains("999999")),
+            // The call is an order create: a detail of another service proves
+            // nothing of it, and keeps its label.
+            let foreign = !answers_the_calls(detail_type);
+            assert_eq!(
+                matches!(&err, Error::Server { .. }),
+                foreign,
                 "{case}: {err:?}"
             );
-            assert_flags(&err, false, false, &case);
+            let label = match &err {
+                Error::Api { code, .. }
+                | Error::Server {
+                    code: Some(code), ..
+                } => code.clone(),
+                other => panic!("{case}: {other:?}"),
+            };
+            assert!(label.contains("999999"), "{case}: {err:?}");
+            assert_flags(&err, false, foreign, &case);
             assert_eq!(calls, 1, "{case}");
         }
     }
@@ -2209,7 +2240,7 @@ fn rest_error_fixture_keeps_every_catalog_variant() {
     assert!(has("UNKNOWN_SYMBOL", 404, "not_found"));
     assert!(has("REQUEST_TOO_LARGE", 413, "resource_exhausted"));
     assert!(has("UPSTREAM_ERROR", 503, "unavailable"));
-    assert!(has("WALLET_RESOLUTION_UNAVAILABLE", 503, "unavailable"));
+    assert!(has("WITHDRAWAL_UNRESOLVED", 400, "failed_precondition"));
     assert!(has("ATTACHED_LEGS_EXCEEDED", 400, "failed_precondition"));
     assert!(has("INSUFFICIENT_FUNDS", 400, "failed_precondition"));
     assert!(has("BATCH_TOO_MANY_SOURCES", 400, "invalid_argument"));

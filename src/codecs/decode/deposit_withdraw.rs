@@ -198,14 +198,30 @@ pub fn internal_transfer_from_proto(
         quantity,
         status: internal_transfer_status_label(&msg.status),
         flow_id: msg.flow_id.clone(),
+        destination: msg.destination.as_option().map(resolved_destination),
+        accepted_ts_ns: msg.accepted_at_ts_ns,
     })
 }
 
 #[cfg(feature = "transfers")]
-/// A credited leg's resolved destination: its root account as the canonical
-/// bare base58 ID the wire carries, its sub-account, when it names one, the
-/// same way, and
-/// its smart-account address as `0x` and 40 hex digits.
+fn resolved_destination(
+    msg: &crate::proto::transfer::v1::ResolvedDestination,
+) -> ResolvedDestination {
+    use crate::public_id::{self as pid, fields::transfer_v1 as f};
+    ResolvedDestination {
+        root_account_id: pid::text(
+            f::resolved_destination::ROOT_ACCOUNT_ID,
+            msg.root_account_id,
+        ),
+        account_id: pid::text(f::resolved_destination::ACCOUNT_ID, msg.account_id),
+        smart_account_address: msg.smart_account_address.clone(),
+    }
+}
+
+#[cfg(feature = "transfers")]
+/// A credited leg's resolved destination: the account that receives it and
+/// that account's main account, both always set, and its smart-account address
+/// as `0x` and 40 hex digits.
 fn credited_destination(
     op: &str,
     index: usize,
@@ -214,20 +230,11 @@ fn credited_destination(
     let refuse = |what: String| {
         Error::response_contract(op, format!("credited leg {index} destination {what}"))
     };
-    let public_id = |field: &str, value: &str| {
-        crate::codecs::scalars::id_to_u64(value, field)
-            .map(drop)
-            .map_err(|_| refuse(format!("has an invalid {field} {value:?}")))
-    };
-    if destination.root_account_public_id.is_empty() {
-        return Err(refuse("has no root_account_public_id".into()));
+    if destination.root_account_id == 0 {
+        return Err(refuse("has no root_account_id".into()));
     }
-    public_id(
-        "root_account_public_id",
-        &destination.root_account_public_id,
-    )?;
-    if !destination.subaccount_public_id.is_empty() {
-        public_id("subaccount_public_id", &destination.subaccount_public_id)?;
+    if destination.account_id == 0 {
+        return Err(refuse("has no account_id".into()));
     }
     let address = &destination.smart_account_address;
     if address.is_empty() {
@@ -476,18 +483,7 @@ fn internal_transfer_batch(
                 asset_id: leg.asset_id,
                 asset_code: leg.asset_code.clone(),
                 quantity,
-                destination: leg.destination.as_option().map(|d| ResolvedDestination {
-                    // The wire carries these bare: the prefix is put before them.
-                    root_account_public_id: pid::bare_text(
-                        f::resolved_destination::ROOT_ACCOUNT_PUBLIC_ID,
-                        &d.root_account_public_id,
-                    ),
-                    subaccount_public_id: pid::bare_text(
-                        f::resolved_destination::SUBACCOUNT_PUBLIC_ID,
-                        &d.subaccount_public_id,
-                    ),
-                    smart_account_address: d.smart_account_address.clone(),
-                }),
+                destination: leg.destination.as_option().map(resolved_destination),
                 error_code: super::dust::transfer_reason_label(&leg.error_code),
                 error_message: leg.error_message.clone(),
             })
@@ -781,6 +777,41 @@ mod tests {
         );
     }
 
+    /// The receipt carries the destination the server resolved, as a batch leg
+    /// does, and when the service accepted the transfer. An account's main
+    /// account is its own root. A reply without either leaves both unset.
+    #[test]
+    fn internal_transfer_receipt_keeps_its_destination_and_acceptance() {
+        use crate::public_id::{IdKind, format_public_id};
+        let address = "0x2222222222222222222222222222222222222222";
+        for (case, account) in [("a sub-account", 7), ("the main account", 42)] {
+            let mut receipt = one_token_receipt(InternalTransferStatus::Accepted);
+            receipt.accepted_at_ts_ns = 1_763_330_000_123_456_789;
+            receipt.destination = crate::proto::transfer::v1::ResolvedDestination {
+                root_account_id: 42,
+                account_id: account,
+                smart_account_address: address.into(),
+                ..Default::default()
+            }
+            .into();
+            let result = internal_transfer_from_proto(&receipt).unwrap();
+            assert_eq!(result.accepted_ts_ns, 1_763_330_000_123_456_789, "{case}");
+            assert_eq!(
+                result.destination,
+                Some(ResolvedDestination {
+                    root_account_id: format_public_id(IdKind::Account, 42).unwrap(),
+                    account_id: format_public_id(IdKind::Account, account).unwrap(),
+                    smart_account_address: address.into(),
+                }),
+                "{case}"
+            );
+        }
+        let bare =
+            internal_transfer_from_proto(&one_token_receipt(InternalTransferStatus::Accepted))
+                .unwrap();
+        assert_eq!((bare.destination, bare.accepted_ts_ns), (None, 0));
+    }
+
     fn batch_leg(
         index: u32,
         status: InternalTransferBatchLegStatus,
@@ -824,7 +855,8 @@ mod tests {
         leg.credited_at_ts_ns = 1_763_330_000_000_000_000 + u64::from(index);
         leg.asset_code = "BTC".into();
         leg.destination = crate::proto::transfer::v1::ResolvedDestination {
-            root_account_public_id: "AAo8yKqygTg".into(),
+            root_account_id: 4940726176876722577,
+            account_id: 4940726176876722577,
             smart_account_address: "0x2222222222222222222222222222222222222222".into(),
             ..Default::default()
         }
@@ -864,8 +896,8 @@ mod tests {
                 {
                     let mut leg = credited(0);
                     leg.destination = ProtoDestination {
-                        root_account_public_id: "AAo8yKqygTg".into(),
-                        subaccount_public_id: "Bht3tfQZv8E".into(),
+                        root_account_id: 4940726176876722577,
+                        account_id: 17736512160136953005,
                         smart_account_address: "0x2222222222222222222222222222222222222222".into(),
                         ..Default::default()
                     }
@@ -884,8 +916,8 @@ mod tests {
         assert_eq!(
             got.legs[0].destination,
             Some(ResolvedDestination {
-                root_account_public_id: "acc_AAo8yKqygTg".into(),
-                subaccount_public_id: "acc_Bht3tfQZv8E".into(),
+                root_account_id: "acc_CUBQmfueYNk".into(),
+                account_id: "acc_iAuFFcyniuz".into(),
                 smart_account_address: "0x2222222222222222222222222222222222222222".into(),
             })
         );
@@ -959,6 +991,71 @@ mod tests {
             ),
             (None, Some("insufficient_funds"))
         );
+
+        // A refused batch is final whatever code its leg carries. As a call's
+        // error either code can leave the outcome unknown; as a refused leg's
+        // reason it is only that, from a create, either read and an abandon.
+        for (code, label) in [
+            (
+                ErrorCode::ERROR_CODE_FUNDS_LOCK_CONFLICT,
+                "funds_lock_conflict",
+            ),
+            (
+                ErrorCode::ERROR_CODE_INSUFFICIENT_FUNDS,
+                "insufficient_funds",
+            ),
+        ] {
+            let mut leg = batch_leg(0, InternalTransferBatchLegStatus::LEG_NOT_MOVED, "", "");
+            leg.error_code = code.into();
+            let read = GetInternalTransferBatchResponse {
+                request_id: "7".into(),
+                status: InternalTransferBatchStatus::BATCH_REFUSED.into(),
+                legs: vec![leg.clone()],
+                request_hash: vec![0; 32],
+                ..Default::default()
+            };
+            for (call, got) in [
+                (
+                    "create",
+                    internal_transfer_batch_from_proto(
+                        &BatchCreateInternalTransfersResponse {
+                            request_id: "7".into(),
+                            status: InternalTransferBatchStatus::BATCH_REFUSED.into(),
+                            legs: vec![leg.clone()],
+                            ..Default::default()
+                        },
+                        1,
+                    ),
+                ),
+                ("read", internal_transfer_batch_from_get_response(&read)),
+                (
+                    "read by key",
+                    internal_transfer_batch_from_get_by_key_response(&read),
+                ),
+                (
+                    "abandon",
+                    internal_transfer_batch_from_abandon_response(
+                        &AbandonInternalTransferBatchResponse {
+                            request_id: "7".into(),
+                            status: InternalTransferBatchStatus::BATCH_REFUSED.into(),
+                            legs: vec![leg.clone()],
+                            ..Default::default()
+                        },
+                    ),
+                ),
+            ] {
+                let got = got.unwrap_or_else(|err| panic!("{call} {label}: {err:?}"));
+                assert_eq!(
+                    (
+                        got.status.as_str(),
+                        got.legs[0].status.as_str(),
+                        got.legs[0].error_code.as_deref()
+                    ),
+                    ("refused", "not_moved", Some(label)),
+                    "{call}"
+                );
+            }
+        }
 
         // A leg status newer than this SDK is kept, not refused.
         let mut future = credited(0);
@@ -1084,20 +1181,7 @@ mod tests {
             ),
             (
                 "credited destination without root ID",
-                reply(
-                    4,
-                    "7",
-                    vec![credited_to(|d| d.root_account_public_id.clear())],
-                ),
-                1,
-            ),
-            (
-                "credited destination with a non-base58 root ID",
-                reply(
-                    4,
-                    "7",
-                    vec![credited_to(|d| d.root_account_public_id = "0OIl".into())],
-                ),
+                reply(4, "7", vec![credited_to(|d| d.root_account_id = 0)]),
                 1,
             ),
             (
@@ -1119,14 +1203,8 @@ mod tests {
                 1,
             ),
             (
-                "credited destination with a non-base58 sub-account ID",
-                reply(
-                    4,
-                    "7",
-                    vec![credited_to(|d| {
-                        d.subaccount_public_id = "not base58!".into()
-                    })],
-                ),
+                "credited destination without account ID",
+                reply(4, "7", vec![credited_to(|d| d.account_id = 0)]),
                 1,
             ),
             (

@@ -338,7 +338,7 @@ impl RuleIds {
     /// Where `mistake` falls in the order the server answers an order's
     /// mistakes. The API's one order check, the same for a create, a preview
     /// and a batch create item, checks the ID, the size and its side, the
-    /// client order ID, the fee asset, the execution, the time in force a
+    /// client order ID and its reserved prefixes, the fee asset, the execution, the time in force a
     /// quote size needs, the limit price, the peg, the attached risk, then
     /// an attached trailing stop's side rule. A mistake with a precise code
     /// answers before one of the order's shape (`ERROR_CODE_VALIDATION_ERROR`:
@@ -353,6 +353,7 @@ impl RuleIds {
             IntentRule::SymbolId => 0,
             IntentRule::SizeNotPositive => 20,
             IntentRule::ClientOrderId => 30,
+            IntentRule::ReservedPrefix => 31,
             IntentRule::FeeAsset => 40,
             IntentRule::Execution | IntentRule::RefPrice | IntentRule::Expiry { .. } => 60,
             IntentRule::Slippage { in_range: false } => 61,
@@ -366,7 +367,6 @@ impl RuleIds {
             IntentRule::Eligibility { ioc_only: true } => SHAPE_RANK + 70,
             IntentRule::Oco => SHAPE_RANK + 100,
             IntentRule::QtyStep => LATER_RANK,
-            IntentRule::ReservedPrefix => LATER_RANK + 31,
             IntentRule::Slippage { in_range: true } => LATER_RANK + 61,
             IntentRule::RiskLater => LATER_RANK + 101,
         };
@@ -660,6 +660,8 @@ impl OrdersService {
         Ok(scale_orders(&self.ctx, list))
     }
 
+    /// The account's order history, the order that ended last first. See
+    /// [`Self::list_history_with`].
     pub async fn list_history(
         &self,
         subaccount_id: SubAccountScope,
@@ -673,6 +675,14 @@ impl OrdersService {
         .await
     }
 
+    /// Order history, the order that ended last first, however long it was open:
+    /// by `terminal_ts_ns`, the time the window filters too, not by
+    /// `created_ts_ns`. To stop paging at a date, compare `terminal_ts_ns`. A
+    /// page can hold fewer orders than `limit`, or none, and not be the last:
+    /// only an empty `next_page_token` ends the list. An order that ends while
+    /// you page is not on the later pages; read the first page again to see it.
+    /// An order that ended without a fill is kept for at least 90 days after it
+    /// ended, and may be gone after.
     pub async fn list_history_with(&self, opts: ListOrderHistoryOpts) -> Result<OrdersList> {
         crate::catalogs::Manager::check_optional_symbol(opts.symbol.as_deref())?;
         validate_time_range("orders.list_history", opts.start_ts_ns, opts.end_ts_ns)?;
@@ -812,6 +822,8 @@ impl OrdersService {
         Ok(markets.ids)
     }
 
+    /// One order by its key. An order that ended without a fill is found for at
+    /// least 90 days after it ended, and may be not found after.
     pub async fn get(
         &self,
         key: OrderKey,
@@ -1222,7 +1234,7 @@ impl OrdersService {
         {
             held.note_at(
                 rank(IntentRule::ReservedPrefix),
-                refuse_reserved_prefix(&client_order_id),
+                refuse_reserved_prefix(&client_order_id, Some("order.client_order_id")),
             )?;
             intent.client_order_id = client_order_id;
         }
@@ -3206,6 +3218,11 @@ impl OrdersService {
     /// To stop every matching trigger on expiry too, arm it with
     /// [`CancelAllAfterOpts::include_triggers`] through
     /// [`Self::cancel_all_after_with`].
+    ///
+    /// Each API key has its own switch on an account: this call arms,
+    /// refreshes or disarms the calling key's alone, and a switch another key
+    /// armed can still fire. One that fires cancels the account's orders in
+    /// its scope, whichever key placed them.
     ///
     /// `timeout_sec` is 10 to 120, or 0 to disarm the switch; any other value
     /// is refused before sending with
@@ -6649,9 +6666,10 @@ mod tests {
     #[test]
     fn cancel_all_after_limits_match_the_generated_contract_docs() {
         let docs = include_str!("../gen/buffa/orders.v1.rs");
-        let disarm = "/// - 0 disables the dead-man switch for this account.\n";
+        let disarm =
+            "/// - 0 disables the caller's own dead-man switch on this account. Switches\n";
         let arm = format!(
-            "/// - {}..{} arms or refreshes the switch.\n",
+            "/// - {}..{} arms or refreshes the caller's own switch.\n",
             OrdersService::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC,
             OrdersService::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC,
         );

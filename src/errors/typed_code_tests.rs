@@ -196,28 +196,10 @@ fn typed_unavailable_codes_are_definite_and_retryable() {
             orders("ERROR_CODE_PAIR_BACKLOGGED"),
         ),
     ];
-    for code in [
-        "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE",
-        "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE",
-        "ERROR_CODE_CHAIN_METADATA_UNAVAILABLE",
-        "ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE",
-        "ERROR_CODE_FEE_UNAVAILABLE",
-        "ERROR_CODE_STEP_UP_UNAVAILABLE",
-        "ERROR_CODE_SUPPLY_UNAVAILABLE",
-    ] {
-        cases.push((code, withdraw(code)));
-    }
-    for code in [
-        "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE",
-        "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE",
-        "ERROR_CODE_STEP_UP_UNAVAILABLE",
-    ] {
-        cases.push((code, transfer(code)));
-    }
     cases.extend([
         (
-            "ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE",
-            ledger("ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE"),
+            "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE",
+            transfer("ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE"),
         ),
         (
             "ERROR_CODE_UPSTREAM_ERROR",
@@ -411,9 +393,12 @@ fn recognised_code_off_its_own_status_keeps_its_reading() {
         (ErrorCode::Unavailable, withdraw("ERROR_CODE_CONFLICT")),
         (
             ErrorCode::Unavailable,
-            withdraw("ERROR_CODE_FAILED_PRECONDITION"),
+            withdraw("ERROR_CODE_WITHDRAWAL_NOT_ACCEPTED"),
         ),
-        (ErrorCode::Unavailable, transfer("ERROR_CODE_CONFLICT")),
+        (
+            ErrorCode::Unavailable,
+            transfer("ERROR_CODE_IDEMPOTENCY_CONFLICT"),
+        ),
         (ErrorCode::Unavailable, transfer("ERROR_CODE_NOT_FOUND")),
         (ErrorCode::Unavailable, ledger("ERROR_CODE_NOT_FOUND")),
         (
@@ -715,12 +700,24 @@ fn aborted_typed_code_reads_as_the_contract_says() {
         (
             "withdraw CONFLICT",
             withdraw("ERROR_CODE_CONFLICT"),
-            false,
+            true,
             false,
         ),
         (
             "transfer RATE_LIMIT_EXCEEDED",
             transfer("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+            false,
+            true,
+        ),
+        (
+            "withdraw REQUEST_DEADLINE_EXCEEDED",
+            withdraw("ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"),
+            false,
+            true,
+        ),
+        (
+            "transfer REQUEST_DEADLINE_EXCEEDED",
+            transfer("ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"),
             false,
             true,
         ),
@@ -731,8 +728,8 @@ fn aborted_typed_code_reads_as_the_contract_says() {
             true,
         ),
         (
-            "transfer CONFLICT",
-            transfer("ERROR_CODE_CONFLICT"),
+            "transfer IDEMPOTENCY_CONFLICT",
+            transfer("ERROR_CODE_IDEMPOTENCY_CONFLICT"),
             false,
             false,
         ),

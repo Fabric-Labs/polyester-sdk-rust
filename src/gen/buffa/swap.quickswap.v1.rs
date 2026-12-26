@@ -164,9 +164,10 @@ pub enum FeeKind {
     /// the one bridge fee, capped the same way, in basis points of the credited
     /// amount, charged at payout.
     SERVICE = 1i32,
-    /// Broker fee of one trading leg, the request's broker_bps of what the leg
-    /// receives, credited to the broker's default vault. A two-leg route has one
-    /// per leg; a bridge has one, on the credited amount, charged at payout.
+    /// Fee credited to the broker's default vault. The rate is the requested
+    /// broker_bps less any referral discount and commission. It applies to
+    /// what each trading leg receives or, on a bridge, to the credited
+    /// deposit at payout.
     BROKER = 2i32,
     /// Affiliate fee of one trading leg, one affiliate's bps of what the leg
     /// receives, credited to that affiliate vault. Each affiliate has one per
@@ -181,10 +182,9 @@ pub enum FeeKind {
     WITHDRAWAL_NETWORK = 5i32,
     /// Referral commission of one trading leg: the referral partner's
     /// commission_bps (ReferralPricing) of what the leg receives, credited to
-    /// the partner. It comes out of the broker fee and adds nothing to what the
-    /// end user pays. Only a request with a referral_code has one; it never
-    /// appears with AFFILIATE fees. On a bridge one, on the credited amount,
-    /// charged at payout.
+    /// the partner. It comes out of the requested broker fee at no extra cost
+    /// to the end user. It applies only with a referral_code and never appears
+    /// with AFFILIATE fees. A bridge charges it on the credited amount at payout.
     REFERRAL = 6i32,
     /// Estimated network fee withheld from a RETURN of untraded source funds
     /// on the source route. Contingent: charged only if funds are returned.
@@ -387,9 +387,12 @@ pub enum DepositAddressState {
     ADDRESS_UNSPECIFIED = 0i32,
     /// The address accepts the first eligible deposit.
     ACTIVE = 1i32,
-    /// Entered on the first confirmed deposit. Any further deposit is returned
-    /// or held and never executes. Ends at address_retires_at. An address that
-    /// expires unfunded goes from ACTIVE straight to RETIRED.
+    /// A funded address stays in REFUND_MODE from the first confirmed deposit
+    /// until it retires, usually after the QuickSwap becomes terminal. Its
+    /// state then changes to RETIRED, which can be at or after address_retires_at.
+    /// Further deposits recorded in REFUND_MODE are RETURN_ONLY and never
+    /// execute. They are returned or held. See direct_return for their status.
+    /// An address that expires unfunded goes from ACTIVE straight to RETIRED.
     REFUND_MODE = 2i32,
     /// A deposit recorded after the address retires is RETURN_ONLY with reason
     /// DEPOSIT_ADDRESS_RETIRED. It is returned directly to return_address when
@@ -855,8 +858,8 @@ pub enum QuickSwapReason {
     /// withdrawal minimum at the end of execution. Its withdrawal is NOT_SENT.
     /// Payable refunds and returns continue independently.
     DESTINATION_BELOW_MINIMUM = 31i32,
-    /// Devnet only. Mainnet is never reset.
-    /// A scheduled reset ended the QuickSwap before settlement.
+    /// A scheduled environment reset ended the QuickSwap before settlement. A
+    /// reset can happen on any network, and it is announced in advance.
     /// For an uncredited deposit marked RETURN_ONLY, only RETURN_COMPLETED
     /// in direct_return confirms a return to return_address. Polyester holds
     /// funds already credited. To recover them, contact Polyester broker
@@ -2099,15 +2102,18 @@ pub enum ErrorCode {
     /// network, or names a QuickSwap deposit address, which never receives a
     /// payout. Known non-wallet targets are refused. A Polyester account's own
     /// deposit address can receive the payout. For a Polyester XRP deposit
-    /// account, destination_memo must contain the destination tag. A Bitcoin
-    /// Cash address must use the legacy form: a Bitcoin Cash CashAddr address,
-    /// starting with q or p in either case, is refused.
+    /// account, destination_memo must be the tag of an active user deposit
+    /// wallet. Missing, unassigned and retired user tags are refused with
+    /// field_path set to destination_memo. A Bitcoin Cash address must use
+    /// the legacy form: a Bitcoin Cash CashAddr address, starting with q or p
+    /// in either case, is refused.
     DESTINATION_ADDRESS_INVALID = 4i32,
     /// return_address or return_memo is not valid on the source network, or
     /// names a deposit address on Polyester (a QuickSwap deposit address or an
-    /// account's own deposit address), which never receives a return. A known
-    /// non-wallet target or a Polyester XRP deposit account without a tag in
-    /// return_memo is also refused. A Bitcoin Cash address must use the legacy
+    /// account's own deposit address), which never receives a return. Polyester
+    /// XRP deposit accounts are refused with any tag or no tag. The field_path
+    /// is return_address for these accounts. Known non-wallet targets are
+    /// also refused. A Bitcoin Cash address must use the legacy
     /// form: a Bitcoin Cash CashAddr address, starting with q or p in either
     /// case, is refused.
     RETURN_ADDRESS_INVALID = 5i32,
@@ -2117,9 +2123,10 @@ pub enum ErrorCode {
     /// with an intermediate asset, not a route of that asset. Or refund_address
     /// or refund_memo is not valid on its network, or names a
     /// deposit address on Polyester (a QuickSwap deposit address or an
-    /// account's own deposit address), which never receives a refund. A known
-    /// non-wallet target or a Polyester XRP deposit account without a tag in
-    /// refund_memo is also refused. A Bitcoin Cash address must use the legacy
+    /// account's own deposit address), which never receives a refund. Polyester
+    /// XRP deposit accounts are refused with any tag or no tag. The field_path
+    /// is refund_address for these accounts. Known non-wallet targets are
+    /// also refused. A Bitcoin Cash address must use the legacy
     /// form: a Bitcoin Cash CashAddr address, starting with q or p in either
     /// case, is refused.
     REFUND_ADDRESS_INVALID = 7i32,
@@ -5561,14 +5568,15 @@ pub struct DepositInstructions {
     pub funding_expires_at: ::buffa::MessageField<
         ::buffa_types::google::protobuf::Timestamp,
     >,
-    /// After this time the deposit address is retired, and a deposit sent to
-    /// it later never executes. One that Polyester records on this QuickSwap
-    /// is listed in deposits as RETURN_ONLY (DEPOSIT_ADDRESS_RETIRED): it is
-    /// returned to return_address when it can be, and its direct_return
-    /// reports whether it was. One the network refuses before Polyester
-    /// records it is not listed in deposits, and nothing on any QuickSwap
-    /// reports it or its return; report its transaction to Polyester broker
-    /// support with the swap_id. For an unfunded address it equals
+    /// Scheduled cutoff for retiring the deposit address. This time can pass
+    /// before the address retires. Check address_state for RETIRED to confirm
+    /// retirement. A deposit sent after retirement never executes. If Polyester
+    /// records it on this QuickSwap, it appears in deposits as RETURN_ONLY
+    /// with reason DEPOSIT_ADDRESS_RETIRED. It is returned to return_address
+    /// when possible. See direct_return for its status. If the network refuses
+    /// a deposit before Polyester records it, no QuickSwap shows the deposit
+    /// or its return. Report the transaction to Polyester broker support with
+    /// the swap_id. For an unfunded address, address_retires_at equals
     /// funding_expires_at. If a reset retires the address early,
     /// this field keeps its scheduled time and address_state is RETIRED.
     /// Resets apply to Devnet only. Mainnet is never reset.
@@ -6756,10 +6764,10 @@ pub struct ExecutionProgress {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub executed_input: ::buffa::MessageField<TokenAmount>,
-    /// Destination amount acquired so far after service, broker and affiliate
-    /// fees and before withdrawal network fees, in destination token units.
-    /// The broker fee includes any referral commission (REFERRAL). Zero for
-    /// a bridge, whose destination withdrawal pays the credit less its fees.
+    /// Destination amount acquired so far, in destination token units, after
+    /// service and broker fees and any affiliate fees or referral commission,
+    /// before withdrawal network fees. Zero for a bridge, whose destination
+    /// withdrawal pays the credit less its fees.
     ///
     /// Field 3: `output_amount`
     #[serde(
@@ -9173,9 +9181,10 @@ pub struct QuickSwap {
     /// status change is EXPIRED to HELD if a dropped or replaced deposit
     /// confirms after all. Then is_terminal becomes false.
     ///
-    /// If the QuickSwap has a deposit address, keep reading it until
-    /// address_retires_at has passed. Compare version and updated_at to detect
-    /// the following changes.
+    /// If the QuickSwap has a deposit address, keep reading the QuickSwap until
+    /// address_state is RETIRED, even when is_terminal is true. Read it again
+    /// whenever the end user reports another deposit, even after retirement.
+    /// Compare version and updated_at to detect the following changes.
     /// - address_retires_at can move later.
     /// - address_state can change to RETIRED.
     /// - Withdrawal tx_hash, amount and network_fee can be corrected for 24
@@ -9472,8 +9481,8 @@ pub struct QuickSwap {
     )]
     pub deposited_value_usd: ::buffa::MessageField<TokenAmount>,
     /// USD value of the destination payout before its withdrawal network fee,
-    /// after service, broker and affiliate fees. The broker fee includes any
-    /// referral commission (REFERRAL). The amount valued is the payout amount
+    /// after service and broker fees and any affiliate fees or referral
+    /// commission. The amount valued is the payout amount
     /// when the value was recorded, usually the DESTINATION withdrawal's
     /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
     /// token's smallest unit. A payout that did not pay and was sent again for
@@ -10215,8 +10224,8 @@ pub const __QUICK_SWAP_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa:
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct RequestedFees {
-    /// Broker fee in basis points of what each leg receives, credited to the
-    /// broker's default vault.
+    /// Requested broker fee in basis points of what each leg receives,
+    /// before any referral discount and commission.
     ///
     /// Field 1: `broker_bps`
     #[serde(
@@ -10644,9 +10653,9 @@ pub struct QuoteQuickSwapRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub terms: ::buffa::MessageField<QuickSwapTerms>,
-    /// Broker fee in basis points of what each leg receives, charged on top of
-    /// the service fee and credited to the broker's default vault; 0 for none,
-    /// at most 300. broker_bps and the affiliates' bps total at most 300.
+    /// Requested broker fee in basis points of what each leg receives, on top
+    /// of the service fee, before any referral discount and commission. Zero
+    /// for none. broker_bps and the affiliates' bps total at most 300.
     ///
     /// Field 2: `broker_bps`
     #[serde(
@@ -11364,9 +11373,9 @@ pub struct CreateQuickSwapRequest {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub affiliates: ::buffa::alloc::vec::Vec<AffiliateShare>,
-    /// Broker fee in basis points of what each leg receives, charged on top of
-    /// the service fee and credited to the broker's default vault; 0 for none,
-    /// at most 300. broker_bps and the affiliates' bps total at most 300.
+    /// Requested broker fee in basis points of what each leg receives, on top
+    /// of the service fee, before any referral discount and commission. Zero
+    /// for none. broker_bps and the affiliates' bps total at most 300.
     ///
     /// Field 12: `broker_bps`
     #[serde(
@@ -21908,8 +21917,8 @@ pub struct QuickSwapSummary {
     )]
     pub deposited_value_usd: ::buffa::MessageField<TokenAmount>,
     /// USD value of the destination payout before its withdrawal network fee,
-    /// after service, broker and affiliate fees. The broker fee includes any
-    /// referral commission (REFERRAL). The amount valued is the payout amount
+    /// after service and broker fees and any affiliate fees or referral
+    /// commission. The amount valued is the payout amount
     /// when the value was recorded, usually the DESTINATION withdrawal's
     /// amount plus its network fee. A payout sent again for another amount
     /// after valuation keeps the value of the earlier amount. At the
@@ -25583,11 +25592,11 @@ pub const __FEE_SPLIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::
 /// excluding a deposit held for review before credit, each valued in USD
 /// when it was taken in, as QuickSwap.deposited_value_usd. Delivered counts
 /// what was paid to the destination of the QuickSwaps whose DESTINATION
-/// withdrawal is FINALIZED: after service, broker and affiliate fees, before
-/// the destination network fee, each valued in USD when it was requested, as
-/// QuickSwap.delivered_value_usd. The broker fee includes any referral
-/// commission (REFERRAL). A fee is valued in USD when the charge is
-/// recorded. Each value is fixed once, within minutes, and never repriced.
+/// withdrawal is FINALIZED, after service and broker fees and any affiliate
+/// fees or referral commission, before the destination network fee. Each
+/// payout is valued in USD when requested, as in QuickSwap.delivered_value_usd.
+/// A fee is valued in USD when the charge is recorded. Each value is fixed
+/// once, within minutes, and never repriced.
 ///
 /// Amounts are exact, in base units of 18 decimals, each list parallel to
 /// GetBrokerStatsResponse.asset_ids. USD values are scaled by 1e4 (4
@@ -25889,9 +25898,9 @@ pub struct BrokerStatsSeries {
     pub cell_referral_fee: ::buffa::alloc::vec::Vec<
         super::super::super::polyester::r#type::v1::U128,
     >,
-    /// QuickSwaps created in the window whose credited deposit was taken into
-    /// execution. Deposits detected, held or returned before execution do not
-    /// count.
+    /// QuickSwaps created in the window whose credited deposit was taken in
+    /// for execution. This includes a deposit later found ineligible and returned
+    /// without a trade. A deposit held for review before credit does not count.
     ///
     /// Field 34: `funded_count`
     #[serde(
@@ -47368,9 +47377,10 @@ impl ::buffa::Enumeration for ReferralCommissionBasis {
         &[Self::COMMISSION_BASIS_UNSPECIFIED, Self::PRE_DISCOUNT_FEE]
     }
 }
-/// ReferralRates are the referral rates of one route category, in whole basis
-/// points of the swapped amount. Both come out of the broker fee; a referral
-/// never reduces the Polyester service fee.
+/// ReferralRates specifies the discount and commission for one route category
+/// in whole basis points of what each trading leg receives or, on a bridge,
+/// of the credited deposit. Both reduce the requested broker fee. The
+/// Polyester service fee stays the same.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -50548,10 +50558,11 @@ pub struct ReferredQuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub commission_bps: u32,
-    /// Commission credited so far, one entry per asset in asset_id order. Grows
-    /// while the QuickSwap executes or pays out a bridge; empty until the
-    /// first credit. Each credit is commission_bps applied to what its leg
-    /// actually received, so it can differ from an estimate.
+    /// Total of all commission credits so far, one entry per asset in asset_id
+    /// order, even when ReferralBreakdown.credited is truncated. Empty until
+    /// the first credit. Each trade applies the per-leg commission rate
+    /// to what that leg actually received.
+    /// A bridge uses its route's rate on the credited deposit at payout.
     ///
     /// Field 15: `commission`
     #[serde(
@@ -51198,8 +51209,10 @@ pub struct ReferralBreakdown {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub basis: ::buffa::EnumValue<ReferralCommissionBasis>,
-    /// Commission credits, oldest first, at most 100. Their sum per asset is
-    /// ReferredQuickSwap.commission.
+    /// Commission credits, oldest first, at most 100. When credited_truncated
+    /// is false, their sum per asset equals ReferredQuickSwap.commission.
+    /// When credited_truncated is true, the listed credits for an asset may
+    /// sum to less than its total.
     ///
     /// Field 6: `credited`
     #[serde(
@@ -57989,14 +58002,15 @@ pub mod __buffa {
             pub funding_expires_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// After this time the deposit address is retired, and a deposit sent to
-            /// it later never executes. One that Polyester records on this QuickSwap
-            /// is listed in deposits as RETURN_ONLY (DEPOSIT_ADDRESS_RETIRED): it is
-            /// returned to return_address when it can be, and its direct_return
-            /// reports whether it was. One the network refuses before Polyester
-            /// records it is not listed in deposits, and nothing on any QuickSwap
-            /// reports it or its return; report its transaction to Polyester broker
-            /// support with the swap_id. For an unfunded address it equals
+            /// Scheduled cutoff for retiring the deposit address. This time can pass
+            /// before the address retires. Check address_state for RETIRED to confirm
+            /// retirement. A deposit sent after retirement never executes. If Polyester
+            /// records it on this QuickSwap, it appears in deposits as RETURN_ONLY
+            /// with reason DEPOSIT_ADDRESS_RETIRED. It is returned to return_address
+            /// when possible. See direct_return for its status. If the network refuses
+            /// a deposit before Polyester records it, no QuickSwap shows the deposit
+            /// or its return. Report the transaction to Polyester broker support with
+            /// the swap_id. For an unfunded address, address_retires_at equals
             /// funding_expires_at. If a reset retires the address early,
             /// this field keeps its scheduled time and address_state is RETIRED.
             /// Resets apply to Devnet only. Mainnet is never reset.
@@ -58572,14 +58586,15 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().funding_expires_at
             }
-            /// After this time the deposit address is retired, and a deposit sent to
-            /// it later never executes. One that Polyester records on this QuickSwap
-            /// is listed in deposits as RETURN_ONLY (DEPOSIT_ADDRESS_RETIRED): it is
-            /// returned to return_address when it can be, and its direct_return
-            /// reports whether it was. One the network refuses before Polyester
-            /// records it is not listed in deposits, and nothing on any QuickSwap
-            /// reports it or its return; report its transaction to Polyester broker
-            /// support with the swap_id. For an unfunded address it equals
+            /// Scheduled cutoff for retiring the deposit address. This time can pass
+            /// before the address retires. Check address_state for RETIRED to confirm
+            /// retirement. A deposit sent after retirement never executes. If Polyester
+            /// records it on this QuickSwap, it appears in deposits as RETURN_ONLY
+            /// with reason DEPOSIT_ADDRESS_RETIRED. It is returned to return_address
+            /// when possible. See direct_return for its status. If the network refuses
+            /// a deposit before Polyester records it, no QuickSwap shows the deposit
+            /// or its return. Report the transaction to Polyester broker support with
+            /// the swap_id. For an unfunded address, address_retires_at equals
             /// funding_expires_at. If a reset retires the address early,
             /// this field keeps its scheduled time and address_state is RETIRED.
             /// Resets apply to Devnet only. Mainnet is never reset.
@@ -60181,10 +60196,10 @@ pub mod __buffa {
             pub executed_input: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
-            /// Destination amount acquired so far after service, broker and affiliate
-            /// fees and before withdrawal network fees, in destination token units.
-            /// The broker fee includes any referral commission (REFERRAL). Zero for
-            /// a bridge, whose destination withdrawal pays the credit less its fees.
+            /// Destination amount acquired so far, in destination token units, after
+            /// service and broker fees and any affiliate fees or referral commission,
+            /// before withdrawal network fees. Zero for a bridge, whose destination
+            /// withdrawal pays the credit less its fees.
             ///
             /// Field 3: `output_amount`
             pub output_amount: ::buffa::MessageFieldView<
@@ -61022,10 +61037,10 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().executed_input
             }
-            /// Destination amount acquired so far after service, broker and affiliate
-            /// fees and before withdrawal network fees, in destination token units.
-            /// The broker fee includes any referral commission (REFERRAL). Zero for
-            /// a bridge, whose destination withdrawal pays the credit less its fees.
+            /// Destination amount acquired so far, in destination token units, after
+            /// service and broker fees and any affiliate fees or referral commission,
+            /// before withdrawal network fees. Zero for a bridge, whose destination
+            /// withdrawal pays the credit less its fees.
             ///
             /// Field 3: `output_amount`
             #[must_use]
@@ -63606,9 +63621,10 @@ pub mod __buffa {
             /// status change is EXPIRED to HELD if a dropped or replaced deposit
             /// confirms after all. Then is_terminal becomes false.
             ///
-            /// If the QuickSwap has a deposit address, keep reading it until
-            /// address_retires_at has passed. Compare version and updated_at to detect
-            /// the following changes.
+            /// If the QuickSwap has a deposit address, keep reading the QuickSwap until
+            /// address_state is RETIRED, even when is_terminal is true. Read it again
+            /// whenever the end user reports another deposit, even after retirement.
+            /// Compare version and updated_at to detect the following changes.
             /// - address_retires_at can move later.
             /// - address_state can change to RETIRED.
             /// - Withdrawal tx_hash, amount and network_fee can be corrected for 24
@@ -63802,8 +63818,8 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             /// USD value of the destination payout before its withdrawal network fee,
-            /// after service, broker and affiliate fees. The broker fee includes any
-            /// referral commission (REFERRAL). The amount valued is the payout amount
+            /// after service and broker fees and any affiliate fees or referral
+            /// commission. The amount valued is the payout amount
             /// when the value was recorded, usually the DESTINATION withdrawal's
             /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
             /// token's smallest unit. A payout that did not pay and was sent again for
@@ -65163,9 +65179,10 @@ pub mod __buffa {
             /// status change is EXPIRED to HELD if a dropped or replaced deposit
             /// confirms after all. Then is_terminal becomes false.
             ///
-            /// If the QuickSwap has a deposit address, keep reading it until
-            /// address_retires_at has passed. Compare version and updated_at to detect
-            /// the following changes.
+            /// If the QuickSwap has a deposit address, keep reading the QuickSwap until
+            /// address_state is RETIRED, even when is_terminal is true. Read it again
+            /// whenever the end user reports another deposit, even after retirement.
+            /// Compare version and updated_at to detect the following changes.
             /// - address_retires_at can move later.
             /// - address_state can change to RETIRED.
             /// - Withdrawal tx_hash, amount and network_fee can be corrected for 24
@@ -65460,8 +65477,8 @@ pub mod __buffa {
                 &self.0.reborrow().deposited_value_usd
             }
             /// USD value of the destination payout before its withdrawal network fee,
-            /// after service, broker and affiliate fees. The broker fee includes any
-            /// referral commission (REFERRAL). The amount valued is the payout amount
+            /// after service and broker fees and any affiliate fees or referral
+            /// commission. The amount valued is the payout amount
             /// when the value was recorded, usually the DESTINATION withdrawal's
             /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
             /// token's smallest unit. A payout that did not pay and was sent again for
@@ -65519,8 +65536,8 @@ pub mod __buffa {
         /// charged on top of the service fee.
         #[derive(Clone, Debug, Default)]
         pub struct RequestedFeesView<'a> {
-            /// Broker fee in basis points of what each leg receives, credited to the
-            /// broker's default vault.
+            /// Requested broker fee in basis points of what each leg receives,
+            /// before any referral discount and commission.
             ///
             /// Field 1: `broker_bps`
             pub broker_bps: u32,
@@ -65797,8 +65814,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Broker fee in basis points of what each leg receives, credited to the
-            /// broker's default vault.
+            /// Requested broker fee in basis points of what each leg receives,
+            /// before any referral discount and commission.
             ///
             /// Field 1: `broker_bps`
             #[must_use]
@@ -66347,9 +66364,9 @@ pub mod __buffa {
             pub terms: ::buffa::MessageFieldView<
                 super::super::__buffa::view::QuickSwapTermsView<'a>,
             >,
-            /// Broker fee in basis points of what each leg receives, charged on top of
-            /// the service fee and credited to the broker's default vault; 0 for none,
-            /// at most 300. broker_bps and the affiliates' bps total at most 300.
+            /// Requested broker fee in basis points of what each leg receives, on top
+            /// of the service fee, before any referral discount and commission. Zero
+            /// for none. broker_bps and the affiliates' bps total at most 300.
             ///
             /// Field 2: `broker_bps`
             pub broker_bps: u32,
@@ -66794,9 +66811,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().terms
             }
-            /// Broker fee in basis points of what each leg receives, charged on top of
-            /// the service fee and credited to the broker's default vault; 0 for none,
-            /// at most 300. broker_bps and the affiliates' bps total at most 300.
+            /// Requested broker fee in basis points of what each leg receives, on top
+            /// of the service fee, before any referral discount and commission. Zero
+            /// for none. broker_bps and the affiliates' bps total at most 300.
             ///
             /// Field 2: `broker_bps`
             #[must_use]
@@ -67607,9 +67624,9 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::AffiliateShareView<'a>,
             >,
-            /// Broker fee in basis points of what each leg receives, charged on top of
-            /// the service fee and credited to the broker's default vault; 0 for none,
-            /// at most 300. broker_bps and the affiliates' bps total at most 300.
+            /// Requested broker fee in basis points of what each leg receives, on top
+            /// of the service fee, before any referral discount and commission. Zero
+            /// for none. broker_bps and the affiliates' bps total at most 300.
             ///
             /// Field 12: `broker_bps`
             pub broker_bps: u32,
@@ -68297,9 +68314,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().affiliates
             }
-            /// Broker fee in basis points of what each leg receives, charged on top of
-            /// the service fee and credited to the broker's default vault; 0 for none,
-            /// at most 300. broker_bps and the affiliates' bps total at most 300.
+            /// Requested broker fee in basis points of what each leg receives, on top
+            /// of the service fee, before any referral discount and commission. Zero
+            /// for none. broker_bps and the affiliates' bps total at most 300.
             ///
             /// Field 12: `broker_bps`
             #[must_use]
@@ -83564,8 +83581,8 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             /// USD value of the destination payout before its withdrawal network fee,
-            /// after service, broker and affiliate fees. The broker fee includes any
-            /// referral commission (REFERRAL). The amount valued is the payout amount
+            /// after service and broker fees and any affiliate fees or referral
+            /// commission. The amount valued is the payout amount
             /// when the value was recorded, usually the DESTINATION withdrawal's
             /// amount plus its network fee. A payout sent again for another amount
             /// after valuation keeps the value of the earlier amount. At the
@@ -84651,8 +84668,8 @@ pub mod __buffa {
                 &self.0.reborrow().deposited_value_usd
             }
             /// USD value of the destination payout before its withdrawal network fee,
-            /// after service, broker and affiliate fees. The broker fee includes any
-            /// referral commission (REFERRAL). The amount valued is the payout amount
+            /// after service and broker fees and any affiliate fees or referral
+            /// commission. The amount valued is the payout amount
             /// when the value was recorded, usually the DESTINATION withdrawal's
             /// amount plus its network fee. A payout sent again for another amount
             /// after valuation keeps the value of the earlier amount. At the
@@ -90347,11 +90364,11 @@ pub mod __buffa {
         /// excluding a deposit held for review before credit, each valued in USD
         /// when it was taken in, as QuickSwap.deposited_value_usd. Delivered counts
         /// what was paid to the destination of the QuickSwaps whose DESTINATION
-        /// withdrawal is FINALIZED: after service, broker and affiliate fees, before
-        /// the destination network fee, each valued in USD when it was requested, as
-        /// QuickSwap.delivered_value_usd. The broker fee includes any referral
-        /// commission (REFERRAL). A fee is valued in USD when the charge is
-        /// recorded. Each value is fixed once, within minutes, and never repriced.
+        /// withdrawal is FINALIZED, after service and broker fees and any affiliate
+        /// fees or referral commission, before the destination network fee. Each
+        /// payout is valued in USD when requested, as in QuickSwap.delivered_value_usd.
+        /// A fee is valued in USD when the charge is recorded. Each value is fixed
+        /// once, within minutes, and never repriced.
         ///
         /// Amounts are exact, in base units of 18 decimals, each list parallel to
         /// GetBrokerStatsResponse.asset_ids. USD values are scaled by 1e4 (4
@@ -90524,9 +90541,9 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// QuickSwaps created in the window whose credited deposit was taken into
-            /// execution. Deposits detected, held or returned before execution do not
-            /// count.
+            /// QuickSwaps created in the window whose credited deposit was taken in
+            /// for execution. This includes a deposit later found ineligible and returned
+            /// without a trade. A deposit held for review before credit does not count.
             ///
             /// Field 34: `funded_count`
             pub funded_count: u32,
@@ -92889,9 +92906,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().cell_referral_fee
             }
-            /// QuickSwaps created in the window whose credited deposit was taken into
-            /// execution. Deposits detected, held or returned before execution do not
-            /// count.
+            /// QuickSwaps created in the window whose credited deposit was taken in
+            /// for execution. This includes a deposit later found ineligible and returned
+            /// without a trade. A deposit held for review before credit does not count.
             ///
             /// Field 34: `funded_count`
             #[must_use]
@@ -125514,9 +125531,10 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// ReferralRates are the referral rates of one route category, in whole basis
-        /// points of the swapped amount. Both come out of the broker fee; a referral
-        /// never reduces the Polyester service fee.
+        /// ReferralRates specifies the discount and commission for one route category
+        /// in whole basis points of what each trading leg receives or, on a bridge,
+        /// of the credited deposit. Both reduce the requested broker fee. The
+        /// Polyester service fee stays the same.
         #[derive(Clone, Debug, Default)]
         pub struct ReferralRatesView<'a> {
             /// Taken off the referred user's fee.
@@ -131844,10 +131862,11 @@ pub mod __buffa {
             ///
             /// Field 14: `commission_bps`
             pub commission_bps: u32,
-            /// Commission credited so far, one entry per asset in asset_id order. Grows
-            /// while the QuickSwap executes or pays out a bridge; empty until the
-            /// first credit. Each credit is commission_bps applied to what its leg
-            /// actually received, so it can differ from an estimate.
+            /// Total of all commission credits so far, one entry per asset in asset_id
+            /// order, even when ReferralBreakdown.credited is truncated. Empty until
+            /// the first credit. Each trade applies the per-leg commission rate
+            /// to what that leg actually received.
+            /// A bridge uses its route's rate on the credited deposit at payout.
             ///
             /// Field 15: `commission`
             pub commission: ::buffa::RepeatedView<
@@ -132785,10 +132804,11 @@ pub mod __buffa {
             pub fn commission_bps(&self) -> u32 {
                 self.0.reborrow().commission_bps
             }
-            /// Commission credited so far, one entry per asset in asset_id order. Grows
-            /// while the QuickSwap executes or pays out a bridge; empty until the
-            /// first credit. Each credit is commission_bps applied to what its leg
-            /// actually received, so it can differ from an estimate.
+            /// Total of all commission credits so far, one entry per asset in asset_id
+            /// order, even when ReferralBreakdown.credited is truncated. Empty until
+            /// the first credit. Each trade applies the per-leg commission rate
+            /// to what that leg actually received.
+            /// A bridge uses its route's rate on the credited deposit at payout.
             ///
             /// Field 15: `commission`
             #[must_use]
@@ -133212,8 +133232,10 @@ pub mod __buffa {
             ///
             /// Field 5: `basis`
             pub basis: ::buffa::EnumValue<super::super::ReferralCommissionBasis>,
-            /// Commission credits, oldest first, at most 100. Their sum per asset is
-            /// ReferredQuickSwap.commission.
+            /// Commission credits, oldest first, at most 100. When credited_truncated
+            /// is false, their sum per asset equals ReferredQuickSwap.commission.
+            /// When credited_truncated is true, the listed credits for an asset may
+            /// sum to less than its total.
             ///
             /// Field 6: `credited`
             pub credited: ::buffa::RepeatedView<
@@ -133709,8 +133731,10 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::ReferralCommissionBasis> {
                 self.0.reborrow().basis
             }
-            /// Commission credits, oldest first, at most 100. Their sum per asset is
-            /// ReferredQuickSwap.commission.
+            /// Commission credits, oldest first, at most 100. When credited_truncated
+            /// is false, their sum per asset equals ReferredQuickSwap.commission.
+            /// When credited_truncated is true, the listed credits for an asset may
+            /// sum to less than its total.
             ///
             /// Field 6: `credited`
             #[must_use]

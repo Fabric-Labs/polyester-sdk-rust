@@ -443,8 +443,11 @@ pub enum TriggerEventType {
     /// through its trigger price, or, refused because its order would be below
     /// the market's minimums while its parent order is still open, waits until
     /// its position grows; a trigger refused for a rate limit or an account
-    /// repair fires again shortly. An
-    /// attached take-profit, stop-loss or trailing stop whose order self-trade
+    /// repair retries when eligible. When a price, balance, lending pool or margin
+    /// check delays the fire, you receive one event when the wait starts and one
+    /// when the reason changes. Retries with the same reason spend attempt
+    /// numbers without another event, so `child_seq` can have gaps.
+    /// An attached take-profit, stop-loss or trailing stop whose order self-trade
     /// prevention expired against another of the account's resting orders stays
     /// live too (TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED), reported once
     /// while that order blocks it. New trades and price updates do not fire it
@@ -456,7 +459,7 @@ pub enum TriggerEventType {
     /// TRIGGER_FAILURE_REASON_MIN_QTY instead (orders.v1.RiskPolicy).
     /// Not terminal: the trigger keeps its status. child_seq names
     /// the refused attempt, which placed no child order, and fire_refusal_reason
-    /// says why; the next fire takes the next child_seq.
+    /// says why. A later attempt has a higher child_seq.
     /// With TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED, child_seq names the
     /// expired child order instead, which was placed and canceled by self-trade
     /// prevention. A ladder level the order book rejected when it arrived (for
@@ -727,11 +730,13 @@ pub enum TriggerCancelReason {
     /// open trigger, including attached legs and POV orders, and released their
     /// remaining reserved funds. It also canceled the market's open orders and
     /// refuses new triggers until the market trades again. A pair status of
-    /// halted, cancel-only or reduce-only does not itself cancel triggers. A
+    /// halted, cancel-only or reduce-only does not itself cancel triggers: a
+    /// stop-loss, take-profit or trailing stop stays active and fires at the
+    /// first price that satisfies it once the market trades again. A
     /// TWAP whose slice comes due in one of those states ends failed with
     /// TRIGGER_FAILURE_REASON_MARKET_HALTED, and a POV stops sending slices.
     TRIGGER_CANCEL_REASON_MARKET_HALTED = 13i32,
-    /// The account's cancel-all, or its dead-man switch, with triggers included
+    /// A cancel-all, or a dead-man switch, with triggers included
     /// stopped the trigger: its reserved funds were released and its open
     /// orders were canceled with the account's other orders.
     TRIGGER_CANCEL_REASON_CANCEL_ALL = 16i32,
@@ -1163,21 +1168,29 @@ pub enum TriggerFailureReason {
     TRIGGER_FAILURE_REASON_TRAILING_DISTANCE_INVALID = 42i32,
     /// The maximum slippage could not produce a valid execution price bound.
     TRIGGER_FAILURE_REASON_MAX_SLIPPAGE_INVALID = 48i32,
-    /// The market accepted cancellations only when the trigger fired, so the
-    /// fire placed no order. An attached take-profit, stop-loss or trailing stop
-    /// stays active and fires again once the market trades.
+    /// The market accepted cancellations only, so the trigger's order was not
+    /// placed. A stop-loss, take-profit or trailing stop whose price is reached
+    /// while the market is already cancel-only does not fail: it stays active
+    /// with its reserved funds, and once the market trades again the next price
+    /// that satisfies it fires it. A standalone one that fired just before the
+    /// market closed can still end failed with this reason; an attached one
+    /// stays active then too.
     TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY = 52i32,
-    /// The market took only post-only orders when the trigger fired.
+    /// The market took only post-only orders, and the trigger's order was not
+    /// one. A stop-loss, take-profit or trailing stop stays active as for
+    /// `TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY`.
     TRIGGER_FAILURE_REASON_PAIR_POST_ONLY = 53i32,
-    /// The market accepted no new spot orders when the trigger fired, so the
-    /// fire placed no order. An attached take-profit, stop-loss or trailing stop
-    /// stays active and fires again once the market trades.
+    /// The market accepted no new spot orders, so the trigger's order was not
+    /// placed. A stop-loss, take-profit or trailing stop stays active as for
+    /// `TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY`.
     TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY = 54i32,
     /// The child order would have exceeded an account risk limit.
     TRIGGER_FAILURE_REASON_RISK_LIMIT = 55i32,
     /// The market refused a child order in halted, cancel-only or reduce-only
     /// trading. This refusal ends a TWAP as failed. A POV that receives it
-    /// stays running and can resume sending slices before its deadline.
+    /// stays running and can resume sending slices before its deadline. A
+    /// stop-loss, take-profit or trailing stop stays active as for
+    /// `TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY`.
     TRIGGER_FAILURE_REASON_MARKET_HALTED = 56i32,
     /// The account associated with the trigger was not recognized.
     TRIGGER_FAILURE_REASON_ACCOUNT_UNKNOWN = 57i32,
@@ -1211,7 +1224,8 @@ pub enum TriggerFailureReason {
     /// ended. Each level can be raised up to its planned quantity, never above
     /// it.
     TRIGGER_FAILURE_REASON_CHILD_QTY_RAISE_NOT_ALLOWED = 81i32,
-    /// The account had too many filled orders whose settlement had not completed.
+    /// Settlement of recent fills was behind, for this account or for the
+    /// exchange.
     TRIGGER_FAILURE_REASON_SETTLEMENT_BACKLOGGED = 84i32,
     /// The order carried more attached legs than allowed.
     TRIGGER_FAILURE_REASON_ATTACHED_LEGS_EXCEEDED = 86i32,
@@ -1234,7 +1248,7 @@ pub enum TriggerFailureReason {
     TRIGGER_FAILURE_REASON_CHILD_ORDER_INCONSISTENT = 94i32,
     /// The trigger watches the index price and the market has no index price.
     TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE = 99i32,
-    /// The account's cancel-all, or its dead-man switch, with triggers included
+    /// A cancel-all, or a dead-man switch, with triggers included
     /// was stopping the trigger, so the fire placed no order; the trigger then
     /// ends canceled with reason TRIGGER_CANCEL_REASON_CANCEL_ALL. Only on
     /// EVENT_FIRE_REFUSED.
@@ -1358,20 +1372,27 @@ pub enum TriggerFailureReason {
     TRIGGER_FAILURE_REASON_INSUFFICIENT_MARGIN = 355i32,
     /// The account has borrowed, and a price needed to check the child order's
     /// margin was not available or not current. Reported as a fire refusal
-    /// (EVENT_FIRE_REFUSED): the trigger stays active and fires again shortly.
+    /// (EVENT_FIRE_REFUSED): the trigger stays active and retries when eligible.
     TRIGGER_FAILURE_REASON_INDEX_PRICE_STALE = 356i32,
     /// The account has borrowed or lends in a lending pool whose current state
     /// could not be read, so the child order's margin could not be checked.
     /// Reported as a fire refusal (EVENT_FIRE_REFUSED): the trigger stays active
-    /// and fires again shortly.
+    /// and retries when eligible.
     TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE = 357i32,
     /// The account was being liquidated when the trigger fired, so its order was
     /// not placed. The trigger ended and its reserved funds were released.
     TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING = 359i32,
     /// The account has borrowed, and its balance could not be confirmed, so the
     /// child order's margin could not be checked. Reported as a fire refusal
-    /// (EVENT_FIRE_REFUSED): the trigger stays active and fires again shortly.
+    /// (EVENT_FIRE_REFUSED): the trigger stays active and retries when eligible.
     TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE = 360i32,
+    /// The market price is too far from the index price, so the order was not sent. The trigger stays active and will try again.
+    /// Only reported when a trigger tries to send its order.
+    TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS = 339i32,
+    /// Not enough margin to execute this trigger now. It stays active and will try again.
+    /// If a wide slippage limit makes a stop wait near maintenance margin, a tighter limit or more margin can let it fire.
+    /// Only reported when a trigger tries to send its order.
+    TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT = 362i32,
 }
 impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -1698,6 +1719,12 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const CapitalViewUnavailable: Self = Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExitPriceOutOfBounds: Self = Self::TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExitMarginInsufficient: Self = Self::TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT;
 }
 impl ::core::default::Default for TriggerFailureReason {
     fn default() -> Self {
@@ -2288,6 +2315,16 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE,
                 )
             }
+            339i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS,
+                )
+            }
+            362i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -2611,6 +2648,12 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             }
             Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE => {
                 "TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE"
+            }
+            Self::TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS => {
+                "TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS"
+            }
+            Self::TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT => {
+                "TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT"
             }
         }
     }
@@ -3116,6 +3159,16 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE,
                 )
             }
+            "TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -3229,6 +3282,8 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_LENDING_POOL_UNAVAILABLE,
             Self::TRIGGER_FAILURE_REASON_ACCOUNT_LIQUIDATING,
             Self::TRIGGER_FAILURE_REASON_CAPITAL_VIEW_UNAVAILABLE,
+            Self::TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS,
+            Self::TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT,
         ]
     }
 }
@@ -7412,7 +7467,10 @@ pub mod ladder_trigger {
 /// While the pair is halted, cancel-only, reduce-only or post-only, or in an
 /// auction call, the POV sends no slices and its duration keeps running. It
 /// resumes when the pair returns to continuous trading before its duration
-/// ends. If its duration ends before its quantity fills, the POV is canceled
+/// ends. A slice that the pair refuses because it closed while the slice was on
+/// its way counts as one that filled nothing: the POV sends the next one only
+/// after new eligible volume, for the whole quantity it is behind. If its
+/// duration ends before its quantity fills, the POV is canceled
 /// with TRIGGER_CANCEL_REASON_EXPIRED and its remaining reserve is released.
 /// Disabling the pair ends the POV with TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV.
 /// If the exchange stops the market to protect its integrity, the POV ends
@@ -8438,7 +8496,8 @@ pub mod trigger_intent {
     pub use super::__buffa::view::oneof::trigger_intent::Strategy as StrategyView;
 }
 /// CreateTriggerRequest submits one standalone trigger intent for admission.
-/// A create sent but not confirmed in time fails with
+/// A create sent but not confirmed in time, or whose answer could not be
+/// read, fails with
 /// TRIGGER_CREATE_OUTCOME_UNKNOWN: the trigger may have been created, so find
 /// it with the ListTriggers client_trigger_id filter before retrying.
 /// UNAVAILABLE means
@@ -9395,7 +9454,8 @@ pub const __OCO_INTENT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa:
 /// the last price has already reached is rejected with
 /// TRIGGER_WOULD_TRIGGER_IMMEDIATELY on both legs, after the create is
 /// acknowledged: read the legs for their status. A create sent but not
-/// confirmed in time fails with TRIGGER_CREATE_OUTCOME_UNKNOWN: the OCO may
+/// confirmed in time, or whose answer could not be read, fails with
+/// TRIGGER_CREATE_OUTCOME_UNKNOWN: the OCO may
 /// have been created, so list the triggers with its client_list_id
 /// (ListTriggers client_list_id) before retrying.
 #[derive(Clone, PartialEq, Default)]
@@ -12634,7 +12694,9 @@ pub struct CancelTriggerRequest {
     /// The result lists the trigger as ENDS, and for a standalone OCO's leg
     /// the other leg and the OCO, which end with it; each order of the
     /// trigger's resting on the book, which the cancel cancels, as CANCELED (a
-    /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); and per
+    /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); as
+    /// ENDS_BELOW_MINIMUM the exits of a ladder's level that filled too little
+    /// for them; and per
     /// asset what the free balance gets back once the cancel applies, if
     /// nothing fills before. The checks the trading pair makes of a trigger
     /// are not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger
@@ -15755,10 +15817,9 @@ pub struct PauseTriggerRequest {
     /// get, the trade action's included, is reported in `dry_run_result` with
     /// the same code. The checks the trading pair makes of a trigger are not
     /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
-    /// flight, a pause or change made just before, or a trigger price the last
-    /// trade has already crossed, which the submit refuses with
-    /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
-    /// submit. Read the trigger's status for its current state.
+    /// flight, or a pause or change made just before, can still refuse the
+    /// submit. A pause is never refused because the market has crossed the
+    /// trigger price. Read the trigger's status for its current state.
     ///
     /// Field 3: `dry_run`
     #[serde(
@@ -16231,10 +16292,11 @@ pub struct ResumeTriggerRequest {
     /// get, the trade action's included, is reported in `dry_run_result` with
     /// the same code. The checks the trading pair makes of a trigger are not
     /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
-    /// flight, a pause or change made just before, or a trigger price the last
-    /// trade has already crossed, which the submit refuses with
-    /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
-    /// submit. Read the trigger's status for its current state.
+    /// flight, or a pause or change made just before, can still refuse the
+    /// submit. A resume is not refused because the market has crossed the
+    /// trigger price: the trigger then places its order at once. Compare
+    /// `trigger_price_ticks` of the result's `RESUMED` entry with the current
+    /// price before resuming. Read the trigger's status for its current state.
     ///
     /// Field 4: `dry_run`
     #[serde(
@@ -18463,8 +18525,10 @@ pub struct Trigger {
     /// Per-trigger state version: 1 for the trigger's first state, then higher
     /// for every later published state change, whether a request or the market
     /// caused it. A higher version is always newer, and two copies of a trigger
-    /// with the same version show the same state. GetTrigger, ListTriggers and
-    /// realtime trigger updates carry the same version for the same state. List
+    /// with the same version show the same state, except hold, which can change
+    /// between two versions: take it from your latest read, whatever that read's
+    /// version. GetTrigger, ListTriggers and realtime trigger updates carry the
+    /// same version for the same state. List
     /// results can briefly lag realtime updates, and after a reconnect or a
     /// service recovery a realtime update can repeat an earlier state, so keep
     /// the copy of each trigger with the highest version and ignore any copy
@@ -18477,6 +18541,36 @@ pub struct Trigger {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub version: u32,
+    /// What the trigger holds of the trading balance at the time of the read.
+    /// GetTrigger and ListTriggers set it while the trigger is live. It is
+    /// absent once the trigger ended, and in realtime trigger updates, where
+    /// absent means not reported, not zero. Triggers that protect one position
+    /// share one hold: the two triggers of an OCO, which carry the same
+    /// order_list_id, and the triggers attached to one order, which carry the
+    /// same parent_order_id. Each shows the whole amount, so count it once per
+    /// order_list_id or parent_order_id.
+    ///
+    /// Field 67: `hold`
+    #[serde(
+        rename = "hold",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub hold: ::buffa::MessageField<TriggerHold>,
+    /// Why the latest fire was refused while the trigger stays live. The status
+    /// does not change just because a fire was refused. A ladder shows the last
+    /// refused level's reason while its other levels keep working. Cleared by
+    /// the next accepted fire, including an accepted level, or when the trigger ends.
+    ///
+    /// Field 68: `fire_refusal_reason`
+    #[serde(
+        rename = "fireRefusalReason",
+        alias = "fire_refusal_reason",
+        with = "::buffa::json_helpers::opt_enum",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub fire_refusal_reason: ::core::option::Option<
+        ::buffa::EnumValue<TriggerFailureReason>,
+    >,
     #[serde(flatten)]
     pub terminal_reason: ::core::option::Option<__buffa::oneof::trigger::TerminalReason>,
     #[serde(flatten)]
@@ -18506,6 +18600,8 @@ impl ::core::fmt::Debug for Trigger {
             .field("armed_at", &self.armed_at)
             .field("completed_at", &self.completed_at)
             .field("version", &self.version)
+            .field("hold", &self.hold)
+            .field("fire_refusal_reason", &self.fire_refusal_reason)
             .field("terminal_reason", &self.terminal_reason)
             .field("configuration", &self.configuration)
             .field("runtime_details", &self.runtime_details)
@@ -18532,6 +18628,16 @@ impl Trigger {
     ///Sets [`Self::order_list_id`] to `Some(value)`, consuming and returning `self`.
     pub fn with_order_list_id(mut self, value: u64) -> Self {
         self.order_list_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::fire_refusal_reason`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_fire_refusal_reason(
+        mut self,
+        value: impl Into<::buffa::EnumValue<TriggerFailureReason>>,
+    ) -> Self {
+        self.fire_refusal_reason = Some(value.into());
         self
     }
 }
@@ -18687,6 +18793,17 @@ impl ::buffa::Message for Trigger {
             size
                 += 2u32
                     + ::buffa::types::string_encoded_len(&self.client_list_id) as u32;
+        }
+        if self.hold.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.hold.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if let Some(ref v) = self.fire_refusal_reason {
+            size += 2u32 + ::buffa::types::int32_encoded_len(v.to_i32()) as u32;
         }
         if let ::core::option::Option::Some(ref v) = self.runtime_details {
             match v {
@@ -18856,6 +18973,13 @@ impl ::buffa::Message for Trigger {
         }
         if !self.client_list_id.is_empty() {
             ::buffa::types::put_string_field(66u32, &self.client_list_id, buf);
+        }
+        if self.hold.is_set() {
+            ::buffa::types::put_len_delimited_header(67u32, __cache.consume_next(), buf);
+            self.hold.write_to(__cache, buf);
+        }
+        if let Some(ref v) = self.fire_refusal_reason {
+            ::buffa::types::put_int32_field(68u32, v.to_i32(), buf);
         }
         if let ::core::option::Option::Some(ref v) = self.runtime_details {
             match v {
@@ -19176,6 +19300,26 @@ impl ::buffa::Message for Trigger {
                 )?;
                 ::buffa::types::merge_string(&mut self.client_list_id, buf)?;
             }
+            67u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.hold.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            68u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.fire_refusal_reason = ::core::option::Option::Some(
+                    ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                );
+            }
             100u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
@@ -19304,6 +19448,8 @@ impl ::buffa::Message for Trigger {
         self.completed_at = ::buffa::MessageField::none();
         self.version = 0u32;
         self.client_list_id.clear();
+        self.hold = ::buffa::MessageField::none();
+        self.fire_refusal_reason = ::core::option::Option::None;
         self.runtime_details = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
@@ -19370,6 +19516,12 @@ impl<'de> serde::Deserialize<'de> for Trigger {
                     ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
                 > = None;
                 let mut __f_version: ::core::option::Option<u32> = None;
+                let mut __f_hold: ::core::option::Option<
+                    ::buffa::MessageField<TriggerHold>,
+                > = None;
+                let mut __f_fire_refusal_reason: ::core::option::Option<
+                    ::core::option::Option<::buffa::EnumValue<TriggerFailureReason>>,
+                > = None;
                 let mut __oneof_terminal_reason: ::core::option::Option<
                     __buffa::oneof::trigger::TerminalReason,
                 > = None;
@@ -19623,6 +19775,33 @@ impl<'de> serde::Deserialize<'de> for Trigger {
                                         d: D,
                                     ) -> ::core::result::Result<u32, D::Error> {
                                         ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "hold" => {
+                            __f_hold = Some(
+                                map.next_value::<::buffa::MessageField<TriggerHold>>()?,
+                            );
+                        }
+                        "fireRefusalReason" | "fire_refusal_reason" => {
+                            __f_fire_refusal_reason = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<
+                                        ::buffa::EnumValue<TriggerFailureReason>,
+                                    >;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<
+                                            ::buffa::EnumValue<TriggerFailureReason>,
+                                        >,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_enum::deserialize(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -19970,6 +20149,12 @@ impl<'de> serde::Deserialize<'de> for Trigger {
                 if let ::core::option::Option::Some(v) = __f_version {
                     __r.version = v;
                 }
+                if let ::core::option::Option::Some(v) = __f_hold {
+                    __r.hold = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_fire_refusal_reason {
+                    __r.fire_refusal_reason = v;
+                }
                 __r.terminal_reason = __oneof_terminal_reason;
                 __r.configuration = __oneof_configuration;
                 __r.runtime_details = __oneof_runtime_details;
@@ -20015,6 +20200,175 @@ pub mod trigger {
     #[doc(inline)]
     pub use super::__buffa::view::oneof::trigger::RuntimeDetails as RuntimeDetailsView;
 }
+/// TriggerHold is the part of the account's reserved trading balance that a
+/// trigger holds itself.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct TriggerHold {
+    /// Held asset: the pair's base asset for a SELL trigger, its quote asset for
+    /// a BUY trigger.
+    ///
+    /// Field 1: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Amount held, at fixed 18-decimal scale, fees included where the hold
+    /// covers them. Zero for a TWAP or a ladder, and for the SELL triggers
+    /// attached to a BUY order until its first fill settles. The BUY triggers
+    /// attached to a SELL order can hold part of their cost before it fills. It
+    /// leaves out what the orders the trigger placed hold. So the triggers of an
+    /// OCO, or those attached to one order, can show zero while the exit order
+    /// one of them placed is working, because that order holds the funds.
+    ///
+    /// Field 2: `amount`
+    #[serde(
+        rename = "amount",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub amount: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for TriggerHold {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("TriggerHold")
+            .field("asset_id", &self.asset_id)
+            .field("amount", &self.amount)
+            .finish()
+    }
+}
+impl TriggerHold {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.TriggerHold";
+}
+::buffa::impl_default_instance!(TriggerHold);
+impl ::buffa::MessageName for TriggerHold {
+    const PACKAGE: &'static str = "triggers.v1";
+    const NAME: &'static str = "TriggerHold";
+    const FULL_NAME: &'static str = "triggers.v1.TriggerHold";
+    const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.TriggerHold";
+}
+impl ::buffa::Message for TriggerHold {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        if self.amount.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.amount.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+        }
+        if self.amount.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.amount.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.amount.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.asset_id = 0u32;
+        self.amount = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for TriggerHold {
+    const PROTO_FQN: &'static str = "triggers.v1.TriggerHold";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for TriggerHold {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __TRIGGER_HOLD_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/triggers.v1.TriggerHold",
+    to_json: ::buffa::type_registry::any_to_json::<TriggerHold>,
+    from_json: ::buffa::type_registry::any_from_json::<TriggerHold>,
+    is_wkt: false,
+};
 #[allow(
     non_camel_case_types,
     dead_code,
@@ -25407,7 +25761,10 @@ pub mod __buffa {
         /// While the pair is halted, cancel-only, reduce-only or post-only, or in an
         /// auction call, the POV sends no slices and its duration keeps running. It
         /// resumes when the pair returns to continuous trading before its duration
-        /// ends. If its duration ends before its quantity fills, the POV is canceled
+        /// ends. A slice that the pair refuses because it closed while the slice was on
+        /// its way counts as one that filled nothing: the POV sends the next one only
+        /// after new eligible volume, for the whole quantity it is behind. If its
+        /// duration ends before its quantity fills, the POV is canceled
         /// with TRIGGER_CANCEL_REASON_EXPIRED and its remaining reserve is released.
         /// Disabling the pair ends the POV with TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV.
         /// If the exchange stops the market to protect its integrity, the POV ends
@@ -26699,7 +27056,8 @@ pub mod __buffa {
             }
         }
         /// CreateTriggerRequest submits one standalone trigger intent for admission.
-        /// A create sent but not confirmed in time fails with
+        /// A create sent but not confirmed in time, or whose answer could not be
+        /// read, fails with
         /// TRIGGER_CREATE_OUTCOME_UNKNOWN: the trigger may have been created, so find
         /// it with the ListTriggers client_trigger_id filter before retrying.
         /// UNAVAILABLE means
@@ -28492,7 +28850,8 @@ pub mod __buffa {
         /// the last price has already reached is rejected with
         /// TRIGGER_WOULD_TRIGGER_IMMEDIATELY on both legs, after the create is
         /// acknowledged: read the legs for their status. A create sent but not
-        /// confirmed in time fails with TRIGGER_CREATE_OUTCOME_UNKNOWN: the OCO may
+        /// confirmed in time, or whose answer could not be read, fails with
+        /// TRIGGER_CREATE_OUTCOME_UNKNOWN: the OCO may
         /// have been created, so list the triggers with its client_list_id
         /// (ListTriggers client_list_id) before retrying.
         #[derive(Clone, Debug, Default)]
@@ -33661,7 +34020,9 @@ pub mod __buffa {
             /// The result lists the trigger as ENDS, and for a standalone OCO's leg
             /// the other leg and the OCO, which end with it; each order of the
             /// trigger's resting on the book, which the cancel cancels, as CANCELED (a
-            /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); and per
+            /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); as
+            /// ENDS_BELOW_MINIMUM the exits of a ladder's level that filled too little
+            /// for them; and per
             /// asset what the free balance gets back once the cancel applies, if
             /// nothing fills before. The checks the trading pair makes of a trigger
             /// are not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger
@@ -33961,7 +34322,9 @@ pub mod __buffa {
             /// The result lists the trigger as ENDS, and for a standalone OCO's leg
             /// the other leg and the OCO, which end with it; each order of the
             /// trigger's resting on the book, which the cancel cancels, as CANCELED (a
-            /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); and per
+            /// ladder's levels, a TWAP's LIMIT slice, a leg's LIMIT exit); as
+            /// ENDS_BELOW_MINIMUM the exits of a ladder's level that filled too little
+            /// for them; and per
             /// asset what the free balance gets back once the cancel applies, if
             /// nothing fills before. The checks the trading pair makes of a trigger
             /// are not evaluated (its TRIGGER_STATE check is NOT_CHECKED): a trigger
@@ -38098,10 +38461,9 @@ pub mod __buffa {
             /// get, the trade action's included, is reported in `dry_run_result` with
             /// the same code. The checks the trading pair makes of a trigger are not
             /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
-            /// flight, a pause or change made just before, or a trigger price the last
-            /// trade has already crossed, which the submit refuses with
-            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
-            /// submit. Read the trigger's status for its current state.
+            /// flight, or a pause or change made just before, can still refuse the
+            /// submit. A pause is never refused because the market has crossed the
+            /// trigger price. Read the trigger's status for its current state.
             ///
             /// Field 3: `dry_run`
             pub dry_run: bool,
@@ -38394,10 +38756,9 @@ pub mod __buffa {
             /// get, the trade action's included, is reported in `dry_run_result` with
             /// the same code. The checks the trading pair makes of a trigger are not
             /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
-            /// flight, a pause or change made just before, or a trigger price the last
-            /// trade has already crossed, which the submit refuses with
-            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
-            /// submit. Read the trigger's status for its current state.
+            /// flight, or a pause or change made just before, can still refuse the
+            /// submit. A pause is never refused because the market has crossed the
+            /// trigger price. Read the trigger's status for its current state.
             ///
             /// Field 3: `dry_run`
             #[must_use]
@@ -38965,10 +39326,11 @@ pub mod __buffa {
             /// get, the trade action's included, is reported in `dry_run_result` with
             /// the same code. The checks the trading pair makes of a trigger are not
             /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
-            /// flight, a pause or change made just before, or a trigger price the last
-            /// trade has already crossed, which the submit refuses with
-            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
-            /// submit. Read the trigger's status for its current state.
+            /// flight, or a pause or change made just before, can still refuse the
+            /// submit. A resume is not refused because the market has crossed the
+            /// trigger price: the trigger then places its order at once. Compare
+            /// `trigger_price_ticks` of the result's `RESUMED` entry with the current
+            /// price before resuming. Read the trigger's status for its current state.
             ///
             /// Field 4: `dry_run`
             pub dry_run: bool,
@@ -39298,10 +39660,11 @@ pub mod __buffa {
             /// get, the trade action's included, is reported in `dry_run_result` with
             /// the same code. The checks the trading pair makes of a trigger are not
             /// evaluated (its TRIGGER_STATE check is NOT_CHECKED): a fire already in
-            /// flight, a pause or change made just before, or a trigger price the last
-            /// trade has already crossed, which the submit refuses with
-            /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY, can still refuse the
-            /// submit. Read the trigger's status for its current state.
+            /// flight, or a pause or change made just before, can still refuse the
+            /// submit. A resume is not refused because the market has crossed the
+            /// trigger price: the trigger then places its order at once. Compare
+            /// `trigger_price_ticks` of the result's `RESUMED` entry with the current
+            /// price before resuming. Read the trigger's status for its current state.
             ///
             /// Field 4: `dry_run`
             #[must_use]
@@ -42694,8 +43057,10 @@ pub mod __buffa {
             /// Per-trigger state version: 1 for the trigger's first state, then higher
             /// for every later published state change, whether a request or the market
             /// caused it. A higher version is always newer, and two copies of a trigger
-            /// with the same version show the same state. GetTrigger, ListTriggers and
-            /// realtime trigger updates carry the same version for the same state. List
+            /// with the same version show the same state, except hold, which can change
+            /// between two versions: take it from your latest read, whatever that read's
+            /// version. GetTrigger, ListTriggers and realtime trigger updates carry the
+            /// same version for the same state. List
             /// results can briefly lag realtime updates, and after a reconnect or a
             /// service recovery a realtime update can repeat an earlier state, so keep
             /// the copy of each trigger with the highest version and ignore any copy
@@ -42703,6 +43068,28 @@ pub mod __buffa {
             ///
             /// Field 65: `version`
             pub version: u32,
+            /// What the trigger holds of the trading balance at the time of the read.
+            /// GetTrigger and ListTriggers set it while the trigger is live. It is
+            /// absent once the trigger ended, and in realtime trigger updates, where
+            /// absent means not reported, not zero. Triggers that protect one position
+            /// share one hold: the two triggers of an OCO, which carry the same
+            /// order_list_id, and the triggers attached to one order, which carry the
+            /// same parent_order_id. Each shows the whole amount, so count it once per
+            /// order_list_id or parent_order_id.
+            ///
+            /// Field 67: `hold`
+            pub hold: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TriggerHoldView<'a>,
+            >,
+            /// Why the latest fire was refused while the trigger stays live. The status
+            /// does not change just because a fire was refused. A ladder shows the last
+            /// refused level's reason while its other levels keep working. Cleared by
+            /// the next accepted fire, including an accepted level, or when the trigger ends.
+            ///
+            /// Field 68: `fire_refusal_reason`
+            pub fire_refusal_reason: ::core::option::Option<
+                ::buffa::EnumValue<super::super::TriggerFailureReason>,
+            >,
             pub terminal_reason: ::core::option::Option<
                 super::super::__buffa::view::oneof::trigger::TerminalReason,
             >,
@@ -42938,6 +43325,42 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Varint,
                         )?;
                         view.version = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    67u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.hold.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.hold = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TriggerHoldView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    68u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.fire_refusal_reason = Some(
+                            ::buffa::EnumValue::from(
+                                ::buffa::types::decode_int32(&mut cur)?,
+                            ),
+                        );
                     }
                     7u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -43342,6 +43765,15 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     version: self.version,
+                    hold: match self.hold.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TriggerHold,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    fire_refusal_reason: self.fire_refusal_reason,
                     terminal_reason: self
                         .terminal_reason
                         .as_ref()
@@ -43644,6 +44076,17 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.client_list_id)
                                 as u32;
                 }
+                if self.hold.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.hold.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if let Some(ref v) = self.fire_refusal_reason {
+                    size += 2u32 + ::buffa::types::int32_encoded_len(v.to_i32()) as u32;
+                }
                 if let ::core::option::Option::Some(ref v) = self.runtime_details {
                     match v {
                         super::super::__buffa::view::oneof::trigger::RuntimeDetails::Stop(
@@ -43858,6 +44301,17 @@ pub mod __buffa {
                 if !self.client_list_id.is_empty() {
                     ::buffa::types::put_string_field(66u32, &self.client_list_id, buf);
                 }
+                if self.hold.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        67u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.hold.write_to(__cache, buf);
+                }
+                if let Some(ref v) = self.fire_refusal_reason {
+                    ::buffa::types::put_int32_field(68u32, v.to_i32(), buf);
+                }
                 if let ::core::option::Option::Some(ref v) = self.runtime_details {
                     match v {
                         super::super::__buffa::view::oneof::trigger::RuntimeDetails::Stop(
@@ -44036,6 +44490,14 @@ pub mod __buffa {
                             "version",
                             &::buffa::json_helpers::ProtoJson(&self.version),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.hold.as_option() {
+                        __map.serialize_entry("hold", __v)?;
+                    }
+                }
+                if let ::core::option::Option::Some(ref __v) = self.fire_refusal_reason {
+                    __map.serialize_entry("fireRefusalReason", __v)?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.terminal_reason {
                     match __ov {
@@ -44357,8 +44819,10 @@ pub mod __buffa {
             /// Per-trigger state version: 1 for the trigger's first state, then higher
             /// for every later published state change, whether a request or the market
             /// caused it. A higher version is always newer, and two copies of a trigger
-            /// with the same version show the same state. GetTrigger, ListTriggers and
-            /// realtime trigger updates carry the same version for the same state. List
+            /// with the same version show the same state, except hold, which can change
+            /// between two versions: take it from your latest read, whatever that read's
+            /// version. GetTrigger, ListTriggers and realtime trigger updates carry the
+            /// same version for the same state. List
             /// results can briefly lag realtime updates, and after a reconnect or a
             /// service recovery a realtime update can repeat an earlier state, so keep
             /// the copy of each trigger with the highest version and ignore any copy
@@ -44368,6 +44832,38 @@ pub mod __buffa {
             #[must_use]
             pub fn version(&self) -> u32 {
                 self.0.reborrow().version
+            }
+            /// What the trigger holds of the trading balance at the time of the read.
+            /// GetTrigger and ListTriggers set it while the trigger is live. It is
+            /// absent once the trigger ended, and in realtime trigger updates, where
+            /// absent means not reported, not zero. Triggers that protect one position
+            /// share one hold: the two triggers of an OCO, which carry the same
+            /// order_list_id, and the triggers attached to one order, which carry the
+            /// same parent_order_id. Each shows the whole amount, so count it once per
+            /// order_list_id or parent_order_id.
+            ///
+            /// Field 67: `hold`
+            #[must_use]
+            pub fn hold(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TriggerHoldView<'_>,
+            > {
+                &self.0.reborrow().hold
+            }
+            /// Why the latest fire was refused while the trigger stays live. The status
+            /// does not change just because a fire was refused. A ladder shows the last
+            /// refused level's reason while its other levels keep working. Cleared by
+            /// the next accepted fire, including an accepted level, or when the trigger ends.
+            ///
+            /// Field 68: `fire_refusal_reason`
+            #[must_use]
+            pub fn fire_refusal_reason(
+                &self,
+            ) -> ::core::option::Option<
+                ::buffa::EnumValue<super::super::TriggerFailureReason>,
+            > {
+                self.0.reborrow().fire_refusal_reason
             }
             /// Oneof `terminal_reason`.
             #[must_use]
@@ -44420,6 +44916,366 @@ pub mod __buffa {
             type ViewHandle = TriggerOwnedView;
         }
         impl ::serde::Serialize for TriggerOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// TriggerHold is the part of the account's reserved trading balance that a
+        /// trigger holds itself.
+        #[derive(Clone, Debug, Default)]
+        pub struct TriggerHoldView<'a> {
+            /// Held asset: the pair's base asset for a SELL trigger, its quote asset for
+            /// a BUY trigger.
+            ///
+            /// Field 1: `asset_id`
+            pub asset_id: u32,
+            /// Amount held, at fixed 18-decimal scale, fees included where the hold
+            /// covers them. Zero for a TWAP or a ladder, and for the SELL triggers
+            /// attached to a BUY order until its first fill settles. The BUY triggers
+            /// attached to a SELL order can hold part of their cost before it fills. It
+            /// leaves out what the orders the trigger placed hold. So the triggers of an
+            /// OCO, or those attached to one order, can show zero while the exit order
+            /// one of them placed is working, because that order holds the funds.
+            ///
+            /// Field 2: `amount`
+            pub amount: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for TriggerHoldView<'a> {
+            type Owned = super::super::TriggerHold;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.amount.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.amount = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::TriggerHold,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::TriggerHold,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::TriggerHold {
+                    asset_id: self.asset_id,
+                    amount: match self.amount.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for TriggerHoldView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                if self.amount.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.amount.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+                }
+                if self.amount.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.amount.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for TriggerHoldView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.amount.as_option() {
+                        __map.serialize_entry("amount", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for TriggerHoldView<'a> {
+            const PACKAGE: &'static str = "triggers.v1";
+            const NAME: &'static str = "TriggerHold";
+            const FULL_NAME: &'static str = "triggers.v1.TriggerHold";
+            const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.TriggerHold";
+        }
+        ::buffa::impl_default_view_instance!(TriggerHoldView);
+        ::buffa::impl_view_reborrow!(TriggerHoldView);
+        /** Self-contained, `'static` owned view of a `TriggerHold` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`TriggerHoldView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`TriggerHoldView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct TriggerHoldOwnedView(::buffa::OwnedView<TriggerHoldView<'static>>);
+        impl TriggerHoldOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TriggerHoldOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TriggerHoldOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::TriggerHold,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TriggerHoldOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`TriggerHoldView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &TriggerHoldView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::TriggerHold,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Held asset: the pair's base asset for a SELL trigger, its quote asset for
+            /// a BUY trigger.
+            ///
+            /// Field 1: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Amount held, at fixed 18-decimal scale, fees included where the hold
+            /// covers them. Zero for a TWAP or a ladder, and for the SELL triggers
+            /// attached to a BUY order until its first fill settles. The BUY triggers
+            /// attached to a SELL order can hold part of their cost before it fills. It
+            /// leaves out what the orders the trigger placed hold. So the triggers of an
+            /// OCO, or those attached to one order, can show zero while the exit order
+            /// one of them placed is working, because that order holds the funds.
+            ///
+            /// Field 2: `amount`
+            #[must_use]
+            pub fn amount(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().amount
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<TriggerHoldView<'static>>>
+        for TriggerHoldOwnedView {
+            fn from(inner: ::buffa::OwnedView<TriggerHoldView<'static>>) -> Self {
+                TriggerHoldOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<TriggerHoldOwnedView>
+        for ::buffa::OwnedView<TriggerHoldView<'static>> {
+            fn from(wrapper: TriggerHoldOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<TriggerHoldView<'static>>>
+        for TriggerHoldOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<TriggerHoldView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::TriggerHold {
+            type View<'a> = TriggerHoldView<'a>;
+            type ViewHandle = TriggerHoldOwnedView;
+        }
+        impl ::serde::Serialize for TriggerHoldOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -45516,6 +46372,7 @@ pub mod __buffa {
         reg.register_json_any(super::__LADDER_DETAILS_JSON_ANY);
         reg.register_json_any(super::__POV_DETAILS_JSON_ANY);
         reg.register_json_any(super::__TRIGGER_JSON_ANY);
+        reg.register_json_any(super::__TRIGGER_HOLD_JSON_ANY);
     }
 }
 #[doc(inline)]
@@ -45718,5 +46575,9 @@ pub use self::__buffa::view::PovDetailsOwnedView;
 pub use self::__buffa::view::TriggerView;
 #[doc(inline)]
 pub use self::__buffa::view::TriggerOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::TriggerHoldView;
+#[doc(inline)]
+pub use self::__buffa::view::TriggerHoldOwnedView;
 #[doc(inline)]
 pub use self::__buffa::register_types;

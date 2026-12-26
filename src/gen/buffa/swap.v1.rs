@@ -911,6 +911,14 @@ pub enum ErrorCode {
     /// instead, which is priced against the market's own minimum and answers
     /// AMOUNT_OUT_OF_RANGE with limits when the amount is outside them.
     SLICE_COUNT_EXCEEDS_DEPTH = 22i32,
+    /// The request's time limit passed before the Swap was placed. The limit is
+    /// X-API-TIMESTAMP plus X-API-RECV-WINDOW (5000 ms by default) plus 1 ms when
+    /// you send a timestamp, or your own timeout, with or without one. This
+    /// attempt created and reserved nothing. An earlier attempt with the same
+    /// idempotency_key may have created the Swap: send CreateSwap again with the
+    /// same body and idempotency_key, and a fresh timestamp if you sent one. It
+    /// returns that Swap if one exists. Never use a new key.
+    REQUEST_DEADLINE_EXCEEDED = 23i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -982,6 +990,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::SLICE_COUNT_EXCEEDS_DEPTH`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SliceCountExceedsDepth: Self = Self::SLICE_COUNT_EXCEEDS_DEPTH;
+    ///Idiomatic alias for [`Self::REQUEST_DEADLINE_EXCEEDED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestDeadlineExceeded: Self = Self::REQUEST_DEADLINE_EXCEEDED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -1106,6 +1117,7 @@ impl ::buffa::Enumeration for ErrorCode {
             20i32 => ::core::option::Option::Some(Self::INTERNAL_ERROR),
             21i32 => ::core::option::Option::Some(Self::IDEMPOTENCY_KEY_RESERVED),
             22i32 => ::core::option::Option::Some(Self::SLICE_COUNT_EXCEEDS_DEPTH),
+            23i32 => ::core::option::Option::Some(Self::REQUEST_DEADLINE_EXCEEDED),
             _ => ::core::option::Option::None,
         }
     }
@@ -1143,6 +1155,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::INTERNAL_ERROR => "INTERNAL_ERROR",
             Self::IDEMPOTENCY_KEY_RESERVED => "IDEMPOTENCY_KEY_RESERVED",
             Self::SLICE_COUNT_EXCEEDS_DEPTH => "SLICE_COUNT_EXCEEDS_DEPTH",
+            Self::REQUEST_DEADLINE_EXCEEDED => "REQUEST_DEADLINE_EXCEEDED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1202,6 +1215,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "SLICE_COUNT_EXCEEDS_DEPTH" => {
                 ::core::option::Option::Some(Self::SLICE_COUNT_EXCEEDS_DEPTH)
             }
+            "REQUEST_DEADLINE_EXCEEDED" => {
+                ::core::option::Option::Some(Self::REQUEST_DEADLINE_EXCEEDED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -1230,6 +1246,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::INTERNAL_ERROR,
             Self::IDEMPOTENCY_KEY_RESERVED,
             Self::SLICE_COUNT_EXCEEDS_DEPTH,
+            Self::REQUEST_DEADLINE_EXCEEDED,
         ]
     }
 }

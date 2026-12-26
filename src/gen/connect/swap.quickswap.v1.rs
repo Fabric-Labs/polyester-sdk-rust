@@ -127,10 +127,12 @@ pub const QUICK_SWAP_SERVICE_GET_QUICK_SWAP_SPEC: ::connectrpc::Spec = ::connect
 /// rotate and revoke keys with QuickSwapBrokerService, and a key may rotate
 /// itself.
 /// Poll GetQuickSwap at most once every 5 seconds per non-terminal QuickSwap.
-/// If the QuickSwap has a deposit address, keep reading until address_retires_at
-/// has passed, even when is_terminal is true. Compare version and updated_at to
-/// detect changes. EXPIRED can become HELD if a dropped or replaced deposit
-/// confirms after all. See QuickSwap.is_terminal for other possible changes.
+/// If the QuickSwap has a deposit address, keep reading until address_state
+/// is RETIRED, even when is_terminal is true. Read it again whenever the end
+/// user reports another deposit, even after retirement. Compare version and
+/// updated_at to detect changes. EXPIRED can become HELD if a dropped or
+/// replaced deposit confirms after all. See QuickSwap.is_terminal for other
+/// possible changes.
 /// REST errors are application/problem+json (see ErrorDetail) with these HTTP
 /// statuses: 400 for INVALID_ARGUMENT and FAILED_PRECONDITION, 401 for
 /// UNAUTHENTICATED, 403 for PERMISSION_DENIED, 404 for NOT_FOUND, 409 for
@@ -8186,8 +8188,8 @@ pub trait QuickSwapReferralService: Send + Sync + 'static {
     > + Send;
     /// GetReferredQuickSwap returns one QuickSwap the caller referred.
     /// The QuickSwap can be in progress or done. Its breakdown shows the fee
-    /// and commission rates, every commission credit and the commission's
-    /// current US dollar value.
+    /// and commission rates, up to 100 credits (oldest first) and
+    /// the current US dollar value of the full commission when available.
     /// Errors:
     /// - NOT_FOUND: REFERRAL_PARTNER_NOT_FOUND, or SWAP_NOT_FOUND for a
     /// QuickSwap the caller did not refer.

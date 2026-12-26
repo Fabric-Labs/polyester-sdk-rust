@@ -360,7 +360,7 @@ fn inventory_lists_every_reply_id_field() {
 /// sub-account list and activity replies, and the version reply with its SDK
 /// entries, whose every field the SDK sets
 /// from a parameter or exposes on a model, unless the inventory says why not.
-const FIELD_INVENTORY_MESSAGES: [&str; 124] = [
+const FIELD_INVENTORY_MESSAGES: [&str; 133] = [
     "ledger.read.v1.CreateStatementExportRequest",
     "ledger.read.v1.GetStatementExportRequest",
     "ledger.read.v1.ListStatementExportsRequest",
@@ -485,6 +485,16 @@ const FIELD_INVENTORY_MESSAGES: [&str; 124] = [
     "triggers.v1.LadderRange",
     "triggers.v1.LadderPrices",
     "triggers.v1.LadderDetails",
+    // The messages the 0.94.16 contract added or changed.
+    "ai.v1.BalancesTable",
+    "lending.v1.AccountLiquidation",
+    "marketdata.v1.ErrorDetail",
+    "orderbook.v1.ErrorDetail",
+    "orders.v1.DryRunTriggerEffect",
+    "partner.v1.SubmitAmbassadorApplicationRequest",
+    "partner.v1.SubmitBrokerApplicationRequest",
+    "triggers.v1.TriggerHold",
+    "vip.v1.VIPTier",
 ];
 
 /// Every proto field of `message` as `<message>.<field>`, a oneof's members

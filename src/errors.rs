@@ -22,6 +22,11 @@ use crate::proto::claims::v1::{ErrorCode as ClaimErrorCode, ErrorDetail as Claim
 use crate::proto::ledger::read::v1::{
     ErrorCode as LedgerErrorCode, ErrorDetail as LedgerErrorDetail,
 };
+#[cfg(feature = "lending")]
+use crate::proto::lending::v1::ErrorDetail as LendingErrorDetail;
+use crate::proto::marketdata::v1::{
+    ErrorCode as MarketDataErrorCode, ErrorDetail as MarketDataErrorDetail,
+};
 #[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::{
     ErrorCode as MarketOverviewErrorCode, ErrorDetail as MarketOverviewErrorDetail,
@@ -29,6 +34,10 @@ use crate::proto::marketoverview::v1::{
 #[cfg(feature = "notifications")]
 use crate::proto::notifications::v1::{
     ErrorCode as NotificationErrorCode, ErrorDetail as NotificationErrorDetail,
+};
+#[cfg(feature = "orderbook")]
+use crate::proto::orderbook::v1::{
+    ErrorCode as OrderBookErrorCode, ErrorDetail as OrderBookErrorDetail,
 };
 use crate::proto::orders::v1::{ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail};
 use crate::proto::polyester::api::v1::{RequestErrorCode, RequestErrorDetail};
@@ -361,7 +370,7 @@ pub enum Error {
     /// backoff ([`Error::is_retryable`] lists the codes);
     /// [`Error::mutation_outcome_unknown`] is false. `code` is the code as the
     /// service's ConnectRPC detail names it, such as
-    /// `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`.
+    /// `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`.
     #[error("{message}")]
     AdmissionUnavailable {
         /// The HTTP answer behind the error, when there was one: its status
@@ -376,7 +385,8 @@ pub enum Error {
     /// code at 504 does not prove the request was refused. The write may have
     /// applied; reconcile before retrying. Safe reads may retry. `code` keeps
     /// the body's code, and `retry_after` the delay a `Retry-After` asked
-    /// for, when sent.
+    /// for, when sent. A ConnectRPC 504 whose typed detail names a code of the
+    /// called service keeps it in `code`.
     #[error("{message}")]
     GatewayTimeout {
         message: String,
@@ -760,9 +770,7 @@ pub mod alert_codes {
     /// outcome of a create, update or cancel is unknown
     /// ([`super::Error::mutation_outcome_unknown`]) and it is not retryable.
     /// It is an [`super::Error::Server`] with this code, except at HTTP 504,
-    /// where it is an [`super::Error::GatewayTimeout`] (an
-    /// [`super::Error::Transport`] when the 504 carries a ConnectRPC
-    /// `deadline_exceeded`). Send it again only with the same idempotency key
+    /// where it is an [`super::Error::GatewayTimeout`] with it. Send it again only with the same idempotency key
     /// (cancel is idempotent), or read the alerts back.
     pub const SERVICE_UNAVAILABLE: &str = "SERVICE_UNAVAILABLE";
     /// `expected_revision` is stale: read the alert again.
@@ -1025,6 +1033,14 @@ pub mod order_codes {
     /// nothing changed and it is never an unknown outcome: it is retryable,
     /// and sending it again signs it with a fresh timestamp. See
     /// [`super::Error::is_request_deadline_exceeded`].
+    ///
+    /// A withdrawal, an auto-withdraw rule change, an internal transfer and a
+    /// dust conversion answer the same code (ConnectRPC `deadline_exceeded`,
+    /// REST 503) when their time limit passed before they were committed. It
+    /// is retryable too, but it speaks of this attempt alone: this attempt
+    /// moved no funds, and an earlier one with the same idempotency key may
+    /// have. Send the same request again with the same key, which returns the
+    /// earlier one if it was accepted; never use a new key.
     pub const REQUEST_DEADLINE_EXCEEDED: &str = "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED";
     /// An order or trigger write whose deadline, timestamp plus receive
     /// window plus 1 ms, lay more than 61001 ms ahead of the exchange clock
@@ -1351,6 +1367,8 @@ const TRANSFER_PACKAGE: &str = "transfer.v1";
 const LEDGER_PACKAGE: &str = "ledger.read.v1";
 const CLAIMS_PACKAGE: &str = "claims.v1";
 const ALERTS_PACKAGE: &str = "alerts.v1";
+const MARKETDATA_PACKAGE: &str = "marketdata.v1";
+const ORDERBOOK_PACKAGE: &str = "orderbook.v1";
 
 /// Generic codes that a service can answer after it already sent a write
 /// on, each with the proto package of the service's `ErrorDetail` (the
@@ -1359,21 +1377,44 @@ const ALERTS_PACKAGE: &str = "alerts.v1";
 /// the answer carries, the outcome of a mutation is unknown
 /// ([`Error::mutation_outcome_unknown`]) and it is not retryable
 /// ([`Error::is_retryable`]). Each is an [`Error::Server`], except at HTTP
-/// 504, where it is an [`Error::GatewayTimeout`] (an [`Error::Transport`]
-/// when the 504 carries a ConnectRPC `deadline_exceeded`). Send the write again only with the
-/// same request or idempotency key, or read it back. A read wrote nothing and
+/// 504, where it is an [`Error::GatewayTimeout`] with the code. Send the write
+/// again only with the same request or idempotency key, or read it back. A read wrote nothing and
 /// may be sent again; the SDK's trigger reads retry these codes. The same
 /// name from any other service reads as that service's code.
-const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
+///
+/// The withdraw and internal transfer codes other than `SERVICE_UNAVAILABLE`
+/// and `INTERNAL_ERROR` are those whose contract says to send the same request
+/// again with the same idempotency key: an earlier attempt may have moved the
+/// funds.
+///
+/// Swap's `REQUEST_DEADLINE_EXCEEDED` speaks of its own attempt alone: an
+/// earlier one with the same idempotency key may have created the Swap.
+/// Lending's `OUTCOME_UNKNOWN` says so by its name.
+const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 27] = [
     (ORDERS_PACKAGE, "UNAVAILABLE"),
     (ORDERS_PACKAGE, "UPSTREAM_ERROR"),
     (ORDERS_PACKAGE, "INTERNAL_ERROR"),
     (WITHDRAW_PACKAGE, "SERVICE_UNAVAILABLE"),
     (WITHDRAW_PACKAGE, "INTERNAL_ERROR"),
+    (WITHDRAW_PACKAGE, "CONFLICT"),
+    (WITHDRAW_PACKAGE, "FUNDS_LOCK_CONFLICT"),
+    (WITHDRAW_PACKAGE, "WITHDRAWAL_UNRESOLVED"),
+    (WITHDRAW_PACKAGE, "ACCOUNT_SHARD_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "CAPITAL_VIEW_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "DESTINATION_VALIDATION_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "FEE_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "STEP_UP_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "SUPPLY_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "SERVICE_UNAVAILABLE"),
     (TRANSFER_PACKAGE, "INTERNAL_ERROR"),
+    (TRANSFER_PACKAGE, "FUNDS_LOCK_CONFLICT"),
+    (TRANSFER_PACKAGE, "ACCOUNT_SHARD_UNAVAILABLE"),
+    (TRANSFER_PACKAGE, "CAPITAL_VIEW_UNAVAILABLE"),
+    (TRANSFER_PACKAGE, "STEP_UP_UNAVAILABLE"),
     (CLAIMS_PACKAGE, "INTERNAL_ERROR"),
     ("swap.v1", "SERVICE_UNAVAILABLE"),
+    ("swap.v1", "REQUEST_DEADLINE_EXCEEDED"),
+    ("lending.v1", "OUTCOME_UNKNOWN"),
     ("ai.v1", "SERVICE_UNAVAILABLE"),
     ("strategies.v1", "SERVICE_UNAVAILABLE"),
     (ALERTS_PACKAGE, "SERVICE_UNAVAILABLE"),
@@ -1385,7 +1426,7 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 32] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
     "AUCTION_STALE",
@@ -1394,7 +1435,6 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
     "CAPITAL_VIEW_UNAVAILABLE",
     "CELL_BACKLOGGED",
     "CELL_BOOK_FULL",
-    "CHAIN_METADATA_UNAVAILABLE",
     "DESTINATION_VALIDATION_UNAVAILABLE",
     "FEE_SCHEDULE_UNAVAILABLE",
     "FEE_UNAVAILABLE",
@@ -1419,31 +1459,60 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 34] = [
     "TRIGGER_CONTROL_IN_PROGRESS",
     "UNAVAILABLE",
     "UPSTREAM_ERROR",
-    "WALLET_RESOLUTION_UNAVAILABLE",
-];
-
-/// The price band and auction reads' codes, whose contract status is
-/// `unavailable` (with `Retry-After: 1`): a refusal to retry later. A REST
-/// problem is read by the path it answers ([`is_marketdata_refusal`]).
-/// ConnectRPC names the code in the message only, which says nothing of the
-/// call it answers: [`map_price_band_error`] reads the price band's for that
-/// read alone.
-const MARKETDATA_REST_UNAVAILABLE: [&str; 4] = [
-    "AUCTION_STALE",
-    "AUCTION_UNKNOWN",
-    "PRICE_BAND_STALE",
-    "PRICE_BAND_UNKNOWN",
 ];
 
 /// The services whose codes of [`UNAVAILABLE_STATUS_NAMES`] read as a
 /// refusal to retry later when answered as `unavailable`.
-const UNAVAILABLE_REFUSAL_SERVICES: [&str; 5] = [
+const UNAVAILABLE_REFUSAL_SERVICES: [&str; 7] = [
     ORDERS_PACKAGE,
     WITHDRAW_PACKAGE,
     TRANSFER_PACKAGE,
     LEDGER_PACKAGE,
     ALERTS_PACKAGE,
+    MARKETDATA_PACKAGE,
+    ORDERBOOK_PACKAGE,
 ];
+
+/// Whether `code` of the service of proto package `service` refuses one
+/// attempt alone, under any status: a withdrawal or internal transfer whose
+/// time limit passed before it was committed. This attempt moved no funds and
+/// changed nothing, but an earlier one with the same idempotency key may have
+/// moved them, so the same request is sent again with the same key, never a
+/// new one. ConnectRPC answers it `deadline_exceeded` and REST HTTP 503. The
+/// orders code of the same name is a [`retryable_refusal_order_code`].
+fn is_attempt_refused_code(service: &str, code: &str) -> bool {
+    matches!(service, WITHDRAW_PACKAGE | TRANSFER_PACKAGE)
+        && code.trim_start_matches("ERROR_CODE_") == "REQUEST_DEADLINE_EXCEEDED"
+}
+
+/// The error of a refused attempt ([`is_attempt_refused_code`]), the same under
+/// every ConnectRPC code: retryable, with the same idempotency key.
+#[cfg(any(feature = "withdraw", feature = "transfers"))]
+fn attempt_refused_error(code: String, message: String) -> Error {
+    Error::Api {
+        message,
+        code,
+        metadata: Vec::new(),
+        violations: Vec::new(),
+        answer: None,
+    }
+}
+
+/// Whether a typed detail refuses one attempt alone
+/// ([`is_attempt_refused_code`]).
+pub(crate) fn attempt_refused(detail: &ErrorDetail) -> bool {
+    typed_detail_code(detail).is_some_and(|code| {
+        detail_package(detail).is_some_and(|package| is_attempt_refused_code(package, &code))
+    })
+}
+
+/// Whether the REST problem `code`, answered by the service the request
+/// `path` calls, refuses one attempt alone ([`is_attempt_refused_code`]).
+pub(crate) fn rest_attempt_refused(path: &str, code: &str) -> bool {
+    path_package(path).is_some_and(|package| {
+        package_defines(package, code) && is_attempt_refused_code(package, code)
+    })
+}
 
 /// Whether `code` (with or without its `ERROR_CODE_` prefix) is a generic
 /// code of the service of proto package `service`.
@@ -1485,12 +1554,12 @@ pub(crate) fn generic_outcome_unknown_code(detail: &ErrorDetail) -> Option<Strin
 /// SDK reads; the triggers service answers with the orders codes.
 pub(crate) fn path_package(path: &str) -> Option<&'static str> {
     // The price band read's REST route, `/v1/spot/markets/{symbol}/price-band`,
-    // answers market data's REST-only codes.
+    // answers market data's codes.
     let parts: Vec<&str> = path.trim_end_matches('/').rsplit('/').take(5).collect();
     if let ["price-band", symbol, "markets", "spot", "v1"] = parts[..]
         && !symbol.is_empty()
     {
-        return Some("marketdata.v1");
+        return Some(MARKETDATA_PACKAGE);
     }
     let service = path.trim_end_matches('/').rsplit('/').nth(1)?;
     let (package, _) = service.rsplit_once('.')?;
@@ -1506,7 +1575,8 @@ pub(crate) fn path_package(path: &str) -> Option<&'static str> {
         "strategies.v1",
         "notifications.v1",
         "marketoverview.v1",
-        "marketdata.v1",
+        MARKETDATA_PACKAGE,
+        ORDERBOOK_PACKAGE,
         "auth.v1",
     ]
     .into_iter()
@@ -1518,7 +1588,12 @@ pub(crate) fn path_package(path: &str) -> Option<&'static str> {
 /// `code`, when it defines one, tried as sent and with its `ERROR_CODE_` or
 /// `AUTH_` prefix. An authentication code keeps the name it was sent with.
 fn package_code_name(package: &str, code: &str) -> Option<String> {
-    fn named<T: Enumeration>(code: &str) -> Option<String> {
+    package_code(package, code).map(|(name, _)| name)
+}
+
+/// [`package_code_name`], with the code's number.
+fn package_code(package: &str, code: &str) -> Option<(String, i32)> {
+    fn named<T: Enumeration>(code: &str) -> Option<(String, i32)> {
         let name = code.trim_start_matches("ERROR_CODE_");
         [
             name.to_owned(),
@@ -1526,7 +1601,10 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
             format!("AUTH_{name}"),
         ]
         .into_iter()
-        .find(|candidate| T::from_proto_name(candidate).is_some_and(|c| c.to_i32() != 0))
+        .find_map(|name| {
+            let number = T::from_proto_name(&name)?.to_i32();
+            (number != 0).then_some((name, number))
+        })
     }
     match package {
         ORDERS_PACKAGE => named::<OrderErrorCode>(code),
@@ -1549,14 +1627,78 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
         "notifications.v1" => named::<NotificationErrorCode>(code),
         #[cfg(feature = "marketoverview")]
         "marketoverview.v1" => named::<MarketOverviewErrorCode>(code),
-        "marketdata.v1" => MARKETDATA_REST_UNAVAILABLE
-            .contains(&code)
-            .then(|| code.to_owned()),
+        MARKETDATA_PACKAGE => named::<MarketDataErrorCode>(code),
+        #[cfg(feature = "orderbook")]
+        ORDERBOOK_PACKAGE => named::<OrderBookErrorCode>(code),
         "auth.v1" => named::<AuthErrorCode>(code)
             .or_else(|| named::<crate::proto::auth::v1::ProfileErrorCode>(code))
-            .map(|_| code.to_owned()),
+            .map(|(_, number)| (code.to_owned(), number)),
         _ => None,
     }
+}
+
+/// The typed detail a REST problem's `code` stands for in answer to the call
+/// `path`: the called service's, else the one every service answers, else an
+/// orders or claims code, which is another service's there. `None` for a code
+/// none of them defines. With it a problem's code is ranked as a detail is.
+fn problem_code_detail(path: &str, code: &str) -> Option<ErrorDetail> {
+    let limiter = problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE;
+    let coded = |package: &str| {
+        let (_, number) = package_code(package, code)?;
+        let message = match package {
+            "auth.v1" if is_auth_code(code) => "AuthErrorDetail",
+            "auth.v1" => "ProfileErrorDetail",
+            _ => "ErrorDetail",
+        };
+        // Every service's error detail carries its code as field 1.
+        let mut value = vec![0x08];
+        buffa::encoding::encode_varint(u64::try_from(number).ok()?, &mut value);
+        Some(ErrorDetail {
+            type_url: format!("{package}.{message}"),
+            value: Some(STANDARD_NO_PAD.encode(value)),
+            debug: None,
+        })
+    };
+    path_package(path)
+        .filter(|package| market_read_answers(path, package, code))
+        .and_then(coded)
+        .or_else(|| {
+            (code == limiter).then(|| {
+                ErrorDetail::from_message(
+                    "polyester.ratelimit.v1.RateLimitDetail",
+                    &crate::proto::polyester::ratelimit::v1::RateLimitDetail {
+                        reason: FailureReason::AUTHORITY_UNAVAILABLE.into(),
+                        ..Default::default()
+                    },
+                )
+            })
+        })
+        .or_else(|| is_auth_code(code).then(|| coded("auth.v1")).flatten())
+        .or_else(|| coded(ORDERS_PACKAGE))
+        .or_else(|| coded(CLAIMS_PACKAGE))
+}
+
+/// `details`, with the typed detail each of `codes` a REST problem names stands
+/// for ([`problem_code_detail`]), unless one of `details` names it already.
+pub(crate) fn with_problem_codes(
+    path: &str,
+    codes: &[&str],
+    details: &[ErrorDetail],
+) -> Vec<ErrorDetail> {
+    let mut all = details.to_vec();
+    for named in codes
+        .iter()
+        .filter_map(|code| problem_code_detail(path, code))
+    {
+        let same = |detail: &ErrorDetail| {
+            detail.type_url.rsplit('/').next() == Some(named.type_url.as_str())
+                && named_code(detail) == named_code(&named)
+        };
+        if !all.iter().any(same) {
+            all.push(named);
+        }
+    }
+    all
 }
 
 /// Whether the service of proto package `package` defines the REST problem
@@ -1585,28 +1727,33 @@ pub(crate) fn rest_generic_code(path: &str, code: &str) -> bool {
 /// Whether the REST problem `code`, answered at HTTP 503 by the service the
 /// request `path` calls, is a refusal to retry later.
 pub(crate) fn rest_unavailable_refusal(path: &str, code: &str) -> bool {
-    match path_package(path) {
-        Some("marketdata.v1") => is_marketdata_refusal(path, code),
-        Some(package) => package_defines(package, code) && is_unavailable_refusal(package, code),
-        None => false,
-    }
+    path_package(path).is_some_and(|package| {
+        package_defines(package, code)
+            && is_unavailable_refusal(package, code)
+            && market_read_answers(path, package, code)
+    })
 }
 
-/// Whether `code` is one of [`MARKETDATA_REST_UNAVAILABLE`] and the market
-/// data call `path` is the read that answers it: the price band read, by its
-/// procedure or its REST route, or the auction read. To any other call the
-/// code proves nothing.
-fn is_marketdata_refusal(path: &str, code: &str) -> bool {
-    let path = path.trim_end_matches('/');
+/// Whether the call `path` answers `code`, a code of the service of proto
+/// package `package`, as its own: the price band codes are the price band
+/// read's alone, by its procedure or its REST route, the auction codes the
+/// auction read's, and any other market data or order book code a read's of
+/// that service. As the answer to any other call, a write above all, they
+/// prove nothing, even in a typed detail. Any other service's code: true.
+fn market_read_answers(path: &str, package: &str, code: &str) -> bool {
+    if !matches!(package, MARKETDATA_PACKAGE | ORDERBOOK_PACKAGE) {
+        return true;
+    }
+    let called = path.trim_end_matches('/');
     match code {
         "PRICE_BAND_STALE" | "PRICE_BAND_UNKNOWN" => {
-            path.ends_with("/marketdata.v1.MarketDataService/GetPriceBand")
-                || path.ends_with("/price-band")
+            called.ends_with("/marketdata.v1.MarketDataService/GetPriceBand")
+                || called.ends_with("/price-band")
         }
         "AUCTION_STALE" | "AUCTION_UNKNOWN" => {
-            path.ends_with("/marketdata.v1.MarketDataService/GetAuction")
+            called.ends_with("/marketdata.v1.MarketDataService/GetAuction")
         }
-        _ => false,
+        _ => path_package(path) == Some(package),
     }
 }
 
@@ -1630,6 +1777,9 @@ pub(crate) fn is_status_echo_code(name: &str) -> bool {
 /// `unavailable`, a code of [`UNAVAILABLE_STATUS_NAMES`] is a definite
 /// refusal to retry later ([`Error::AdmissionUnavailable`]). `None`: the
 /// service's mapping reads it.
+///
+/// [`combine_details`] takes back what another service's detail says of the
+/// call.
 fn typed_code_error(service: &str, code: &str, connect: ErrorCode, message: &str) -> Option<Error> {
     (connect == ErrorCode::Unavailable && is_unavailable_refusal(service, code)).then(|| {
         Error::AdmissionUnavailable {
@@ -1646,7 +1796,7 @@ fn typed_code_error(service: &str, code: &str, connect: ErrorCode, message: &str
 pub(crate) fn is_placeholder_code(code: &str) -> bool {
     matches!(
         code,
-        "UNSPECIFIED" | "ERROR_CODE_UNSPECIFIED" | "AUTH_UNSPECIFIED"
+        "UNSPECIFIED" | "ERROR_UNSPECIFIED" | "ERROR_CODE_UNSPECIFIED" | "AUTH_UNSPECIFIED"
     )
 }
 
@@ -2153,18 +2303,22 @@ impl Error {
     ///
     /// A service error code is read by the service that answered it: the
     /// ConnectRPC detail's, or over REST the one the request path names
-    /// (trigger calls answer with the orders codes). It is retryable only
-    /// where the contract says to retry it:
+    /// (trigger calls answer with the orders codes). As the answer to a call
+    /// of another service a detail proves nothing, whatever its code: the
+    /// outcome is unknown. An answer with several details is retryable only
+    /// when every one is, in any order. A code is retryable only where the
+    /// contract says to retry it:
     ///
     /// - a code whose own contract status is `unavailable`, answered
     ///   ConnectRPC `unavailable` or HTTP 503 by an orders, triggers,
-    ///   withdraw, internal transfer, ledger or alerts call
-    ///   ([`Error::AdmissionUnavailable`]), such as
-    ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
-    ///   and the price band read's `PRICE_BAND_STALE` and
-    ///   `PRICE_BAND_UNKNOWN`, and over REST the auction read's
-    ///   `AUCTION_STALE` and `AUCTION_UNKNOWN`, never as the answer to a
-    ///   write; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
+    ///   withdraw, internal transfer, ledger, alerts, market data, heatmap or
+    ///   order book call ([`Error::AdmissionUnavailable`]), such as
+    ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE`,
+    ///   and the price band read's `PRICE_BAND_STALE` and `PRICE_BAND_UNKNOWN`
+    ///   and the auction read's `AUCTION_STALE` and `AUCTION_UNKNOWN`, never as
+    ///   the answer to a write; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`, nor a
+    ///   withdraw or internal transfer code that leaves the outcome unknown
+    ///   ([`Self::mutation_outcome_unknown`]);
     /// - rate refusals (replay capacity included), but not a rate limiter that
     ///   could not decide ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]),
     ///   and timestamp skew;
@@ -2173,6 +2327,8 @@ impl Error {
     ///   `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, and internal transfer
     ///   `ERROR_CODE_DUST_BUSY`, each from its own service and under any
     ///   status but `unavailable`;
+    /// - withdraw and internal transfer `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`,
+    ///   under any status, to send again with the same idempotency key;
     /// - orders `ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE`,
     ///   `ERROR_CODE_INDEX_PRICE_STALE`, `ERROR_CODE_LENDING_POOL_UNAVAILABLE`
     ///   and `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, from the orders or
@@ -2213,6 +2369,10 @@ impl Error {
                         || code == order_codes::REQUEST_TIMESTAMP_AHEAD)
                         && not_unavailable
                         && self.answered_by(&[ORDERS_PACKAGE, "triggers.v1"]))
+                    // This attempt was not committed in time: send the same
+                    // request again with the same idempotency key.
+                    || (code == order_codes::REQUEST_DEADLINE_EXCEEDED
+                        && self.answered_by(&[WITHDRAW_PACKAGE, TRANSFER_PACKAGE]))
                     || (code == transfer_codes::DUST_BUSY
                         && not_unavailable
                         && self.answered_by(&[TRANSFER_PACKAGE]))
@@ -2242,15 +2402,20 @@ impl Error {
     /// (trigger calls answer with the orders codes). True when nothing
     /// proves the outcome: transport, server and response-contract errors
     /// (a ConnectRPC error with a `null` detail included), deadlines, a 504
-    /// (apart from the final order codes below), any HTTP error with no
+    /// (apart from the final order codes below and a withdraw or internal
+    /// transfer detail's `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`), any HTTP error with no
     /// recognised code except a 401 or 403, a bare 404, and a code answered
     /// `unavailable` or 503 whose own contract status is another. True for a
     /// rate limiter that could not decide
-    /// ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]). True for
+    /// ([`problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE`]), under any
+    /// status. True when any one of an answer's ConnectRPC details leaves the
+    /// outcome unknown, in whatever order they came: another service's detail
+    /// and one that does not decode always do. True for
     /// `ERROR_CODE_PAIR_BACKLOGGED`, `ERROR_CODE_CELL_BACKLOGGED` and
     /// `ERROR_CODE_SHARD_BACKLOGGED` answering a whole `orders.batch_create`
-    /// or `orders.batch_cancel` (an [`Error::Server`]): other items may be in
-    /// effect. To any other call they are a retryable refusal. True for
+    /// or `orders.batch_cancel` under any status (an [`Error::Server`]): other
+    /// items may be in effect. To any other call they are a retryable refusal.
+    /// True for
     /// an unrecognised code answered with a server failure: an enum number
     /// this SDK can't name under ConnectRPC `unavailable`, `internal`,
     /// `unknown`, `data_loss`, `canceled` or `deadline_exceeded`, or a REST
@@ -2263,9 +2428,19 @@ impl Error {
     /// write it may have applied, under every status: orders and triggers
     /// `ERROR_CODE_UNAVAILABLE` and `ERROR_CODE_UPSTREAM_ERROR`,
     /// `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw, internal
-    /// transfers and claims, and `SERVICE_UNAVAILABLE` from withdraw,
-    /// internal transfers, swap, the AI assistant, strategies and price
-    /// alerts. These are
+    /// transfers and claims, `SERVICE_UNAVAILABLE` from withdraw, internal
+    /// transfers, swap, the AI assistant, strategies and price alerts, swap
+    /// `REQUEST_DEADLINE_EXCEEDED`, lending `OUTCOME_UNKNOWN`, and
+    /// the withdraw codes `ERROR_CODE_CONFLICT`,
+    /// `ERROR_CODE_FUNDS_LOCK_CONFLICT`, `ERROR_CODE_WITHDRAWAL_UNRESOLVED`,
+    /// `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
+    /// `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, `ERROR_CODE_FEE_UNAVAILABLE`,
+    /// `ERROR_CODE_SUPPLY_UNAVAILABLE`, `ERROR_CODE_STEP_UP_UNAVAILABLE` and
+    /// `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`, and the internal
+    /// transfer codes `ERROR_CODE_FUNDS_LOCK_CONFLICT`,
+    /// `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
+    /// `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` and
+    /// `ERROR_CODE_STEP_UP_UNAVAILABLE`, for which an earlier attempt with the same idempotency key may have moved the funds. These are
     /// read before anything else the answer carries, so no backoff hint,
     /// field violation, other detail or status changes them. None of these
     /// is retryable. On a read they mean nothing was written, and the read
@@ -2510,26 +2685,15 @@ impl Error {
     /// Names the called procedure (`/package.Service/Method`) on an
     /// [`Error::PermissionDenied`] whose answer did not: a ConnectRPC error
     /// carries no request path. A batch create or batch cancel answered a
-    /// code of [`batch_backlogged`] becomes an [`Error::Server`], whose
-    /// outcome is unknown.
+    /// code of [`batch_backlogged`], under any status, becomes an
+    /// [`Error::Server`], whose outcome is unknown.
     pub(crate) fn for_procedure(self, procedure: &str) -> Self {
+        if let Some(code) = kept_code(&self).filter(|code| batch_backlogged(procedure, code)) {
+            // A REST problem at 401 or 403 keeps its code as sent.
+            let code = order_codes::from_status_code(&code).unwrap_or(code);
+            return as_unknown_outcome(self, Some(code));
+        }
         match self {
-            Self::AdmissionUnavailable {
-                message,
-                code,
-                answer,
-                ..
-            }
-            | Self::RateLimit {
-                message,
-                code: Some(code),
-                answer,
-                ..
-            } if batch_backlogged(procedure, &code) => Self::Server {
-                message,
-                code: Some(code),
-                answer,
-            },
             Self::PermissionDenied {
                 message,
                 status,
@@ -2608,9 +2772,10 @@ impl Error {
         matches!(self, Self::RateLimit { code: Some(code), .. } if code == auth_codes::REPLAY_CAPACITY_EXHAUSTED)
     }
 
-    /// True when a write's receive window ended before admission
-    /// ([`order_codes::REQUEST_DEADLINE_EXCEEDED`]). Nothing changed;
-    /// retryable.
+    /// True when a write's time limit passed before it was admitted or
+    /// committed ([`order_codes::REQUEST_DEADLINE_EXCEEDED`]). This attempt
+    /// changed nothing; retryable. Send a withdrawal or an internal transfer
+    /// again with the same idempotency key, never a new one.
     pub fn is_request_deadline_exceeded(&self) -> bool {
         match self {
             Self::Api { code, .. } => code == order_codes::REQUEST_DEADLINE_EXCEEDED,
@@ -2741,8 +2906,9 @@ impl Error {
     /// Why a market data request the caller can correct was refused (a bad
     /// page token, an unknown symbol, a timeframe a series lacks), from its
     /// `marketdata.v1.ErrorDetail`: for display, never to branch on, since
-    /// its wording can change. Branch on the stable code in the message (for
-    /// example `PAGE_TOKEN_INVALID`). `None` for every other error, and over
+    /// its wording can change. Branch on the error's `code` (for example
+    /// `PAGE_TOKEN_INVALID`), or on the message of a server that sends no
+    /// code. `None` for every other error, and over
     /// REST, whose problem `detail` carries the same text.
     pub fn market_data_reason(&self) -> Option<&str> {
         self.api_metadata(MARKET_DATA_REASON_METADATA)
@@ -2833,14 +2999,27 @@ impl Error {
     }
 
     /// True for `ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED` (REST
-    /// `IDEMPOTENCY_KEY_ABANDONED`): a batch of internal transfers was refused
-    /// because its idempotency key was abandoned with
-    /// [`crate::services::InternalTransfersService::abandon_batch`] before any
-    /// batch was submitted under it. Nothing moved under the key and nothing
-    /// ever will. Final and not [`Self::is_retryable`], and not an unknown
-    /// outcome: submit the batch under a new idempotency key.
+    /// `IDEMPOTENCY_KEY_ABANDONED`): an internal transfer or batch was refused
+    /// because its idempotency key is finished. A batch's key was abandoned
+    /// with [`crate::services::InternalTransfersService::abandon_batch`] before
+    /// any batch was submitted under it; a single transfer's funds could not
+    /// be reserved, and another check then refused its retry. Nothing moved
+    /// under the key and nothing ever will. Final and not
+    /// [`Self::is_retryable`], and not an unknown outcome: submit the transfer
+    /// or batch under a new idempotency key. False for the same code from any
+    /// other service's call.
     pub fn is_idempotency_key_abandoned(&self) -> bool {
-        matches!(self, Self::Api { code, .. } if code == transfer_codes::IDEMPOTENCY_KEY_ABANDONED)
+        self.is_transfer_refusal(transfer_codes::IDEMPOTENCY_KEY_ABANDONED)
+    }
+
+    /// Whether an internal transfer call was refused with `refusal`. A REST
+    /// problem names the service it answered for; a ConnectRPC detail of the
+    /// transfer service is a refusal only of that service's calls.
+    fn is_transfer_refusal(&self, refusal: &str) -> bool {
+        matches!(self, Self::Api { code, .. } if code == refusal)
+            && self
+                .api_metadata(SERVICE_METADATA)
+                .is_none_or(|service| service.starts_with("transfer.v1."))
     }
 
     /// True for `ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`:
@@ -2848,9 +3027,10 @@ impl Error {
     /// was refused because the batch stored under the idempotency key came
     /// from another create request than the legs given. The key and the funds
     /// are unchanged. Final and not [`Self::is_retryable`]: check which legs
-    /// the key was created with.
+    /// the key was created with. False for the same code from any other
+    /// service's call.
     pub fn is_batch_request_hash_mismatch(&self) -> bool {
-        matches!(self, Self::Api { code, .. } if code == transfer_codes::BATCH_REQUEST_HASH_MISMATCH)
+        self.is_transfer_refusal(transfer_codes::BATCH_REQUEST_HASH_MISMATCH)
     }
 
     /// With `AUTH_SOCIAL_ACCOUNT_COOLDOWN` or
@@ -3122,7 +3302,8 @@ fn decode_claim_error_detail(detail: &ErrorDetail) -> Option<ClaimErrorDetail> {
 
 /// The code of a published service's `ErrorDetail` that carries no field this
 /// SDK reads beyond its code: the AI assistant, strategies, swap,
-/// notifications, market overview and profile details.
+/// notifications, market overview, market data, order book and profile
+/// details.
 struct ServiceCode {
     /// The proto package of the service's `ErrorDetail`, such as `ai.v1`.
     package: &'static str,
@@ -3176,6 +3357,15 @@ fn decode_service_code(detail: &ErrorDetail) -> Option<ServiceCode> {
     ) {
         return Some(code);
     }
+    #[cfg(feature = "lending")]
+    if let Some(code) = read(
+        detail,
+        "lending.v1",
+        "lending.v1.ErrorDetail",
+        |d: &LendingErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
     #[cfg(feature = "notifications")]
     if let Some(code) = read(
         detail,
@@ -3191,6 +3381,23 @@ fn decode_service_code(detail: &ErrorDetail) -> Option<ServiceCode> {
         "marketoverview.v1",
         "marketoverview.v1.ErrorDetail",
         |d: &MarketOverviewErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
+    #[cfg(feature = "orderbook")]
+    if let Some(code) = read(
+        detail,
+        ORDERBOOK_PACKAGE,
+        "orderbook.v1.ErrorDetail",
+        |d: &OrderBookErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
+    if let Some(code) = read(
+        detail,
+        MARKETDATA_PACKAGE,
+        "marketdata.v1.ErrorDetail",
+        |d: &MarketDataErrorDetail| &d.code,
     ) {
         return Some(code);
     }
@@ -3271,15 +3478,439 @@ fn answer_status(err: &ConnectError) -> Option<u16> {
         .and_then(|value| value.to_str().ok()?.parse::<u16>().ok())
 }
 
-/// The structured code a failed answer names: the first typed detail's code
-/// (auth, orders, transfer, withdraw, ledger, alerts, claims or the request-size
-/// detail, read as given even when the detail is otherwise malformed), else
+/// The path the answer behind `err` was called on, as the transport recorded
+/// it; `None` when it is not known.
+fn answer_path(err: &ConnectError) -> Option<&str> {
+    err.response_headers()
+        .get(crate::transport::ANSWER_PATH_HEADER)?
+        .to_str()
+        .ok()
+}
+
+/// Whether `detail` belongs to another service than the one the call `path`
+/// calls. A typed detail speaks for its own service alone (the triggers service
+/// answers with the orders codes): in the answer to any other call, a write
+/// above all, it proves nothing. Its type name alone says whose it is, whether
+/// or not this SDK decodes it. Authentication, rate-limit, request-size and
+/// request-validation details are answered for every service.
+pub(crate) fn is_foreign_detail(path: &str, detail: &ErrorDetail) -> bool {
+    let name = detail.type_url.rsplit('/').next().unwrap_or_default();
+    let Some((package, _)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if name == "auth.v1.AuthErrorDetail"
+        || ["polyester.", "buf.", "google."]
+            .iter()
+            .any(|shared| name.starts_with(shared))
+    {
+        return false;
+    }
+    let called = path
+        .trim_end_matches('/')
+        .rsplit('/')
+        .nth(1)
+        .and_then(|service| service.rsplit_once('.'))
+        .map(|(package, _)| package);
+    path_package(path) != Some(package) && called != Some(package)
+}
+
+/// Whether `detail` says something of the call it answers: a code, or a
+/// backoff. An unset code and a request error this SDK does not name say
+/// nothing.
+fn detail_speaks(detail: &ErrorDetail) -> bool {
+    if let Some(request) = decode_request_error_detail(detail) {
+        return request
+            .code
+            .as_known()
+            .is_some_and(|code| code.to_i32() != 0);
+    }
+    !is_placeholder_detail(detail)
+        && (typed_detail_code(detail).is_some()
+            || decode_rate_limit_detail(detail).is_some()
+            || decode_order_error_detail(detail).is_some())
+}
+
+/// Whether `detail` is an error detail of a type this SDK reads whose bytes are
+/// not one. It was sent to say something, and nobody can tell what: it leaves
+/// the outcome unknown.
+pub(crate) fn is_undecodable_detail(detail: &ErrorDetail) -> bool {
+    let reads = |detail: &ErrorDetail| {
+        decode_request_error_detail(detail).is_some()
+            || decode_auth_error_detail(detail).is_some()
+            || decode_rate_limit_detail(detail).is_some()
+            || decode_order_error_detail(detail).is_some()
+            || decode_ledger_error_detail(detail).is_some()
+            || gated_detail_code(detail).is_some()
+            || decode_service_code(detail).is_some()
+    };
+    // An empty message of a type this SDK reads always decodes.
+    let empty = ErrorDetail {
+        value: Some(String::new()),
+        ..detail.clone()
+    };
+    detail.value.is_some() && !reads(detail) && reads(&empty)
+}
+
+/// Whether the status alone never decides an answer that carries `detail`: it
+/// has a code this SDK names, does not decode, or is another service's.
+pub(crate) fn detail_counts(path: &str, detail: &ErrorDetail) -> bool {
+    carries_contract_code(detail)
+        || is_undecodable_detail(detail)
+        || is_foreign_detail(path, detail)
+}
+
+/// Whether `detail` has a part in how an answer reads: an error detail of the
+/// called service, one every service answers, or another service's detail. What
+/// comes beside one, such as the request's field violations, has none.
+fn is_error_detail(path: Option<&str>, detail: &ErrorDetail) -> bool {
+    let name = detail.type_url.rsplit('/').next().unwrap_or_default();
+    !name.starts_with("polyester.sdk.")
+        && (name.ends_with("ErrorDetail")
+            || name.ends_with(".RateLimitDetail")
+            || path.is_some_and(|path| is_foreign_detail(path, detail)))
+}
+
+/// What one detail says of the call, read as if it came alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// The call may have applied.
+    Unknown,
+    /// It was refused, and is refused again.
+    Final,
+    /// It was refused, and may be sent again.
+    Retry,
+}
+
+impl Verdict {
+    fn of(err: &Error) -> Self {
+        if err.mutation_outcome_unknown() {
+            Self::Unknown
+        } else if err.is_retryable() {
+            Self::Retry
+        } else {
+            Self::Final
+        }
+    }
+}
+
+/// The code with which the order or trigger write `path` calls says that its own
+/// outcome is unknown; `None` for any other call.
+fn procedure_outcome_code(path: &str) -> Option<&'static str> {
+    let mut parts = path.trim_end_matches('/').rsplit('/');
+    let (method, service) = (parts.next()?, parts.next()?);
+    match service {
+        "triggers.v1.TriggersService" if method.starts_with("Create") => {
+            Some(order_codes::TRIGGER_CREATE_OUTCOME_UNKNOWN)
+        }
+        "triggers.v1.TriggersService" => Some(order_codes::TRIGGER_CONTROL_OUTCOME_UNKNOWN),
+        "orders.v1.OrdersService" if method.contains("Cancel") => {
+            Some(order_codes::ORDER_CANCEL_OUTCOME_UNKNOWN)
+        }
+        "orders.v1.OrdersService" if method.contains("Modify") || method.contains("Replace") => {
+            Some(order_codes::ORDER_MODIFY_OUTCOME_UNKNOWN)
+        }
+        "orders.v1.OrdersService" if method.contains("Create") => {
+            Some(order_codes::ORDER_CREATE_OUTCOME_UNKNOWN)
+        }
+        _ => None,
+    }
+}
+
+/// The order [`detail_rank`] gives: whether the detail names no code, whose it
+/// is, how plainly it names an unknown outcome of the call, its code, its type
+/// and its content.
+type DetailRank = (bool, u8, u8, i32, String, String);
+
+/// Which of the details that read alike names the error, lowest first, in
+/// whatever order they came. One without a code has none to give, and comes
+/// last. Then the called service's detail, then one every service answers, then
+/// another service's. Of the called service's, one that leaves the outcome
+/// unknown by itself comes before one that only the status does: the called
+/// procedure's own ([`procedure_outcome_code`]), any other `_OUTCOME_UNKNOWN`, a
+/// backlog of a whole batch ([`batch_backlogged`]), a generic code. Then the
+/// lowest code value, then by type and content. A REST problem's code ranks as
+/// the detail it stands for ([`problem_code_detail`]).
+fn detail_rank(path: Option<&str>, detail: &ErrorDetail) -> DetailRank {
+    let name = detail.type_url.rsplit('/').next().unwrap_or_default();
+    let whose = if path.is_some_and(|path| is_foreign_detail(path, detail)) {
+        2
+    } else {
+        u8::from(name == "auth.v1.AuthErrorDetail" || name.starts_with("polyester."))
+    };
+    let plainly = match typed_detail_code(detail).filter(|_| whose == 0) {
+        Some(code) if path.and_then(procedure_outcome_code) == Some(code.as_str()) => 0,
+        Some(code) if is_outcome_unknown_code(&code) => 1,
+        Some(code) if path.is_some_and(|path| batch_backlogged(path, &code)) => 2,
+        Some(_) if generic_outcome_unknown_code(detail).is_some() => 3,
+        _ => 4,
+    };
+    let number = decode_auth_error_detail(detail)
+        .map(|d| d.code.to_i32())
+        .or_else(|| decode_rate_limit_detail(detail).map(|d| d.reason.to_i32()))
+        .or_else(|| decode_order_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| decode_ledger_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| decode_request_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| gated_detail_code(detail).map(|d| d.number))
+        .or_else(|| decode_service_code(detail).map(|d| d.number))
+        .unwrap_or(i32::MAX);
+    (
+        named_code(detail).is_none(),
+        whose,
+        plainly,
+        number,
+        name.to_owned(),
+        detail.value.clone().unwrap_or_default(),
+    )
+}
+
+/// The [`detail_rank`] of a REST problem, by the code it names; `codeless` when
+/// its error keeps none. One no detail stands for comes after every one that
+/// names a code. An HTTP 504 comes first: the transport named its code from the
+/// problem and all its details together ([`naming_detail_at_504`]).
+fn problem_rank(err: &ConnectError, path: Option<&str>, codeless: bool) -> DetailRank {
+    let last = i32::MAX;
+    let code = err
+        .details
+        .iter()
+        .find(|detail| detail.type_url == crate::transport::HTTP_PROBLEM_TYPE)
+        .and_then(|detail| detail.debug.as_ref()?.get("code")?.as_str());
+    let (Some(path), Some(code), false) = (path, code, answer_status(err) == Some(504)) else {
+        return (codeless, 0, 0, i32::MIN, String::new(), String::new());
+    };
+    match problem_code_detail(path, code) {
+        Some(detail) => {
+            let (_, whose, plainly, number, name, value) = detail_rank(Some(path), &detail);
+            (codeless, whose, plainly, number, name, value)
+        }
+        None => (codeless, 2, 4, last, String::new(), code.to_owned()),
+    }
+}
+
+/// The code `detail` names: its own, or for a rate limiter that could not
+/// decide the REST problem's.
+fn named_code(detail: &ErrorDetail) -> Option<String> {
+    typed_detail_code(detail).or_else(|| {
+        decode_rate_limit_detail(detail)
+            .filter(|limit| limit.reason.as_known() == Some(FailureReason::AUTHORITY_UNAVAILABLE))
+            .map(|_| problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE.to_owned())
+    })
+}
+
+/// Of the details of an HTTP 504 to the call `path` that leave its outcome
+/// unknown, every one that does not stand under every status, the first by
+/// [`detail_rank`] that names a code: the one the error names.
+pub(crate) fn naming_detail_at_504<'a>(
+    path: &str,
+    details: &'a [ErrorDetail],
+) -> Option<&'a ErrorDetail> {
+    details
+        .iter()
+        .filter(|detail| !stands_at_504(path, detail) && named_code(detail).is_some())
+        .min_by_key(|detail| detail_rank(Some(path), detail))
+}
+
+/// The code [`naming_detail_at_504`] names, and whether it is another service's.
+pub(crate) fn code_at_504(path: &str, details: &[ErrorDetail]) -> Option<(String, bool)> {
+    let detail = naming_detail_at_504(path, details)?;
+    Some((named_code(detail)?, is_foreign_detail(path, detail)))
+}
+
+/// Whether `detail` says what stands under every status, an HTTP 504 included: a
+/// withdraw or internal transfer attempt that was refused alone
+/// ([`attempt_refused`]) or a final orders resource limit
+/// ([`final_resource_code`]), from the service the call `path` calls.
+fn stands_at_504(path: &str, detail: &ErrorDetail) -> bool {
+    !is_foreign_detail(path, detail)
+        && (attempt_refused(detail)
+            || decode_order_error_detail(detail)
+                .is_some_and(|order| final_resource_code(&order_error_code(order.code))))
+}
+
+/// Whether the details of an HTTP 504 to the call `path` decide it: each that
+/// says something stands under every status ([`stands_at_504`]). A 504 leaves
+/// the outcome of any other detail unknown.
+pub(crate) fn details_stand_at_504(path: &str, details: &[ErrorDetail]) -> bool {
+    let mut speaking = details
+        .iter()
+        .filter(|detail| detail_speaks(detail) || detail_counts(path, detail))
+        .peekable();
+    speaking.peek().is_some() && speaking.all(|detail| stands_at_504(path, detail))
+}
+
+/// The code an error keeps, for diagnosis.
+fn kept_code(err: &Error) -> Option<String> {
+    match err {
+        Error::Api { code, .. }
+        | Error::AdmissionUnavailable { code, .. }
+        | Error::ApiKeyRejected { code, .. }
+        | Error::PermissionDenied { code, .. } => Some(code.clone()),
+        Error::RateLimit { code, .. }
+        | Error::Server { code, .. }
+        | Error::GatewayTimeout { code, .. }
+        | Error::NotImplemented { code, .. } => code.clone(),
+        _ => None,
+    }
+}
+
+/// `message`, with `code` when it is one this SDK can't name and the message
+/// does not say it: its number is then all there is to report.
+fn labelled(message: String, code: Option<&str>) -> String {
+    match code {
+        Some(code) if code.starts_with("UNKNOWN_ERROR_CODE(") && !message.contains(code) => {
+            format!("{message} ({code})")
+        }
+        _ => message,
+    }
+}
+
+/// `mapped`, whatever it is, as an unknown outcome that names `code`.
+fn as_unknown_outcome(mapped: Error, code: Option<String>) -> Error {
+    if mapped.mutation_outcome_unknown() && (code.is_none() || kept_code(&mapped).is_some()) {
+        return mapped;
+    }
+    Error::Server {
+        message: labelled(mapped.to_string(), code.as_deref()),
+        code,
+        answer: mapped.answer().cloned().map(Box::new),
+    }
+}
+
+/// Reads an answer by all its details together, so that their order never
+/// changes the result. Each is read as if it came alone ([`map_answer`]), then:
+///
+/// - the outcome is unknown when any detail leaves it unknown. Another
+///   service's detail always does ([`is_foreign_detail`]), whatever it says and
+///   without a code too, and so does one that does not decode
+///   ([`is_undecodable_detail`]);
+/// - else it is a final refusal when any detail is one;
+/// - else it may be sent again, as every detail says. Beside one that says
+///   nothing, that is not known, and the outcome is unknown.
+///
+/// A sole detail decides alone, and with none that says anything the message
+/// and the status do. A REST problem is read by its code first (`own`), which
+/// then counts as one more detail of the called service.
+fn combine_details(err: &ConnectError, own: Option<Error>) -> Error {
+    let path = answer_path(err);
+    let (details, beside): (Vec<_>, Vec<_>) = if own.is_some() {
+        let mut details = details_beside(err);
+        details.retain(|detail| is_error_detail(path, detail));
+        (details, Vec::new())
+    } else {
+        err.details
+            .iter()
+            .cloned()
+            .partition(|detail| is_error_detail(path, detail))
+    };
+    // A whole batch refused as busy may be in effect in part.
+    let for_call = |mapped: Error| match path.map(|path| mapped.clone().for_procedure(path)) {
+        Some(called) if called.mutation_outcome_unknown() => called,
+        _ => mapped,
+    };
+    let foreign = |detail: &ErrorDetail| path.is_some_and(|path| is_foreign_detail(path, detail));
+    let mut silent = false;
+    let mut readings = Vec::with_capacity(details.len() + 1);
+    if let Some(own) = own.map(for_call) {
+        let rank = problem_rank(err, path, kept_code(&own).is_none());
+        readings.push((Verdict::of(&own), rank, own));
+    }
+    for detail in &details {
+        let proves_nothing = foreign(detail) || is_undecodable_detail(detail);
+        if !proves_nothing && !detail_speaks(detail) {
+            silent = true;
+            continue;
+        }
+        let mut alone = err.clone();
+        alone.details = beside.clone();
+        alone.details.push(detail.clone());
+        let mut mapped = map_answer(alone);
+        if proves_nothing {
+            mapped = as_unknown_outcome(mapped, typed_detail_code(detail));
+        } else {
+            mapped = for_call(mapped);
+        }
+        readings.push((Verdict::of(&mapped), detail_rank(path, detail), mapped));
+    }
+    if readings.is_empty() {
+        return map_answer(err.clone());
+    }
+    let decided = [Verdict::Unknown, Verdict::Final, Verdict::Retry]
+        .into_iter()
+        .find(|verdict| readings.iter().any(|(read, _, _)| read == verdict));
+    readings.retain(|(read, _, _)| Some(*read) == decided);
+    readings.sort_by(|(verdict, rank, err), (_, other_rank, other)| {
+        // Of several delays, the longest is the one that satisfies them all.
+        let delays = if *verdict == Verdict::Retry {
+            let delay = |err: &Error| err.retry_after().unwrap_or_default();
+            delay(other).total_cmp(&delay(err))
+        } else {
+            std::cmp::Ordering::Equal
+        };
+        delays.then_with(|| rank.cmp(other_rank))
+    });
+    let (verdict, _, mapped) = readings.swap_remove(0);
+    if verdict == Verdict::Retry && silent {
+        let code = kept_code(&mapped);
+        return as_unknown_outcome(mapped, code);
+    }
+    mapped
+}
+
+/// Whether `err` is a REST problem, which names its service by its path and was
+/// read so by the transport, whose own details it carries. A ConnectRPC error
+/// body, whose `code` is lowercase, can be kept as a problem too: it is still
+/// read by its details.
+fn is_rest_problem(err: &ConnectError) -> bool {
+    err.details.iter().any(|detail| {
+        detail.type_url == crate::transport::HTTP_PROBLEM_TYPE
+            && detail
+                .debug
+                .as_ref()
+                .and_then(|problem| problem.get("code")?.as_str())
+                .is_some_and(is_rest_code)
+    })
+}
+
+/// Whether `code` is spelled as a REST problem's: a ConnectRPC error's is
+/// lowercase.
+pub(crate) fn is_rest_code(code: &str) -> bool {
+    code.contains(|c: char| c.is_ascii_uppercase())
+}
+
+/// The typed details the transport kept beside a REST problem's code
+/// ([`BESIDE_TYPE`](crate::transport::BESIDE_TYPE)).
+fn details_beside(err: &ConnectError) -> Vec<ErrorDetail> {
+    let text = |detail: &serde_json::Value, field: &str| {
+        detail
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    err.details
+        .iter()
+        .filter(|detail| detail.type_url == crate::transport::BESIDE_TYPE)
+        .filter_map(|detail| detail.debug.as_ref()?.as_array())
+        .flatten()
+        .map(|detail| ErrorDetail {
+            type_url: text(detail, "type").unwrap_or_default(),
+            value: text(detail, "value"),
+            debug: None,
+        })
+        .collect()
+}
+
+/// The structured code a failed answer names: a typed detail's code (auth,
+/// orders, transfer, withdraw, ledger, alerts, claims or the request-size
+/// detail, read as given even when the detail is otherwise malformed), in
+/// whatever order the details came ([`detail_rank`]), else
 /// a REST problem's own `code`. `None` when it names none. Diagnostic only:
 /// it never makes a refusal of the code it names.
 pub(crate) fn answer_error_code(err: &ConnectError) -> Option<String> {
+    let path = answer_path(err);
     err.details
         .iter()
-        .find_map(typed_detail_code)
+        .filter_map(|detail| Some((detail_rank(path, detail), named_code(detail)?)))
+        .min()
+        .map(|(_, code)| code)
         .or_else(|| {
             err.details
                 .iter()
@@ -3509,7 +4140,7 @@ fn never_retried_code(code: &str) -> bool {
 /// Whether `procedure` is a batch create or batch cancel answered with a
 /// whole-request busy `code` that proves nothing there: other items of the
 /// request may already be in effect. The same code refuses a single order.
-fn batch_backlogged(procedure: &str, code: &str) -> bool {
+pub(crate) fn batch_backlogged(procedure: &str, code: &str) -> bool {
     matches!(
         procedure,
         "/orders.v1.OrdersService/BatchCreateOrders" | "/orders.v1.OrdersService/BatchCancelOrders"
@@ -3682,9 +4313,21 @@ fn retry_after_seconds(err: &ConnectError) -> Option<f64> {
     )
 }
 
-/// Map a ConnectRPC error into an SDK error.
+/// Map a ConnectRPC error into an SDK error. The typed details of an answer
+/// are read together, whatever their order, a REST problem's beside its code.
 pub fn map_connect_error(err: ConnectError) -> Error {
     let err = crate::transport::dry_run::explain_refusal(err);
+    let beside = err
+        .details
+        .iter()
+        .any(|detail| detail.type_url == crate::transport::BESIDE_TYPE);
+    let own = (beside || is_rest_problem(&err)).then(|| map_answer(err.clone()));
+    combine_details(&err, own)
+}
+
+/// [`map_connect_error`]'s reading of an answer that carries at most one error
+/// detail.
+fn map_answer(err: ConnectError) -> Error {
     if err
         .details
         .iter()
@@ -4028,6 +4671,33 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             answer: None,
         };
     }
+    // An HTTP 504 that names a code in a typed detail keeps it: an unknown
+    // outcome, whichever service named it.
+    if let Some(named) = err
+        .details
+        .iter()
+        .find(|detail| detail.type_url == crate::transport::DIAGNOSTIC_CODE_TYPE)
+        .and_then(|detail| detail.debug.as_ref())
+        && status == 504
+    {
+        let code = named
+            .get("code")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        if named.get("foreign").and_then(serde_json::Value::as_bool) == Some(true) {
+            return Error::Server {
+                message: labelled(fallback_message, code.as_deref()),
+                code,
+                answer: None,
+            };
+        }
+        return Error::GatewayTimeout {
+            message: fallback_message,
+            code,
+            answer: None,
+            problem: None,
+        };
+    }
     if has_marker(crate::transport::BARE_HTTP_ERROR_TYPE) {
         // A bare 404 means the route is missing; a contract code at 501 that
         // the server does not implement the call.
@@ -4125,8 +4795,8 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             answer: None,
         };
     }
-    // 3. A message that is only TIMESTAMP_SKEW.
-    if raw_message == auth_codes::TIMESTAMP_SKEW {
+    // 3. A message that is only TIMESTAMP_SKEW, when no detail says more.
+    if raw_message == auth_codes::TIMESTAMP_SKEW && !err.details.iter().any(detail_speaks) {
         return Error::TimestampSkew {
             status,
             problem: None,
@@ -4324,10 +4994,8 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
         }
         if let Some(rl) = decode_rate_limit_detail(detail) {
             // The rate limiter could not decide, which proves nothing about
-            // the write: the same error as the REST problem.
-            if err.code == ErrorCode::Unavailable
-                && rl.reason.as_known() == Some(FailureReason::AUTHORITY_UNAVAILABLE)
-            {
+            // the write under any status: the same error as the REST problem.
+            if rl.reason.as_known() == Some(FailureReason::AUTHORITY_UNAVAILABLE) {
                 return Error::Server {
                     message: fallback_message,
                     code: Some(problem_codes::RATE_LIMIT_AUTHORITY_UNAVAILABLE.to_owned()),
@@ -4475,6 +5143,9 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                 withdraw_detail.code.as_known().map(|c| c.proto_name()),
                 withdraw_detail.code.to_i32(),
             );
+            if is_attempt_refused_code(WITHDRAW_PACKAGE, &code) {
+                return attempt_refused_error(code, fallback_message);
+            }
             if matches!(
                 withdraw_detail.code.as_known(),
                 Some(WithdrawErrorCode::RateLimitExceeded)
@@ -4587,6 +5258,9 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                 transfer_detail.code.as_known().map(|c| c.proto_name()),
                 transfer_detail.code.to_i32(),
             );
+            if is_attempt_refused_code(TRANSFER_PACKAGE, &code) {
+                return attempt_refused_error(code, fallback_message);
+            }
             if matches!(
                 transfer_detail.code.as_known(),
                 Some(TransferErrorCode::RateLimitExceeded)
@@ -4655,7 +5329,12 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                     answer: None,
                 };
             }
-            if let Some(typed) =
+            // The price band and auction codes refuse only their own read.
+            if market_read_answers(
+                answer_path(&err).unwrap_or_default(),
+                service.package,
+                &code,
+            ) && let Some(typed) =
                 typed_code_error(service.package, &code, err.code, &fallback_message)
             {
                 return typed;
@@ -4803,7 +5482,15 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             code: surfaced_code.or(future_code),
             answer: None,
         },
-        ErrorCode::DeadlineExceeded => Error::transport(message),
+        // A deadline that names a code keeps it.
+        ErrorCode::DeadlineExceeded => match surfaced_code.or(future_code) {
+            Some(code) => Error::Server {
+                message,
+                code: Some(code),
+                answer: None,
+            },
+            None => Error::transport(message),
+        },
         ErrorCode::Unimplemented => Error::NotImplemented {
             message,
             code: surfaced_code,
@@ -5235,7 +5922,6 @@ mod tests {
             "ERROR_CODE_SERVICE_UNAVAILABLE",
             "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE",
             "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE",
-            "ERROR_CODE_CHAIN_METADATA_UNAVAILABLE",
             "ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE",
             "ERROR_CODE_FEE_UNAVAILABLE",
             "ERROR_CODE_STEP_UP_UNAVAILABLE",
@@ -5250,37 +5936,24 @@ mod tests {
                     ErrorDetail::from_message("chain.withdraw.v1.ErrorDetail", &detail),
                 ),
             );
-            // Only the generic SERVICE_UNAVAILABLE leaves a write unknown.
-            let generic = name == "ERROR_CODE_SERVICE_UNAVAILABLE";
-            assert_eq!(
-                matches!(mapped, Error::Server { .. }),
-                generic,
-                "{name}: {mapped:?}"
-            );
-            assert_eq!(mapped.is_retryable(), !generic, "{name}: {mapped:?}");
-            assert_eq!(mapped.mutation_outcome_unknown(), generic, "{name}");
+            // An earlier attempt with the same key may have moved the funds.
+            assert!(matches!(mapped, Error::Server { .. }), "{name}: {mapped:?}");
+            assert!(!mapped.is_retryable(), "{name}: {mapped:?}");
+            assert!(mapped.mutation_outcome_unknown(), "{name}");
         }
     }
 
     /// `ERROR_CODE_CONFLICT` is retryable only as the claims service's
-    /// refusal ("Retry the request."): withdraw and internal-transfer use the
-    /// same code for a conflict with existing state, which a retry repeats.
+    /// refusal ("Retry the request."): withdraw answers the same code for a
+    /// withdrawal still being processed, an unknown outcome, and a problem
+    /// that names no service is a refusal.
     #[test]
     fn only_a_claims_conflict_is_retryable() {
-        let transfer = TransferErrorDetail {
-            code: buffa::EnumValue::Known(TransferErrorCode::ERROR_CODE_CONFLICT),
-            ..Default::default()
-        };
         let withdraw = WithdrawErrorDetail {
             code: buffa::EnumValue::Known(WithdrawErrorCode::ERROR_CODE_CONFLICT),
             ..Default::default()
         };
         for err in [
-            map_connect_error(
-                ConnectError::new(ErrorCode::Aborted, "conflict").with_detail(
-                    ErrorDetail::from_message("transfer.v1.ErrorDetail", &transfer),
-                ),
-            ),
             map_connect_error(
                 ConnectError::new(ErrorCode::Aborted, "conflict").with_detail(
                     ErrorDetail::from_message("chain.withdraw.v1.ErrorDetail", &withdraw),
@@ -5294,10 +5967,12 @@ mod tests {
                 }),
             ),
         ] {
-            assert!(
-                matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_CONFLICT"),
-                "{err:?}"
-            );
+            let code = match &err {
+                Error::Server { code, .. } => code.as_deref(),
+                Error::Api { code, .. } => Some(code.as_str()),
+                _ => None,
+            };
+            assert_eq!(code, Some("ERROR_CODE_CONFLICT"), "{err:?}");
             assert!(!err.is_retryable(), "{err:?}");
         }
     }
@@ -5559,8 +6234,9 @@ mod tests {
                     ErrorDetail::from_message("transfer.v1.ErrorDetail", &detail),
                 ),
             );
-            // Only the generic SERVICE_UNAVAILABLE leaves a write unknown.
-            let generic = name == "ERROR_CODE_SERVICE_UNAVAILABLE";
+            // An earlier attempt with the same key may have moved the funds;
+            // a batch read wrote nothing.
+            let generic = name != "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE";
             assert_eq!(
                 matches!(mapped, Error::Server { .. }),
                 generic,

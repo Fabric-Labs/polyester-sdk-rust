@@ -117,6 +117,10 @@ impl HeatmapService {
     /// limit. In `peak` mode the base keyframe is only the replay's starting
     /// point: do not render it as a bucket. The newest buckets can be read
     /// again with more updates and a higher `book_seq_end`.
+    ///
+    /// `limit` is the most buckets one page returns, 1 to 20000, and at most
+    /// 5000 at the one-second interval. A limit outside that is a validation
+    /// error before any request; follow the page token for more.
     pub async fn get(
         &self,
         symbol: &str,
@@ -152,7 +156,9 @@ impl HeatmapService {
             heatmap_depth_for_levels, resolve_heatmap_interval, resolve_heatmap_quantity_mode,
         };
         use crate::errors::Error;
-        use crate::proto::marketdata::v1::{GetOrderbookHeatmapRequest, HeatmapTimeRange};
+        use crate::proto::marketdata::v1::{
+            GetOrderbookHeatmapRequest, HeatmapInterval, HeatmapTimeRange,
+        };
         use buffa::Enumeration as _;
         use buffa_types::google::protobuf::Timestamp;
         use std::time::{SystemTime, UNIX_EPOCH};
@@ -163,6 +169,15 @@ impl HeatmapService {
             super::limits::HEATMAP_LIMIT_MIN,
             super::limits::HEATMAP_LIMIT_MAX,
         )?;
+        let interval_enum = resolve_heatmap_interval(interval)?;
+        if interval_enum == HeatmapInterval::Interval1s {
+            super::limits::check_limit_range(
+                "heatmap.get",
+                limit,
+                super::limits::HEATMAP_LIMIT_MIN,
+                super::limits::HEATMAP_LIMIT_1S_MAX,
+            )?;
+        }
         self.ctx.wait_for_catalogs().await?;
         let symbol_id = self
             .ctx
@@ -173,7 +188,6 @@ impl HeatmapService {
                     "unknown symbol {symbol}; call hydrate_catalogs / get_spot_config first"
                 ))
             })?;
-        let interval_enum = resolve_heatmap_interval(interval)?;
         let depth_enum = heatmap_depth_for_levels(depth)?;
         let qty_mode = resolve_heatmap_quantity_mode(quantity_mode)?;
         let page_token = opts.page_token.unwrap_or_default();
@@ -754,6 +768,19 @@ impl InternalTransfersService {
     /// destination ID is dropped. Two destinations, an amount
     /// that cannot be put on the wire and a sub-account of 0 are refused
     /// with [`crate::errors::Error::Validation`], where their field ranks.
+    ///
+    /// A retry with the same idempotency key and values is answered by the
+    /// transfer that key holds. While
+    /// [`crate::errors::Error::mutation_outcome_unknown`] is true of the error,
+    /// send the same request again with the same key, never a new one. When
+    /// [`crate::errors::Error::is_idempotency_key_abandoned`] is true nothing
+    /// moved under the key and nothing ever will: send the transfer again under
+    /// a new key.
+    ///
+    /// If a resend with the same key answers `ERROR_CODE_INSUFFICIENT_FUNDS`
+    /// while an earlier attempt may still be running, treat the outcome as
+    /// unknown: send the same key again or read the transfer, do not switch to
+    /// a new key.
     pub async fn create(
         &self,
         params: crate::models::CreateInternalTransferParams,
@@ -908,7 +935,8 @@ impl InternalTransfersService {
     /// [`crate::errors::Error::is_idempotency_key_abandoned`] is true
     /// (`ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED`). Nothing moved under the key
     /// and it is final, not retryable and not an unknown outcome: submit the
-    /// batch under a new key.
+    /// batch under a new key. Answered as a server failure (HTTP 5xx) it is an
+    /// unknown outcome like any other.
     pub async fn batch_create(
         &self,
         params: crate::models::BatchCreateInternalTransfersParams,
@@ -1033,7 +1061,8 @@ impl InternalTransfersService {
     ///
     /// If a batch was submitted under the key, it answers that batch's
     /// outcome (`accepted`, `processing` or `refused`, as [`Self::get_batch`]
-    /// reads it) and changes nothing. Otherwise it records the key as
+    /// reads it) and changes nothing. If there is none, or the batch still
+    /// waits for an MFA proof it needs, it records the key as
     /// abandoned and answers status `abandoned`, with no `request_id` and no
     /// legs: no funds moved under the key and none ever will. Every later
     /// [`Self::batch_create`] under the key, a retry included, is then refused
@@ -2102,7 +2131,12 @@ impl TransfersService {
     /// Subscribe to private transfer updates.
     ///
     /// Each publication batches transfer legs; every leg arrives on its own,
-    /// oldest first. `(transfer_id, account_code, is_debit)` identifies a leg.
+    /// oldest first. `(transfer_id, account_code, is_debit)` identifies a leg,
+    /// and a later leg with the same identity replaces the earlier one: do not
+    /// drop it as a duplicate, it can carry details the first one lacked. A
+    /// deposit or withdrawal leg whose details take longer than a few minutes
+    /// arrives without its flow ID, external chain or address, and usually
+    /// again once they are known.
     pub async fn subscribe(
         &self,
         account_id: Option<&str>,
@@ -2998,11 +3032,13 @@ fn batch_create_failure(err: connectrpc::ConnectError, procedure: &str) -> crate
     use crate::errors::Error;
     let mapped = crate::transport::Factory::map_error(err.clone()).for_procedure(procedure);
     // An abandoned key is the one refusal that proves nothing moved and
-    // nothing ever will under the key: it stays the final refusal it maps to.
+    // nothing ever will under the key: it stays the final refusal it maps to,
+    // unless a server failure answers it, which proves nothing of a batch.
     // A call that got no answer, such as a refused connection or a deadline
     // that passed before any answer, is already an unknown outcome, and stays
     // the transport error it is. An answered deadline keeps its answer below.
-    if mapped.is_idempotency_key_abandoned()
+    let server_failure = mapped.answer().is_some_and(|answer| answer.status >= 500);
+    if (mapped.is_idempotency_key_abandoned() && !server_failure)
         || matches!(mapped, Error::Transport { answer: None, .. })
     {
         return mapped;

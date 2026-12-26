@@ -3009,9 +3009,9 @@ pub const LENDING_SERVICE_REPAY_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::s
 /// LendingService supplies to and withdraws from the lending pools with the
 /// account's Trading balance, and repays what the account has borrowed from
 /// them. Each command answers whether the request was taken, not its
-/// outcome: the outcome of a supply, a withdrawal or a cancel is read with
-/// the request lookup, and what a repay left owed with the lending account
-/// read.
+/// outcome: the outcome of a supply, a withdrawal, a repay or a cancel is
+/// read with the request lookup, and what the account still owes after a
+/// repay with the lending account read.
 /// A request is taken at most once, and only at or before its not_after.
 /// To retry an unanswered request, use the same request_id and terms.
 /// A matching copy can replay the first answer while it is kept, for
@@ -3100,7 +3100,13 @@ pub trait LendingService: Send + Sync + 'static {
     /// REQUEST_ID_CONFLICT when the request_id was taken for other terms;
     /// REQUEST_ID_IN_USE when a queued withdrawal holds the request_id;
     /// INSUFFICIENT_FUNDS when the free balance does not cover the amount;
+    /// INSUFFICIENT_MARGIN when the account owes the asset and the supply would
+    /// leave it below its initial margin;
     /// REQUEST_IN_PROGRESS when an earlier copy is still being taken;
+    /// POOL_NOT_FOUND when the asset has no lending pool: the request had no
+    /// effect, and sending it again does not help while the asset has no
+    /// pool. POOL_UNAVAILABLE does not say whether a pool exists: its answer
+    /// may change, and it is the one to send again;
     /// POOL_UNAVAILABLE, REQUEST_RECEIPTS_EXHAUSTED, POSITIONS_FULL,
     /// OVERLOADED and UNAVAILABLE when the request cannot be taken now: send
     /// the same request again. OUTCOME_UNKNOWN when no answer came in time:
@@ -3212,9 +3218,9 @@ pub trait LendingService: Send + Sync + 'static {
     /// first and then principal, and the rest returns to the free balance.
     /// Repaying all, the whole debt is paid or the request is refused: no part
     /// of the debt is left unpaid.
-    /// The answer says whether the request was taken. Read what the account
-    /// still owes with the lending account read: the request lookup does not
-    /// return a repay.
+    /// The answer says whether the request was taken. Read its outcome with
+    /// the request lookup: what the pool took, or why it refused the repay.
+    /// Read what the account still owes with the lending account read.
     /// Needs the LENDING_REPAY action (owner, admin, treasury, leveraged
     /// trader and trader roles), from a session or an API key.
     /// Errors: as Supply, and INSUFFICIENT_FUNDS when the free balance does

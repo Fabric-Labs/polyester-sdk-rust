@@ -305,23 +305,6 @@ pub(crate) fn decimal_text(kind: IdKind, decimal: &str) -> String {
     }
 }
 
-/// The text of a field of `kind` that carries a bare base58 ID: the prefix
-/// before it; empty stays empty, and text that is no canonical base58 ID is
-/// returned as the API wrote it.
-pub(crate) fn bare_text(kind: IdKind, bare: &str) -> String {
-    let Some((prefix, Form::U64)) = registry::entry(kind) else {
-        return bare.to_owned();
-    };
-    if bare.is_empty() {
-        return String::new();
-    }
-    let candidate = format!("{prefix}_{bare}");
-    match decode(kind, &candidate, u128::from(u64::MAX)) {
-        Ok(value) if value != 0 => candidate,
-        _ => bare.to_owned(),
-    }
-}
-
 /// An ID parameter of `kind`, named `label`, as REST writes it: refused with
 /// [`Error::Validation`] naming `label` and the prefix unless it is the
 /// canonical public ID of a non-zero `u64`.

@@ -317,21 +317,22 @@ async fn rate_limit_problem_reads_only_the_camel_case_member() {
     assert_eq!(err.retry_after(), Some(2.0));
 }
 
-/// AUTH_RESOURCE_EXHAUSTED is a capacity refusal that waiting does not
-/// resolve, not a rate limit.
+/// AUTH_ACCOUNT_CAPACITY_REACHED says that no new account can be created right
+/// now: not a rate limit, and not retryable, as sending it again at once does
+/// not help.
 #[tokio::test]
-async fn auth_resource_exhausted_problem_is_not_a_rate_limit() {
+async fn account_capacity_problem_is_not_a_rate_limit() {
     let err = me_error(|| {
         response(
             429,
             PROBLEM,
-            r#"{"code":"AUTH_RESOURCE_EXHAUSTED","detail":"no new account can be created","status":429,"title":"Resource Exhausted","type":"https://polyester.dev/problems/auth-resource-exhausted"}"#,
+            r#"{"code":"AUTH_ACCOUNT_CAPACITY_REACHED","detail":"No new account can be created right now. Try again later.","status":429,"title":"Account Capacity Reached","type":"https://polyester.dev/problems/auth-account-capacity-reached"}"#,
             &[],
         )
     })
     .await;
     assert!(
-        matches!(&err, Error::Api { code, .. } if code == "AUTH_RESOURCE_EXHAUSTED"),
+        matches!(&err, Error::Api { code, .. } if code == "AUTH_ACCOUNT_CAPACITY_REACHED"),
         "{err:?}"
     );
     assert!(!err.is_retryable());
@@ -489,12 +490,22 @@ async fn only_the_exact_size_detail_type_is_read() {
         .to_string();
         let err = me_error(move || response(429, JSON, &body, &[])).await;
         assert_eq!(err.is_request_too_large(), sized, "{type_name}: {err:?}");
-        if !sized {
-            assert!(
-                matches!(&err, Error::RateLimit { .. }),
-                "{type_name}: {err:?}"
-            );
-        }
+        // A type of another package is another service's detail, which leaves
+        // the outcome unknown.
+        let foreign = matches!(
+            type_name,
+            "evilpolyester.api.v1.RequestErrorDetail" | "other.polyester.api.v1.RequestErrorDetail"
+        );
+        assert_eq!(
+            matches!(&err, Error::Server { .. }),
+            foreign,
+            "{type_name}: {err:?}"
+        );
+        assert_eq!(
+            matches!(&err, Error::RateLimit { .. }),
+            !sized && !foreign,
+            "{type_name}: {err:?}"
+        );
     }
 }
 

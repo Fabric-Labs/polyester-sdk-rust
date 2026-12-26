@@ -152,8 +152,8 @@ pub(crate) const INVALID_CLIENT_ORDER_ID: &str = "ERROR_CODE_INVALID_CLIENT_ORDE
 /// outside the rule is refused as [`Error::Api`] with
 /// [`INVALID_CLIENT_ORDER_ID`], the API's code for it, and the violation
 /// `order.client_order_id` (rule `format`);
-/// one that starts with [`TRIGGER_CLIENT_ORDER_ID_PREFIX`] with the same code
-/// and no violation. Only a new order is checked for the prefix: a modify or
+/// one that starts with a reserved prefix with the same code and field (rule
+/// `reserved_prefix`). Only a new order is checked for the prefix: a modify or
 /// replace may keep a trigger's order's own name, and a lookup names that
 /// order by it.
 /// Orders check the two steps apart ([`new_order_client_order_id_format`],
@@ -163,13 +163,13 @@ pub(crate) const INVALID_CLIENT_ORDER_ID: &str = "ERROR_CODE_INVALID_CLIENT_ORDE
 pub(crate) fn optional_new_order_client_order_id(value: Option<&str>) -> Result<Option<String>> {
     let id = new_order_client_order_id_format(value)?;
     if let Some(id) = id.as_deref() {
-        refuse_reserved_prefix(id)?;
+        refuse_reserved_prefix(id, Some("order.client_order_id"))?;
     }
     Ok(id)
 }
 
 /// A new order's client order ID: `optional_new_order_client_order_id`'s first check, the ID's length and
-/// characters, alone: the server checks the reserved prefix elsewhere.
+/// characters, alone: the server checks the reserved prefix after it.
 pub(crate) fn new_order_client_order_id_format(value: Option<&str>) -> Result<Option<String>> {
     let Some(id) = as_given_if_any(value, "client_order_id")? else {
         return Ok(None);
@@ -184,7 +184,7 @@ pub(crate) fn new_order_client_order_id_format(value: Option<&str>) -> Result<Op
 pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&str>> {
     let id = client_order_id_if_any(value)?;
     if let Some(id) = id {
-        refuse_reserved_prefix(id)?;
+        refuse_reserved_prefix(id, None)?;
     }
     Ok(id)
 }
@@ -210,27 +210,35 @@ pub(crate) fn refuse_liquidation_prefix(id: Option<String>) -> Result<Option<Str
 
 /// Refuse a new order's client order ID that starts with
 /// [`TRIGGER_CLIENT_ORDER_ID_PREFIX`] or
-/// [`LIQUIDATION_CLIENT_ORDER_ID_PREFIX`].
-pub(crate) fn refuse_reserved_prefix(id: &str) -> Result<()> {
-    if id.starts_with(LIQUIDATION_CLIENT_ORDER_ID_PREFIX) {
+/// [`LIQUIDATION_CLIENT_ORDER_ID_PREFIX`]. When `field_path` is given, the
+/// refusal carries the violation the API answers there (rule
+/// `reserved_prefix`).
+pub(crate) fn refuse_reserved_prefix(id: &str, field_path: Option<&str>) -> Result<()> {
+    for (prefix, orders) in [
+        (
+            LIQUIDATION_CLIENT_ORDER_ID_PREFIX,
+            "the exchange places to liquidate an account",
+        ),
+        (TRIGGER_CLIENT_ORDER_ID_PREFIX, "a trigger places"),
+    ] {
+        if !id.starts_with(prefix) {
+            continue;
+        }
+        let message = format!(
+            "client_order_id {id:?} starts with {prefix:?}, which the API reserves for the orders {orders}"
+        );
         return Err(Error::Api {
-            message: format!(
-                "client_order_id {id:?} starts with {LIQUIDATION_CLIENT_ORDER_ID_PREFIX:?}, which the API reserves for the orders the exchange places to liquidate an account"
-            ),
             code: INVALID_CLIENT_ORDER_ID.to_owned(),
             metadata: Vec::new(),
-            violations: Vec::new(),
-            answer: None,
-        });
-    }
-    if id.starts_with(TRIGGER_CLIENT_ORDER_ID_PREFIX) {
-        return Err(Error::Api {
-            message: format!(
-                "client_order_id {id:?} starts with {TRIGGER_CLIENT_ORDER_ID_PREFIX:?}, which the API reserves for the orders a trigger places"
-            ),
-            code: INVALID_CLIENT_ORDER_ID.to_owned(),
-            metadata: Vec::new(),
-            violations: Vec::new(),
+            violations: field_path
+                .map(|path| crate::models::OrderFieldViolation {
+                    field_path: path.to_owned(),
+                    rule_id: "reserved_prefix".to_owned(),
+                    message: message.clone(),
+                })
+                .into_iter()
+                .collect(),
+            message,
             answer: None,
         });
     }

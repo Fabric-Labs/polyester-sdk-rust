@@ -45,6 +45,9 @@ pub mod notifications;
 #[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
 pub mod orderbook;
 pub mod orders;
+#[cfg(feature = "partner")]
+#[cfg_attr(docsrs, doc(cfg(feature = "partner")))]
+pub mod partner;
 #[cfg(feature = "pnl")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pnl")))]
 pub mod pnl;

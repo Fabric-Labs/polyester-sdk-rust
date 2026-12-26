@@ -1,6 +1,7 @@
 //! Trigger response decoders.
 
 use super::common::{paired_ts_ns, require_id};
+use super::dust::e18_amount;
 use super::enums::{enum_value_self_trade_prevention_mode, enum_value_side};
 use super::money::{attach_qty_scale, decode_price_ticks, decode_qty_scaled};
 use super::orders::u128_field;
@@ -8,7 +9,7 @@ use crate::codecs::scalars::TsNs;
 use crate::models::{
     BatchCancelTriggersResult, BatchCancelTriggersResultItem, CancelAllTriggersResult,
     CancelOcoResult, CreateOcoResult, MaxSlippage, Trigger, TriggerDetails, TriggerEvent,
-    TriggerEventsList, TriggerLadderDetails, TriggerMutationResult, TriggerPovDetails,
+    TriggerEventsList, TriggerHold, TriggerLadderDetails, TriggerMutationResult, TriggerPovDetails,
     TriggerStopDetails, TriggerTrailingDetails, TriggerTwapDetails, TriggersList,
 };
 use crate::proto::orders::v1::{
@@ -19,10 +20,10 @@ use crate::proto::triggers::v1::{
     CancelTriggerResponse, ConditionalTrigger, CreateOcoResponse, CreateTriggerResponse,
     GetTriggerResponse, LadderDistribution, LadderOutcome, ListTriggerEventsResponse,
     ListTriggersResponse, ModifyTriggerResponse, PauseTriggerResponse, ResumeTriggerResponse,
-    Trigger as ProtoTrigger, TriggerEvent as ProtoTriggerEvent, TriggerEventType, TriggerStatus,
-    TriggerType, batch_cancel_triggers_result_item, cancel_all_triggers_response,
-    conditional_child_execution, trailing_stop_trigger, trigger, trigger_event, trigger_market_ioc,
-    twap_market_ioc, twap_trigger,
+    Trigger as ProtoTrigger, TriggerEvent as ProtoTriggerEvent, TriggerEventType,
+    TriggerHold as ProtoTriggerHold, TriggerStatus, TriggerType, batch_cancel_triggers_result_item,
+    cancel_all_triggers_response, conditional_child_execution, trailing_stop_trigger, trigger,
+    trigger_event, trigger_market_ioc, twap_market_ioc, twap_trigger,
 };
 use crate::public_id::{self as pid, IdKind, fields::triggers_v1 as f};
 use crate::types::Price;
@@ -532,7 +533,8 @@ fn trailing_details_cap(
 
 /// # Errors
 ///
-/// [`crate::Error::ResponseContract`] when a quantity is negative.
+/// [`crate::Error::ResponseContract`] when a quantity is negative or the held
+/// amount is past what an [`crate::AssetAmount`] holds.
 pub fn trigger_from_proto(msg: &ProtoTrigger) -> crate::errors::Result<Trigger> {
     let symbol_id = msg.symbol_id;
     let symbol_id_opt = if symbol_id == 0 {
@@ -589,6 +591,25 @@ pub fn trigger_from_proto(msg: &ProtoTrigger) -> crate::errors::Result<Trigger> 
         failure_reason,
         details,
         version: (msg.version != 0).then_some(msg.version),
+        hold: msg.hold.as_option().map(trigger_hold).transpose()?,
+        fire_refusal_reason: msg
+            .fire_refusal_reason
+            .as_ref()
+            .map(trigger_failure_label)
+            .unwrap_or_default(),
+    })
+}
+
+/// What a trigger holds itself of the trading balance.
+fn trigger_hold(msg: &ProtoTriggerHold) -> crate::errors::Result<TriggerHold> {
+    Ok(TriggerHold {
+        asset_id: msg.asset_id,
+        amount: e18_amount(
+            "GetTrigger",
+            "hold.amount",
+            msg.amount.as_option(),
+            (msg.asset_id != 0).then_some(msg.asset_id),
+        )?,
     })
 }
 
@@ -2515,6 +2536,61 @@ mod tests {
         .unwrap();
         assert_eq!(refused.fire_refusal_reason, "trigger_stopping");
         assert!(refused.cancel_reason.is_empty() && refused.failure_reason.is_empty());
+    }
+
+    /// A live trigger's read says what it holds, exactly, and why its latest
+    /// fire waits; a read without a hold reports none, not a zero one.
+    #[test]
+    fn a_trigger_reads_its_hold_and_why_its_latest_fire_was_refused() {
+        use crate::proto::polyester::r#type::v1::U128;
+        let read = |hold: Option<ProtoTriggerHold>, reason: Option<TriggerFailureReason>| {
+            trigger_from_proto(&ProtoTrigger {
+                trigger_id: 5,
+                status: TriggerStatus::StatusArmed.into(),
+                hold: hold.into(),
+                fire_refusal_reason: reason.map(Into::into),
+                ..Default::default()
+            })
+        };
+        let hold = |hi, lo| ProtoTriggerHold {
+            asset_id: 7,
+            amount: U128 {
+                hi,
+                lo,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        };
+        let held = read(Some(hold(9, 12_390_706_187_967_438_848)), None)
+            .unwrap()
+            .hold
+            .expect("a hold");
+        assert_eq!((held.asset_id, held.amount.asset_id()), (7, Some(7)));
+        assert_eq!(held.amount.as_scaled(), 178_411_402_851_353_403_392);
+        let zero = read(Some(hold(0, 0)), None).unwrap().hold.expect("a hold");
+        assert_eq!(zero.amount.as_scaled(), 0);
+        let none = read(None, None).unwrap();
+        assert_eq!((none.hold, none.fire_refusal_reason.as_str()), (None, ""));
+        assert!(matches!(
+            read(Some(hold(u64::MAX, 0)), None),
+            Err(crate::Error::ResponseContract { .. })
+        ));
+        for (reason, want) in [
+            (
+                TriggerFailureReason::TRIGGER_FAILURE_REASON_EXIT_PRICE_OUT_OF_BOUNDS,
+                "exit_price_out_of_bounds",
+            ),
+            (
+                TriggerFailureReason::TRIGGER_FAILURE_REASON_EXIT_MARGIN_INSUFFICIENT,
+                "exit_margin_insufficient",
+            ),
+        ] {
+            let waiting = read(None, Some(reason)).unwrap();
+            assert_eq!(waiting.fire_refusal_reason, want);
+            assert_eq!(waiting.status, "armed");
+            assert!(waiting.failure_reason.is_empty());
+        }
     }
 
     /// A trigger failure reason's number is the orders error code of the same

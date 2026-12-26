@@ -976,7 +976,8 @@ pub enum ErrorCode {
     /// Quantity does not align with the pair step size.
     ERROR_CODE_QTY_STEP_SIZE = 8i32,
     /// The client order ID is already reserved on this account by an active order
-    /// or by an order that became terminal less than 90 seconds ago. Reuse returns
+    /// or by an order that became terminal less than 90 seconds ago, or a pending
+    /// or refused replacement holds it. Reuse returns
     /// this code even with the same payload. Use GetOrder to reconcile, then retry
     /// with a new client order ID.
     ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID = 9i32,
@@ -1181,9 +1182,9 @@ pub enum ErrorCode {
     /// trailing-stop leg, or replaces such an order, and it can't carry legs of
     /// its own. Nothing changed.
     ERROR_CODE_ATTACHED_RISK_NOT_SUPPORTED = 82i32,
-    /// The account has too many filled or ended orders whose settlement has not
-    /// completed yet. Nothing changed; the request is accepted again once settlement
-    /// catches up.
+    /// Settlement of recent fills is behind, for this account or for the exchange.
+    /// Nothing changed: the request was not accepted. Cancels still work. Retry
+    /// after a short wait.
     ERROR_CODE_SETTLEMENT_BACKLOGGED = 84i32,
     /// The order would take the total quantity resting at its price past the
     /// most a price level can hold, even if some quantity still fits. Nothing
@@ -1352,8 +1353,8 @@ pub enum ErrorCode {
     /// The trigger's slippage bound in basis points is not valid for its child
     /// order.
     ERROR_CODE_SLIPPAGE_BPS_INVALID = 252i32,
-    /// The trigger change was not confirmed within its time bound. Its outcome is
-    /// unknown and it may still apply. A cancel is safe to resend; a repeat may
+    /// The trigger change was not confirmed within its time bound, or its answer
+    /// could not be read. Its outcome is unknown and it may still apply. A cancel is safe to resend; a repeat may
     /// answer ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS while the first is still
     /// being applied: wait and resend, or read the trigger. Before
     /// retrying a pause, resume or modify, read the trigger: GetTrigger by
@@ -1476,16 +1477,18 @@ pub enum ErrorCode {
     /// remaining quantity. Nothing changed; a slice can be raised up to what the
     /// TWAP still has to execute.
     ERROR_CODE_CHILD_QTY_EXCEEDS_REMAINING = 296i32,
-    /// The order cancellation was sent but not confirmed in time. Its outcome is
-    /// unknown and it may still apply; read the order before retrying. For a batch
-    /// cancellation, every item's outcome is unknown; read them back. For a cancel
-    /// all, some or all of the matching orders may be canceled; read open orders.
-    /// For a cancel all after heartbeat, the switch may or may not have been armed,
-    /// refreshed or disabled; send the heartbeat again.
+    /// The order cancellation was sent but not confirmed in time, or its answer
+    /// could not be read. Its outcome is unknown and it may still apply; read the
+    /// order before retrying. For a batch cancellation, every item's outcome is
+    /// unknown; read them back. For a cancel all, some or all of the matching
+    /// orders may be canceled; read open orders. For a cancel all after heartbeat,
+    /// the switch may or may not have been armed, refreshed or disabled; send the
+    /// heartbeat again.
     ERROR_CODE_ORDER_CANCEL_OUTCOME_UNKNOWN = 297i32,
-    /// The order modification was sent but not confirmed in time. Its outcome is
-    /// unknown and it may still apply; read the order before retrying. For a batch
-    /// replacement, every item's outcome is unknown; read them back.
+    /// The order modification was sent but not confirmed in time, or its answer
+    /// could not be read. Its outcome is unknown and it may still apply; read the
+    /// order before retrying. For a batch replacement, every item's outcome is
+    /// unknown; read them back.
     ERROR_CODE_ORDER_MODIFY_OUTCOME_UNKNOWN = 298i32,
     /// This order is being canceled while the account's balances are brought back
     /// in line, so it can't be changed. Nothing changed; cancels still work, and
@@ -1515,16 +1518,16 @@ pub enum ErrorCode {
     /// order reaches the book; nothing is placed. Choose a price the market has
     /// not reached.
     ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY = 302i32,
-    /// The order was sent but not confirmed in time. Its outcome is unknown and
-    /// it may have been accepted; read the order by its client order ID, or read
-    /// open orders, before retrying. For a batch create, every item's outcome is
-    /// unknown; read them back, or repeat the batch with the same request ID and
-    /// payload within 90 seconds of the first attempt, which returns decided
-    /// items' original results and retries the rest without admitting any item
-    /// twice.
+    /// The order was sent but not confirmed in time, or its answer could not be
+    /// read. Its outcome is unknown and it may have been accepted; read the order
+    /// by its client order ID, or read open orders, before retrying. For a batch
+    /// create, every item's outcome is unknown; read them back, or repeat the
+    /// batch with the same request ID and payload within 90 seconds of the first
+    /// attempt, which returns decided items' original results and retries the rest
+    /// without admitting any item twice.
     ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN = 303i32,
-    /// The trigger was sent but not confirmed in time. Its outcome is unknown and
-    /// it may have been created; read the triggers for its client trigger ID,
+    /// The trigger was sent but not confirmed in time, or its answer could not be
+    /// read. Its outcome is unknown and it may have been created; read the triggers for its client trigger ID,
     /// or an OCO's for its client list ID, before retrying.
     ERROR_CODE_TRIGGER_CREATE_OUTCOME_UNKNOWN = 304i32,
     /// The request names a listed trading pair other than the trigger's own, so
@@ -1776,8 +1779,16 @@ pub enum ErrorCode {
     /// A cancel-all-after arm by an API key on an account whose cancel-all-after
     /// timers are already armed by eight other API keys: each API key arms its
     /// own timer, at most eight API keys per account. Nothing was armed. Disarm
-    /// one of those timers (timeout 0) or arm with one of those keys; refreshing
-    /// a key's armed timer is always accepted.
+    /// one of those timers (timeout 0) or arm with one of those keys. A key
+    /// whose timer is already armed never needs another place, so this limit never
+    /// refuses its refresh. The refresh still has to pass the key's market policy,
+    /// the cancellation rate limit and every other check of the request.
+    /// Also answered, with HTTP 429, to a trade WebSocket upgrade that asks for
+    /// cancel-on-disconnect while eight other API keys already hold it on the
+    /// account: no session starts and nothing is armed. Cancel-on-disconnect and
+    /// cancel-all-after timers are counted separately, so disarming a timer does
+    /// not help there. Open the session without cancel-on-disconnect, or use one
+    /// of those keys.
     ERROR_CODE_CANCEL_ALL_AFTER_KEY_LIMIT_REACHED = 342i32,
     /// The TWAP's slice size variance is above 2000 basis points (20 %) of the
     /// even slice. The trigger was not placed and nothing changed.
@@ -1839,16 +1850,17 @@ pub enum ErrorCode {
     /// nothing is armed. Open the session without cancel-on-disconnect, or
     /// use a key whose policy allows every pair (spot market scope ALL).
     ERROR_CODE_API_KEY_CANCEL_ON_DISCONNECT_DENY = 354i32,
-    /// The account has borrowed, and this order adds risk: placing it would
-    /// leave the account's collateral below the initial margin its debt needs.
+    /// The account has borrowed, has credit reserved for an order, or this order
+    /// would borrow, and the order adds risk: placing it would leave the account's
+    /// collateral below the initial margin its borrowing needs.
     /// The order was not placed and nothing changed. A smaller order, a
-    /// repayment, more collateral or a price move lets a retry pass. Orders that
-    /// reduce risk, cancels, and any order of an account that owes nothing are
-    /// not refused this way.
+    /// repayment, more collateral or a price move lets a retry pass. Not refused
+    /// this way: cancels, orders that reduce risk, and orders that do not borrow
+    /// of an account that owes nothing and has no credit reserved for an order.
     ERROR_CODE_INSUFFICIENT_MARGIN = 355i32,
-    /// The account has borrowed, and this order adds risk, but a price needed to
-    /// value the account's collateral and debt is not available or not current
-    /// right now. The order was not placed and nothing changed. Retry shortly.
+    /// The account has borrowed, has credit reserved for an order, or this order
+    /// would borrow, and the order adds risk, but a price needed to value the
+    /// account's collateral and debt is not available or not current right now. The order was not placed and nothing changed. Retry shortly.
     ERROR_CODE_INDEX_PRICE_STALE = 356i32,
     /// The account has borrowed or lends in a lending pool whose current state
     /// cannot be read right now, so the account's margin cannot be checked. The
@@ -1866,12 +1878,31 @@ pub enum ErrorCode {
     /// does not help while the liquidation runs: send the request again once it
     /// has ended.
     ERROR_CODE_ACCOUNT_LIQUIDATING = 359i32,
-    /// The account has borrowed, and this order adds risk, but the account's
-    /// balance cannot be confirmed right now, so its margin cannot be checked. The
-    /// order was not placed and nothing changed. Retry shortly. Orders that reduce
-    /// risk, cancels, and any order of an account that owes nothing are not
-    /// refused this way.
+    /// The account has borrowed, has credit reserved for an order, or this order
+    /// would borrow, and the order adds risk, but the account's balance or the
+    /// lending pool's figures cannot be confirmed right now, so the account's
+    /// margin cannot be checked. The order was not placed and nothing changed.
+    /// Retry shortly. Not refused this way: cancels, orders that reduce risk, and
+    /// orders that do not borrow of an account that owes nothing and has no credit
+    /// reserved for an order.
     ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE = 360i32,
+    /// The estimated borrow APR of the asset at placement is above the highest the
+    /// account accepts (lending.v1 LendingSettings.max_borrow_apr_percent). Until
+    /// a fresh pool APR arrives, the estimate can be above the actual APR, even
+    /// when that has not changed. Answered as ERROR_CODE_ASSET_NOT_BORROWABLE is,
+    /// for an asset that can be borrowed on an account with margin enabled. The
+    /// order was not placed. Only that order is refused: a new order is checked
+    /// again. Raise the limit, or retry shortly or once the APR is lower. Only
+    /// placing an order is checked. The limit is not a cap on what an open order
+    /// or a debt pays later: each pays the pool's current APR, also above the
+    /// limit, and no open order is canceled for it.
+    ERROR_CODE_BORROW_APR_ABOVE_LIMIT = 361i32,
+    /// The market price is too far from the index price, so the order was not sent. The trigger stays active and will try again.
+    /// Only reported when a trigger tries to send its order.
+    ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS = 339i32,
+    /// Not enough margin to execute this trigger now. It stays active and will try again.
+    /// Only reported when a trigger tries to send its order.
+    ERROR_CODE_EXIT_MARGIN_INSUFFICIENT = 362i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2627,6 +2658,15 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const CapitalViewUnavailable: Self = Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_BORROW_APR_ABOVE_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BorrowAprAboveLimit: Self = Self::ERROR_CODE_BORROW_APR_ABOVE_LIMIT;
+    ///Idiomatic alias for [`Self::ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExitPriceOutOfBounds: Self = Self::ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS;
+    ///Idiomatic alias for [`Self::ERROR_CODE_EXIT_MARGIN_INSUFFICIENT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExitMarginInsufficient: Self = Self::ERROR_CODE_EXIT_MARGIN_INSUFFICIENT;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -3391,6 +3431,15 @@ impl ::buffa::Enumeration for ErrorCode {
             360i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE)
             }
+            361i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_BORROW_APR_ABOVE_LIMIT)
+            }
+            339i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS)
+            }
+            362i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_EXIT_MARGIN_INSUFFICIENT)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -3925,6 +3974,15 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_ACCOUNT_LIQUIDATING => "ERROR_CODE_ACCOUNT_LIQUIDATING",
             Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE => {
                 "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"
+            }
+            Self::ERROR_CODE_BORROW_APR_ABOVE_LIMIT => {
+                "ERROR_CODE_BORROW_APR_ABOVE_LIMIT"
+            }
+            Self::ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS => {
+                "ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS"
+            }
+            Self::ERROR_CODE_EXIT_MARGIN_INSUFFICIENT => {
+                "ERROR_CODE_EXIT_MARGIN_INSUFFICIENT"
             }
         }
     }
@@ -4807,6 +4865,15 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE)
             }
+            "ERROR_CODE_BORROW_APR_ABOVE_LIMIT" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_BORROW_APR_ABOVE_LIMIT)
+            }
+            "ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS)
+            }
+            "ERROR_CODE_EXIT_MARGIN_INSUFFICIENT" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_EXIT_MARGIN_INSUFFICIENT)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -5063,6 +5130,9 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_CREDIT_ORDER_NOT_MODIFIABLE,
             Self::ERROR_CODE_ACCOUNT_LIQUIDATING,
             Self::ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE,
+            Self::ERROR_CODE_BORROW_APR_ABOVE_LIMIT,
+            Self::ERROR_CODE_EXIT_PRICE_OUT_OF_BOUNDS,
+            Self::ERROR_CODE_EXIT_MARGIN_INSUFFICIENT,
         ]
     }
 }
@@ -7510,6 +7580,25 @@ pub struct OrderIntent {
     /// The ID is reserved while its order is active. If it is still bound to that
     /// order when it becomes terminal, it is free to reuse 90 seconds after that
     /// transition.
+    /// An ID you proposed in a request that made no order is free sooner: after a
+    /// create refused in its answer, and after a modify that ended the order at
+    /// its filled quantity with no successor. Use such an ID again only once that
+    /// request has answered and every cancel you sent by the ID has answered. A
+    /// cancel still on its way when you reuse the ID can cancel the new order. On
+    /// one trading WebSocket connection commands are admitted in the order you
+    /// send them, so this concerns cancels sent another way or on another
+    /// connection. If a cancel's answer never came, or it was
+    /// ERROR_CODE_ORDER_CANCEL_OUTCOME_UNKNOWN, first wait until the server time
+    /// in milliseconds is greater than the cancel's timestamp plus its receive
+    /// window: it can no longer be admitted after that. Go by the server time,
+    /// not your own clock, and allow for the difference between the two. If you
+    /// are not sure, or the cancel was sent without a timestamp, whose deadline
+    /// you cannot know, choose another ID.
+    /// The ID stays reserved for 90 seconds when an answer accepted something on
+    /// the order that was never made: a batch item answered REPLACED, or an
+    /// accepted cancel of the pending successor or of the order it was to
+    /// replace. It can also stay reserved for 90 seconds after a modify or a
+    /// replacement that was refused.
     /// While this identifier is retained, reuse returns
     /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
     /// same payload. This identifier enables GetOrder reconciliation after a
@@ -7609,9 +7698,11 @@ pub struct OrderIntent {
     /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
     /// ERROR_CODE_ASSET_NOT_BORROWABLE when the asset it would pay with cannot be
     /// borrowed, ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE when no borrow capacity
-    /// is free for it now, or ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it
-    /// would take the account's debt past its limit. No other order is ever
-    /// answered with one of these seven codes.
+    /// is free for it now, ERROR_CODE_BORROW_APR_ABOVE_LIMIT when the
+    /// estimated borrow APR is above the highest the account accepts, or
+    /// ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it would take the account's
+    /// debt past its limit. No other order is ever answered with one of these
+    /// eight codes.
     /// Not allowed with attached_risk: such an order is refused with
     /// ERROR_CODE_VALIDATION_ERROR, naming this field.
     ///
@@ -9872,7 +9963,8 @@ pub struct CancelOrderRequest {
     /// still in flight replaces it with, or was replaced by, which the cancel
     /// cancels too. It lists as ENDS the triggers the cancel ends: the order's
     /// attached take-profit, stop-loss and trailing stop, if the order is still
-    /// unfilled when the cancel applies; for the exit order of a take-profit,
+    /// unfilled when the cancel applies, and as ENDS_BELOW_MINIMUM those that
+    /// what the order filled is too small for; for the exit order of a take-profit,
     /// stop-loss or trailing-stop leg, that leg, and with OCO set every other
     /// leg of its order or list; for a ladder's last working level, the
     /// ladder. In
@@ -14629,8 +14721,12 @@ pub mod cancel_all_orders_response {
 /// =============================================================================
 ///
 /// CancelAllAfterRequest arms/disables a dead-man switch for automatic cancel-all.
-/// When the switch fires, it follows the same order, order list and trigger
-/// cancellation rules as CancelAllOrders for the same scope. Once the switch
+/// Each API key has its own switch on an account, at most eight API keys per
+/// account. Requests from a signed-in session, without an API key, share one
+/// separate switch. A request changes only the caller's own switch.
+/// When a switch fires, it cancels the account's orders in its scope, whichever
+/// API key or session placed them, and follows the same order, order list and
+/// trigger cancellation rules as CancelAllOrders for the same scope. Once a switch
 /// is past its deadline, no order list of the account places its pending
 /// member until the switch has fired. See CancelAllAfter.
 #[derive(Clone, PartialEq, Default)]
@@ -14650,8 +14746,9 @@ pub struct CancelAllAfterRequest {
     )]
     pub subaccount_id: ::core::option::Option<u64>,
     /// Heartbeat timeout in seconds.
-    /// - 0 disables the dead-man switch for this account.
-    /// - 10..120 arms or refreshes the switch.
+    /// - 0 disables the caller's own dead-man switch on this account. Switches
+    ///   that other API keys armed stay armed and can still fire.
+    /// - 10..120 arms or refreshes the caller's own switch.
     ///
     /// Field 2: `timeout_sec`
     #[serde(
@@ -14666,7 +14763,8 @@ pub struct CancelAllAfterRequest {
     /// API key or session may trade: all symbols, or only the allowed symbols
     /// of an API key whose policy limits its markets. Such a key is refused
     /// API_KEY_MARKET_DENY when it arms a symbol outside its allowed markets,
-    /// and when it refreshes, replaces or disables a switch that covers one.
+    /// and when it refreshes, replaces or disables its switch while that covers
+    /// one.
     ///
     /// Field 3: `symbol_id`
     #[serde(
@@ -15116,7 +15214,8 @@ pub const __DEAD_MAN_SWITCH_SCOPE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry
     from_json: ::buffa::type_registry::any_from_json::<DeadManSwitchScope>,
     is_wkt: false,
 };
-/// CancelAllAfterResponse returns dead-man switch arming/disable status.
+/// CancelAllAfterResponse returns the arming/disable status of the caller's own
+/// dead-man switch: its API key's, or the one signed-in sessions share.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -15169,7 +15268,7 @@ pub struct CancelAllAfterResponse {
     )]
     pub ts_ns: u64,
     /// Recorded scope after arming or refreshing. Absent when disabled.
-    /// Describes the current armed switch only. Cancellations already in progress
+    /// Describes the caller's current armed switch only. Cancellations already in progress
     /// are unaffected by a later refresh or disable.
     ///
     /// Field 6: `effective_scope`
@@ -15409,9 +15508,10 @@ pub mod cancel_all_after_response {
     pub enum Status {
         /// Dead-man switch status was not provided.
         STATUS_UNSPECIFIED = 0i32,
-        /// The dead-man switch is armed or refreshed.
+        /// The caller's dead-man switch is armed or refreshed.
         ARMED = 1i32,
-        /// The dead-man switch is disabled.
+        /// The caller's dead-man switch is disabled. Switches that other API keys
+        /// armed on the account are not affected and can still fire.
         DISABLED = 2i32,
     }
     impl Status {
@@ -16379,7 +16479,14 @@ pub mod batch_create_result_item {
 /// invalid_argument, and over REST that item alone is rejected with its own
 /// code. Otherwise each item is admitted or rejected on its own, never
 /// all-or-nothing: a rejected item, such as one with an unknown enum number,
-/// does not stop the other items from being admitted.
+/// does not stop the other items from being admitted. An admitted request can
+/// still be refused as a whole when an item cannot be decided yet, for example
+/// with ERROR_CODE_PAIR_BACKLOGGED while the service is busy: its other items
+/// may already be in effect, so orders may have been placed. Within 90 seconds
+/// of the first attempt, retry with the same request_id and the same items to
+/// decide the rest and replay the others; after that, read the orders back
+/// first. A new request_id, or the same one after the 90 seconds, can place
+/// the decided orders a second time.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -16405,7 +16512,9 @@ pub struct BatchCreateOrdersRequest {
     /// is a new request and can place its orders again, except an item whose
     /// client_order_id is still in use, which is refused
     /// ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID; so read the items back
-    /// instead of repeating an older batch.
+    /// instead of repeating an older batch. A refusal of the whole request
+    /// while an item is still undecided may leave other items admitted: keep
+    /// this request_id and the items to retry it within the 90 seconds.
     /// A batch in which no item counted against the rate limit (every item was
     /// rate limited, or rejected before reaching admission) keeps no result: a
     /// repeat of it is evaluated as a new request.
@@ -16933,7 +17042,8 @@ pub struct ModifyOrderRequest {
     /// otherwise keeps the replaced order's client order ID, if it had one. A
     /// new total quantity at or below the order's filled quantity ends the order
     /// with no successor (see ModifyBehavior), so no order takes this client
-    /// order ID. At most 36 ASCII characters using letters, digits, period,
+    /// order ID; OrderIntent.client_order_id says when you can use it again. At
+    /// most 36 ASCII characters using letters, digits, period,
     /// underscore, colon, slash, or hyphen. A new identifier starting with a
     /// reserved prefix, trg: or liq:, is refused with
     /// ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger placed may keep
@@ -18043,7 +18153,10 @@ pub struct DryRunResult {
     /// legs keep for their exit orders, which can be in the pair's other asset
     /// (a SELL order's buy-back legs keep the quote asset). Every asset the
     /// order or trigger and its legs hold is listed, with zero amounts when the
-    /// submit leaves it unchanged. Empty when `admissible` is false.
+    /// submit leaves it unchanged. Empty when `admissible` is false. Each dry
+    /// run evaluates one request alone: triggers that protect the same order or
+    /// belong to the same OCO share their funds, so the `release` amounts of
+    /// separate dry runs do not add up.
     ///
     /// Field 4: `holds`
     #[serde(
@@ -19131,6 +19244,29 @@ pub struct DryRunTriggerEffect {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub replaces_trigger_id: u64,
+    /// The trigger price the stop-loss or take-profit resumes with, in quote
+    /// units scaled by 1e9. Set only when `effect` is `RESUMED`. Omitted for a
+    /// trailing stop, whose trigger price follows the market.
+    ///
+    /// Field 7: `trigger_price_ticks`
+    #[serde(
+        rename = "triggerPriceTicks",
+        alias = "trigger_price_ticks",
+        with = "::buffa::json_helpers::opt_int64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub trigger_price_ticks: ::core::option::Option<i64>,
+    /// The self-trade prevention mode of the order the trigger places. Set only
+    /// when `effect` is `RESUMED`; unspecified otherwise.
+    ///
+    /// Field 8: `self_trade_prevention_mode`
+    #[serde(
+        rename = "selfTradePreventionMode",
+        alias = "self_trade_prevention_mode",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub self_trade_prevention_mode: ::buffa::EnumValue<SelfTradePreventionMode>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -19144,6 +19280,8 @@ impl ::core::fmt::Debug for DryRunTriggerEffect {
             .field("if_unfilled", &self.if_unfilled)
             .field("pause_kept", &self.pause_kept)
             .field("replaces_trigger_id", &self.replaces_trigger_id)
+            .field("trigger_price_ticks", &self.trigger_price_ticks)
+            .field("self_trade_prevention_mode", &self.self_trade_prevention_mode)
             .finish()
     }
 }
@@ -19153,6 +19291,15 @@ impl DryRunTriggerEffect {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DryRunTriggerEffect";
+}
+impl DryRunTriggerEffect {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::trigger_price_ticks`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_trigger_price_ticks(mut self, value: i64) -> Self {
+        self.trigger_price_ticks = Some(value);
+        self
+    }
 }
 ::buffa::impl_default_instance!(DryRunTriggerEffect);
 impl ::buffa::MessageName for DryRunTriggerEffect {
@@ -19196,6 +19343,15 @@ impl ::buffa::Message for DryRunTriggerEffect {
         if self.replaces_trigger_id != 0u64 {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if let Some(v) = self.trigger_price_ticks {
+            size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
+        }
+        {
+            let val = self.self_trade_prevention_mode.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -19229,6 +19385,15 @@ impl ::buffa::Message for DryRunTriggerEffect {
         }
         if self.replaces_trigger_id != 0u64 {
             ::buffa::types::put_fixed64_field(6u32, self.replaces_trigger_id, buf);
+        }
+        if let Some(v) = self.trigger_price_ticks {
+            ::buffa::types::put_int64_field(7u32, v, buf);
+        }
+        {
+            let val = self.self_trade_prevention_mode.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(8u32, val, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -19287,6 +19452,24 @@ impl ::buffa::Message for DryRunTriggerEffect {
                 )?;
                 self.replaces_trigger_id = ::buffa::types::decode_fixed64(buf)?;
             }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.trigger_price_ticks = ::core::option::Option::Some(
+                    ::buffa::types::decode_int64(buf)?,
+                );
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.self_trade_prevention_mode = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -19301,6 +19484,8 @@ impl ::buffa::Message for DryRunTriggerEffect {
         self.if_unfilled = false;
         self.pause_kept = false;
         self.replaces_trigger_id = 0u64;
+        self.trigger_price_ticks = ::core::option::Option::None;
+        self.self_trade_prevention_mode = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -19359,6 +19544,15 @@ pub mod dry_run_trigger_effect {
         RESUMED = 7i32,
         /// New; its ID is assigned at submit.
         INSTALLED = 8i32,
+        /// Ends because the order's filled quantity is too small for this exit to
+        /// place an order: below the pair's minimum quantity or minimum order
+        /// value. Happens after the submit, once the fill has settled, and only
+        /// if nothing more fills before the order ends. The exit ends failed, and
+        /// what was filled is left without it. A trailing sell exit is judged on
+        /// the minimum quantity only. While a fill of a buy order that pays its
+        /// fee in the base asset is not settled yet, an exit that only this fee
+        /// would leave too small is not named.
+        ENDS_BELOW_MINIMUM = 9i32,
     }
     impl Effect {
         ///Idiomatic alias for [`Self::TRIGGER_EFFECT_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -19388,6 +19582,9 @@ pub mod dry_run_trigger_effect {
         ///Idiomatic alias for [`Self::INSTALLED`]; `Debug` prints the variant name.
         #[allow(non_upper_case_globals)]
         pub const Installed: Self = Self::INSTALLED;
+        ///Idiomatic alias for [`Self::ENDS_BELOW_MINIMUM`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const EndsBelowMinimum: Self = Self::ENDS_BELOW_MINIMUM;
     }
     impl ::core::default::Default for Effect {
         fn default() -> Self {
@@ -19492,6 +19689,7 @@ pub mod dry_run_trigger_effect {
                 6i32 => ::core::option::Option::Some(Self::PAUSED),
                 7i32 => ::core::option::Option::Some(Self::RESUMED),
                 8i32 => ::core::option::Option::Some(Self::INSTALLED),
+                9i32 => ::core::option::Option::Some(Self::ENDS_BELOW_MINIMUM),
                 _ => ::core::option::Option::None,
             }
         }
@@ -19509,6 +19707,7 @@ pub mod dry_run_trigger_effect {
                 Self::PAUSED => "PAUSED",
                 Self::RESUMED => "RESUMED",
                 Self::INSTALLED => "INSTALLED",
+                Self::ENDS_BELOW_MINIMUM => "ENDS_BELOW_MINIMUM",
             }
         }
         fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -19526,6 +19725,9 @@ pub mod dry_run_trigger_effect {
                 "PAUSED" => ::core::option::Option::Some(Self::PAUSED),
                 "RESUMED" => ::core::option::Option::Some(Self::RESUMED),
                 "INSTALLED" => ::core::option::Option::Some(Self::INSTALLED),
+                "ENDS_BELOW_MINIMUM" => {
+                    ::core::option::Option::Some(Self::ENDS_BELOW_MINIMUM)
+                }
                 _ => ::core::option::Option::None,
             }
         }
@@ -19540,6 +19742,7 @@ pub mod dry_run_trigger_effect {
                 Self::PAUSED,
                 Self::RESUMED,
                 Self::INSTALLED,
+                Self::ENDS_BELOW_MINIMUM,
             ]
         }
     }
@@ -20123,10 +20326,12 @@ pub mod market_check {
         /// Whether a trigger is paused, firing or changing, and the other checks
         /// the trading pair makes of a trigger. Never checked: a fire already in
         /// flight, or a pause or change made just before, can still refuse the
-        /// submit, as can a trigger price the last trade has already crossed,
-        /// which the submit refuses with ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
-        /// and for a cancel a trigger that already fired or ended at the trading
-        /// pair, which the submit refuses with ERROR_CODE_TRIGGER_STATUS_INVALID.
+        /// submit. So can, for a modification alone, a new trigger price the last
+        /// trade has already crossed, which the submit refuses with
+        /// ERROR_CODE_TRIGGER_WOULD_TRIGGER_IMMEDIATELY; a pause or resume is
+        /// never refused for its price. For a cancel, a trigger that already
+        /// fired or ended at the trading pair refuses the submit with
+        /// ERROR_CODE_TRIGGER_STATUS_INVALID.
         TRIGGER_STATE = 5i32,
         /// The best bid a new trailing sell leg's lowest exit price is valued
         /// from.
@@ -20528,7 +20733,8 @@ pub struct BatchReplaceOrderItem {
     /// successor carries this client order ID when one is sent, and otherwise
     /// keeps the order's client order ID, if it had one. A new total quantity at
     /// or below the order's filled quantity when the item applies ends the order
-    /// with no successor, so no order takes this client order ID. At most 36
+    /// with no successor, so no order takes this client order ID;
+    /// OrderIntent.client_order_id says when you can use it again. At most 36
     /// ASCII characters using letters, digits, period, underscore, colon, slash,
     /// or hyphen. A new identifier starting with a reserved prefix, trg: or
     /// liq:, is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a
@@ -20997,7 +21203,8 @@ pub struct BatchReplaceAdmissionItem {
     pub old_order_id: u64,
     /// Assigned successor order ID, for a REPLACED item only. Unset for an AMENDED
     /// item, whose order keeps old_order_id, and for rejected items. If the item
-    /// is refused when it applies, this successor never exists as an order.
+    /// is refused when it applies, or ends the order at its filled quantity, this
+    /// successor never exists as an order.
     ///
     /// Field 4: `replacement_order_id`
     #[serde(
@@ -21043,7 +21250,10 @@ pub struct BatchReplaceAdmissionItem {
     /// order is amended in place and keeps its queue priority, or, when the new
     /// total quantity is at or below its filled quantity, ends at its filled
     /// quantity. Keep tracking old_order_id for an AMENDED item. Not set for
-    /// rejected items; JSON and REST responses then omit it.
+    /// rejected items; JSON and REST responses then omit it. This is the
+    /// admission's answer, and a retry repeats it: a fill can still end the order
+    /// of a REPLACED item with no successor. GetBatchReplaceStatus shows the final
+    /// outcome.
     ///
     /// Field 8: `action_taken`
     #[serde(
@@ -21335,7 +21545,15 @@ pub const __BATCH_REPLACE_ADMISSION_ITEM_JSON_ANY: ::buffa::type_registry::JsonA
 /// the item was never admitted. For 90 seconds from acceptance,
 /// GetBatchReplaceStatus reports a refused item as REJECTED, and GetOrder of a
 /// refused replacement's successor answers REJECTED with the same code, with no
-/// order terms: you know them from the batch you sent. After
+/// order terms: you know them from the batch you sent.
+/// When an order ends CANCELED with CANCEL_REASON_QTY_AT_OR_BELOW_FILLED, there
+/// is no replacement order, whatever this batch answered before: a fill had
+/// brought the order to the item's new total before the item applied. That is
+/// no refusal, and no BatchReplaceItemReject is sent. For the same 90 seconds,
+/// GetBatchReplaceStatus reports the item as AMENDED with the order's own
+/// status, and GetOrder of the successor answers REJECTED with
+/// ERROR_CODE_QTY_AT_OR_BELOW_FILLED. A retry of the batch still returns the
+/// admission's REPLACED: read GetBatchReplaceStatus for the final outcome. After
 /// that window, a successor that is not found while the order it would have
 /// replaced is not CANCELED with CANCEL_REASON_REPLACED never becomes an order:
 /// the item was refused, or it applied by ending that order at its filled
@@ -22453,7 +22671,14 @@ pub mod batch_cancel_result_item {
 /// invalid request_id or number of items, an item that sets both order_id and
 /// client_order_id or neither, or a failed authentication, permission or
 /// receive-window check. Once a request reaches admission, each item's
-/// cancellation is accepted or rejected on its own.
+/// cancellation is accepted or rejected on its own. An admitted request can
+/// still be refused as a whole when an item cannot be decided yet, for example
+/// with ERROR_CODE_PAIR_BACKLOGGED or ERROR_CODE_CELL_BACKLOGGED while the
+/// service is busy: its other items may already be in effect, so orders may
+/// have been canceled. Within 90 seconds of the first attempt, retry with the
+/// same request_id and the same items to decide the rest and replay the
+/// others; after that, read the orders back first. A new request_id, or the
+/// same one after the 90 seconds, runs every item again.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -22474,7 +22699,10 @@ pub struct BatchCancelOrdersRequest {
     /// within 90 seconds of the first attempt returns each decided item's
     /// original result and retries the items still unresolved, never canceling
     /// an order twice. After 90 seconds the ID is free: a repeat is a new
-    /// request, evaluated again against the orders as they are then.
+    /// request, evaluated again against the orders as they are then. A refusal
+    /// of the whole request while an item is still undecided may leave other
+    /// items canceled: keep this request_id and the items to retry it within the
+    /// 90 seconds.
     /// A batch in which no item counted against the rate limit (every item was
     /// rate limited, or rejected before reaching admission) keeps no result: a
     /// repeat of it is evaluated as a new request.
@@ -24959,8 +25187,9 @@ pub enum CancelReason {
     /// trailing-stop legs, so the order's remainder and its other legs were
     /// canceled.
     CANCEL_REASON_ATTACHED_RISK_REFUSED = 11i32,
-    /// The account's cancel-all-after timer reached its deadline without a
-    /// heartbeat.
+    /// A cancel-all-after timer on the account reached its deadline without a
+    /// heartbeat. Each API key arms its own timer, and an expired timer cancels
+    /// the account's orders in its scope, whichever API key placed them.
     CANCEL_REASON_CANCEL_ALL_AFTER = 12i32,
     /// Canceled by the exchange while it recovered the account. Place new orders
     /// once the account trades again.
@@ -24995,16 +25224,23 @@ pub enum CancelReason {
     /// beyond the band. Fills before the cancel stand.
     CANCEL_REASON_PRICE_BAND = 20i32,
     /// Cancel-on-disconnect canceled the order: the trading WebSocket
-    /// connections of the account that opted in to cancel-on-disconnect all
-    /// closed, and no session of the account opted in again before each one's
-    /// grace period passed. An order the account's own cancel-all-after timer
-    /// canceled reads CANCEL_REASON_CANCEL_ALL_AFTER instead. Fills before the
-    /// cancel stand.
+    /// connections that one API key opened with cancel-on-disconnect all ended,
+    /// and that key opened no new one with it before each one's grace period
+    /// passed. Each API key's connections count on their own, so this can happen
+    /// while another API key is still connected, and it cancels the account's
+    /// orders on every pair, whichever API key placed them. An order that a
+    /// cancel-all-after timer canceled reads CANCEL_REASON_CANCEL_ALL_AFTER
+    /// instead. Fills before the cancel stand.
     CANCEL_REASON_CANCEL_ON_DISCONNECT = 21i32,
     /// The order was canceled because the account was being liquidated: the
     /// exchange cancels a liquidating account's open orders before it sells any
     /// collateral. Fills before the cancel stand.
     CANCEL_REASON_LIQUIDATION = 22i32,
+    /// The order was canceled because the account's margin may not cover it: if
+    /// its open orders filled, the account could fall below its maintenance
+    /// level. The exchange cancels a borrowing account's open orders that add
+    /// risk before any liquidation. Any fills before the cancel stand.
+    CANCEL_REASON_MARGIN_GUARD = 23i32,
     /// Cancelled because borrowing for this asset was paused. Once borrowing
     /// resumes, you may submit a new order for the remaining quantity.
     CANCEL_REASON_BORROW_PAUSED = 24i32,
@@ -25079,6 +25315,9 @@ impl CancelReason {
     ///Idiomatic alias for [`Self::CANCEL_REASON_LIQUIDATION`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Liquidation: Self = Self::CANCEL_REASON_LIQUIDATION;
+    ///Idiomatic alias for [`Self::CANCEL_REASON_MARGIN_GUARD`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MarginGuard: Self = Self::CANCEL_REASON_MARGIN_GUARD;
     ///Idiomatic alias for [`Self::CANCEL_REASON_BORROW_PAUSED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const BorrowPaused: Self = Self::CANCEL_REASON_BORROW_PAUSED;
@@ -25208,6 +25447,7 @@ impl ::buffa::Enumeration for CancelReason {
                 ::core::option::Option::Some(Self::CANCEL_REASON_CANCEL_ON_DISCONNECT)
             }
             22i32 => ::core::option::Option::Some(Self::CANCEL_REASON_LIQUIDATION),
+            23i32 => ::core::option::Option::Some(Self::CANCEL_REASON_MARGIN_GUARD),
             24i32 => ::core::option::Option::Some(Self::CANCEL_REASON_BORROW_PAUSED),
             _ => ::core::option::Option::None,
         }
@@ -25248,6 +25488,7 @@ impl ::buffa::Enumeration for CancelReason {
                 "CANCEL_REASON_CANCEL_ON_DISCONNECT"
             }
             Self::CANCEL_REASON_LIQUIDATION => "CANCEL_REASON_LIQUIDATION",
+            Self::CANCEL_REASON_MARGIN_GUARD => "CANCEL_REASON_MARGIN_GUARD",
             Self::CANCEL_REASON_BORROW_PAUSED => "CANCEL_REASON_BORROW_PAUSED",
         }
     }
@@ -25322,6 +25563,9 @@ impl ::buffa::Enumeration for CancelReason {
             "CANCEL_REASON_LIQUIDATION" => {
                 ::core::option::Option::Some(Self::CANCEL_REASON_LIQUIDATION)
             }
+            "CANCEL_REASON_MARGIN_GUARD" => {
+                ::core::option::Option::Some(Self::CANCEL_REASON_MARGIN_GUARD)
+            }
             "CANCEL_REASON_BORROW_PAUSED" => {
                 ::core::option::Option::Some(Self::CANCEL_REASON_BORROW_PAUSED)
             }
@@ -25353,6 +25597,7 @@ impl ::buffa::Enumeration for CancelReason {
             Self::CANCEL_REASON_PRICE_BAND,
             Self::CANCEL_REASON_CANCEL_ON_DISCONNECT,
             Self::CANCEL_REASON_LIQUIDATION,
+            Self::CANCEL_REASON_MARGIN_GUARD,
             Self::CANCEL_REASON_BORROW_PAUSED,
         ]
     }
@@ -29315,8 +29560,8 @@ pub struct Order {
     pub price_ticks: i64,
     /// Creation time of the order's replace lineage, in nanoseconds since epoch
     /// (UTC): when the lineage's first order was placed. Every successor of a
-    /// replace keeps it, so a replaced order keeps its place in order lists,
-    /// which sort by it. The time of a replace is the terminal_ts_ns of the
+    /// replace keeps it, so a replaced order keeps its place among the open
+    /// orders, which sort by it. The time of a replace is the terminal_ts_ns of the
     /// order it replaced: GetOrderHistory with lineage_id = lineage.id returns
     /// the lineage's ended generations.
     ///
@@ -32589,8 +32834,9 @@ pub const __GET_ORDER_HISTORY_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyE
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct GetOrderHistoryResponse {
-    /// Historical orders, newest created_ts_ns first, which a replace successor
-    /// keeps from its lineage; the time range filters terminal time.
+    /// Historical orders, newest terminal_ts_ns first: the order that ended last
+    /// comes first, however long it was open. The time range filters the same
+    /// time.
     ///
     /// Field 1: `orders`
     #[serde(
@@ -32600,8 +32846,9 @@ pub struct GetOrderHistoryResponse {
     )]
     pub orders: ::buffa::alloc::vec::Vec<Order>,
     /// Opaque cursor for the next page. A page may hold fewer orders than
-    /// requested, or none; continue while this token is non-empty. Empty when no
-    /// more results exist: only an empty token ends the list.
+    /// requested, or none, above all when a filter matches few orders; continue
+    /// while this token is non-empty. Empty when no more results exist: only an
+    /// empty token ends the list.
     ///
     /// Field 2: `next_page_token`
     #[serde(
@@ -35168,7 +35415,8 @@ pub struct BatchReplaceStatusItem {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub old_order_id: u64,
-    /// Assigned successor order ID. Zero for an amended item or rejection before assignment.
+    /// Assigned successor order ID. Zero for an amended item, for a rejected one,
+    /// and once the order ended at its filled quantity with no successor.
     ///
     /// Field 4: `replacement_order_id`
     #[serde(
@@ -35213,6 +35461,9 @@ pub struct BatchReplaceStatusItem {
     pub updated_ts_ns: u64,
     /// REPLACED admits a successor. AMENDED keeps the order under old_order_id with
     /// no successor, and order_status describes it. Unspecified for rejected items.
+    /// An item admitted as REPLACED becomes AMENDED when a fill had brought its
+    /// order to the item's new total before it applied: the order ends CANCELED
+    /// with CANCEL_REASON_QTY_AT_OR_BELOW_FILLED and has no successor.
     ///
     /// Field 8: `action_taken`
     #[serde(
@@ -39974,6 +40225,25 @@ pub mod __buffa {
             /// The ID is reserved while its order is active. If it is still bound to that
             /// order when it becomes terminal, it is free to reuse 90 seconds after that
             /// transition.
+            /// An ID you proposed in a request that made no order is free sooner: after a
+            /// create refused in its answer, and after a modify that ended the order at
+            /// its filled quantity with no successor. Use such an ID again only once that
+            /// request has answered and every cancel you sent by the ID has answered. A
+            /// cancel still on its way when you reuse the ID can cancel the new order. On
+            /// one trading WebSocket connection commands are admitted in the order you
+            /// send them, so this concerns cancels sent another way or on another
+            /// connection. If a cancel's answer never came, or it was
+            /// ERROR_CODE_ORDER_CANCEL_OUTCOME_UNKNOWN, first wait until the server time
+            /// in milliseconds is greater than the cancel's timestamp plus its receive
+            /// window: it can no longer be admitted after that. Go by the server time,
+            /// not your own clock, and allow for the difference between the two. If you
+            /// are not sure, or the cancel was sent without a timestamp, whose deadline
+            /// you cannot know, choose another ID.
+            /// The ID stays reserved for 90 seconds when an answer accepted something on
+            /// the order that was never made: a batch item answered REPLACED, or an
+            /// accepted cancel of the pending successor or of the order it was to
+            /// replace. It can also stay reserved for 90 seconds after a modify or a
+            /// replacement that was refused.
             /// While this identifier is retained, reuse returns
             /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
             /// same payload. This identifier enables GetOrder reconciliation after a
@@ -40049,9 +40319,11 @@ pub mod __buffa {
             /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
             /// ERROR_CODE_ASSET_NOT_BORROWABLE when the asset it would pay with cannot be
             /// borrowed, ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE when no borrow capacity
-            /// is free for it now, or ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it
-            /// would take the account's debt past its limit. No other order is ever
-            /// answered with one of these seven codes.
+            /// is free for it now, ERROR_CODE_BORROW_APR_ABOVE_LIMIT when the
+            /// estimated borrow APR is above the highest the account accepts, or
+            /// ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it would take the account's
+            /// debt past its limit. No other order is ever answered with one of these
+            /// eight codes.
             /// Not allowed with attached_risk: such an order is refused with
             /// ERROR_CODE_VALIDATION_ERROR, naming this field.
             ///
@@ -41069,6 +41341,25 @@ pub mod __buffa {
             /// The ID is reserved while its order is active. If it is still bound to that
             /// order when it becomes terminal, it is free to reuse 90 seconds after that
             /// transition.
+            /// An ID you proposed in a request that made no order is free sooner: after a
+            /// create refused in its answer, and after a modify that ended the order at
+            /// its filled quantity with no successor. Use such an ID again only once that
+            /// request has answered and every cancel you sent by the ID has answered. A
+            /// cancel still on its way when you reuse the ID can cancel the new order. On
+            /// one trading WebSocket connection commands are admitted in the order you
+            /// send them, so this concerns cancels sent another way or on another
+            /// connection. If a cancel's answer never came, or it was
+            /// ERROR_CODE_ORDER_CANCEL_OUTCOME_UNKNOWN, first wait until the server time
+            /// in milliseconds is greater than the cancel's timestamp plus its receive
+            /// window: it can no longer be admitted after that. Go by the server time,
+            /// not your own clock, and allow for the difference between the two. If you
+            /// are not sure, or the cancel was sent without a timestamp, whose deadline
+            /// you cannot know, choose another ID.
+            /// The ID stays reserved for 90 seconds when an answer accepted something on
+            /// the order that was never made: a batch item answered REPLACED, or an
+            /// accepted cancel of the pending successor or of the order it was to
+            /// replace. It can also stay reserved for 90 seconds after a modify or a
+            /// replacement that was refused.
             /// While this identifier is retained, reuse returns
             /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
             /// same payload. This identifier enables GetOrder reconciliation after a
@@ -41168,9 +41459,11 @@ pub mod __buffa {
             /// ERROR_CODE_ACCOUNT_MARGIN_NOT_ENABLED when margin is off for the account,
             /// ERROR_CODE_ASSET_NOT_BORROWABLE when the asset it would pay with cannot be
             /// borrowed, ERROR_CODE_BORROW_CAPACITY_UNAVAILABLE when no borrow capacity
-            /// is free for it now, or ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it
-            /// would take the account's debt past its limit. No other order is ever
-            /// answered with one of these seven codes.
+            /// is free for it now, ERROR_CODE_BORROW_APR_ABOVE_LIMIT when the
+            /// estimated borrow APR is above the highest the account accepts, or
+            /// ERROR_CODE_ACCOUNT_DEBT_LIMIT_REACHED when it would take the account's
+            /// debt past its limit. No other order is ever answered with one of these
+            /// eight codes.
             /// Not allowed with attached_risk: such an order is refused with
             /// ERROR_CODE_VALIDATION_ERROR, naming this field.
             ///
@@ -43473,7 +43766,8 @@ pub mod __buffa {
             /// still in flight replaces it with, or was replaced by, which the cancel
             /// cancels too. It lists as ENDS the triggers the cancel ends: the order's
             /// attached take-profit, stop-loss and trailing stop, if the order is still
-            /// unfilled when the cancel applies; for the exit order of a take-profit,
+            /// unfilled when the cancel applies, and as ENDS_BELOW_MINIMUM those that
+            /// what the order filled is too small for; for the exit order of a take-profit,
             /// stop-loss or trailing-stop leg, that leg, and with OCO set every other
             /// leg of its order or list; for a ladder's last working level, the
             /// ladder. In
@@ -43878,7 +44172,8 @@ pub mod __buffa {
             /// still in flight replaces it with, or was replaced by, which the cancel
             /// cancels too. It lists as ENDS the triggers the cancel ends: the order's
             /// attached take-profit, stop-loss and trailing stop, if the order is still
-            /// unfilled when the cancel applies; for the exit order of a take-profit,
+            /// unfilled when the cancel applies, and as ENDS_BELOW_MINIMUM those that
+            /// what the order filled is too small for; for the exit order of a take-profit,
             /// stop-loss or trailing-stop leg, that leg, and with OCO set every other
             /// leg of its order or list; for a ladder's last working level, the
             /// ladder. In
@@ -50363,8 +50658,12 @@ pub mod __buffa {
         /// =============================================================================
         ///
         /// CancelAllAfterRequest arms/disables a dead-man switch for automatic cancel-all.
-        /// When the switch fires, it follows the same order, order list and trigger
-        /// cancellation rules as CancelAllOrders for the same scope. Once the switch
+        /// Each API key has its own switch on an account, at most eight API keys per
+        /// account. Requests from a signed-in session, without an API key, share one
+        /// separate switch. A request changes only the caller's own switch.
+        /// When a switch fires, it cancels the account's orders in its scope, whichever
+        /// API key or session placed them, and follows the same order, order list and
+        /// trigger cancellation rules as CancelAllOrders for the same scope. Once a switch
         /// is past its deadline, no order list of the account places its pending
         /// member until the switch has fired. See CancelAllAfter.
         #[derive(Clone, Debug, Default)]
@@ -50376,8 +50675,9 @@ pub mod __buffa {
             /// Field 1: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
             /// Heartbeat timeout in seconds.
-            /// - 0 disables the dead-man switch for this account.
-            /// - 10..120 arms or refreshes the switch.
+            /// - 0 disables the caller's own dead-man switch on this account. Switches
+            ///   that other API keys armed stay armed and can still fire.
+            /// - 10..120 arms or refreshes the caller's own switch.
             ///
             /// Field 2: `timeout_sec`
             pub timeout_sec: u32,
@@ -50386,7 +50686,8 @@ pub mod __buffa {
             /// API key or session may trade: all symbols, or only the allowed symbols
             /// of an API key whose policy limits its markets. Such a key is refused
             /// API_KEY_MARKET_DENY when it arms a symbol outside its allowed markets,
-            /// and when it refreshes, replaces or disables a switch that covers one.
+            /// and when it refreshes, replaces or disables its switch while that covers
+            /// one.
             ///
             /// Field 3: `symbol_id`
             pub symbol_id: u32,
@@ -50760,8 +51061,9 @@ pub mod __buffa {
                 self.0.reborrow().subaccount_id
             }
             /// Heartbeat timeout in seconds.
-            /// - 0 disables the dead-man switch for this account.
-            /// - 10..120 arms or refreshes the switch.
+            /// - 0 disables the caller's own dead-man switch on this account. Switches
+            ///   that other API keys armed stay armed and can still fire.
+            /// - 10..120 arms or refreshes the caller's own switch.
             ///
             /// Field 2: `timeout_sec`
             #[must_use]
@@ -50773,7 +51075,8 @@ pub mod __buffa {
             /// API key or session may trade: all symbols, or only the allowed symbols
             /// of an API key whose policy limits its markets. Such a key is refused
             /// API_KEY_MARKET_DENY when it arms a symbol outside its allowed markets,
-            /// and when it refreshes, replaces or disables a switch that covers one.
+            /// and when it refreshes, replaces or disables its switch while that covers
+            /// one.
             ///
             /// Field 3: `symbol_id`
             #[must_use]
@@ -51203,7 +51506,8 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// CancelAllAfterResponse returns dead-man switch arming/disable status.
+        /// CancelAllAfterResponse returns the arming/disable status of the caller's own
+        /// dead-man switch: its API key's, or the one signed-in sessions share.
         #[derive(Clone, Debug, Default)]
         pub struct CancelAllAfterResponseView<'a> {
             /// Dead-man switch state after applying the request.
@@ -51231,7 +51535,7 @@ pub mod __buffa {
             /// Field 5: `ts_ns`
             pub ts_ns: u64,
             /// Recorded scope after arming or refreshing. Absent when disabled.
-            /// Describes the current armed switch only. Cancellations already in progress
+            /// Describes the caller's current armed switch only. Cancellations already in progress
             /// are unaffected by a later refresh or disable.
             ///
             /// Field 6: `effective_scope`
@@ -51700,7 +52004,7 @@ pub mod __buffa {
                 self.0.reborrow().ts_ns
             }
             /// Recorded scope after arming or refreshing. Absent when disabled.
-            /// Describes the current armed switch only. Cancellations already in progress
+            /// Describes the caller's current armed switch only. Cancellations already in progress
             /// are unaffected by a later refresh or disable.
             ///
             /// Field 6: `effective_scope`
@@ -53039,7 +53343,14 @@ pub mod __buffa {
         /// invalid_argument, and over REST that item alone is rejected with its own
         /// code. Otherwise each item is admitted or rejected on its own, never
         /// all-or-nothing: a rejected item, such as one with an unknown enum number,
-        /// does not stop the other items from being admitted.
+        /// does not stop the other items from being admitted. An admitted request can
+        /// still be refused as a whole when an item cannot be decided yet, for example
+        /// with ERROR_CODE_PAIR_BACKLOGGED while the service is busy: its other items
+        /// may already be in effect, so orders may have been placed. Within 90 seconds
+        /// of the first attempt, retry with the same request_id and the same items to
+        /// decide the rest and replay the others; after that, read the orders back
+        /// first. A new request_id, or the same one after the 90 seconds, can place
+        /// the decided orders a second time.
         #[derive(Clone, Debug, Default)]
         pub struct BatchCreateOrdersRequestView<'a> {
             /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
@@ -53057,7 +53368,9 @@ pub mod __buffa {
             /// is a new request and can place its orders again, except an item whose
             /// client_order_id is still in use, which is refused
             /// ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID; so read the items back
-            /// instead of repeating an older batch.
+            /// instead of repeating an older batch. A refusal of the whole request
+            /// while an item is still undecided may leave other items admitted: keep
+            /// this request_id and the items to retry it within the 90 seconds.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
             /// repeat of it is evaluated as a new request.
@@ -53381,7 +53694,9 @@ pub mod __buffa {
             /// is a new request and can place its orders again, except an item whose
             /// client_order_id is still in use, which is refused
             /// ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID; so read the items back
-            /// instead of repeating an older batch.
+            /// instead of repeating an older batch. A refusal of the whole request
+            /// while an item is still undecided may leave other items admitted: keep
+            /// this request_id and the items to retry it within the 90 seconds.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
             /// repeat of it is evaluated as a new request.
@@ -53984,7 +54299,8 @@ pub mod __buffa {
             /// otherwise keeps the replaced order's client order ID, if it had one. A
             /// new total quantity at or below the order's filled quantity ends the order
             /// with no successor (see ModifyBehavior), so no order takes this client
-            /// order ID. At most 36 ASCII characters using letters, digits, period,
+            /// order ID; OrderIntent.client_order_id says when you can use it again. At
+            /// most 36 ASCII characters using letters, digits, period,
             /// underscore, colon, slash, or hyphen. A new identifier starting with a
             /// reserved prefix, trg: or liq:, is refused with
             /// ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger placed may keep
@@ -54617,7 +54933,8 @@ pub mod __buffa {
             /// otherwise keeps the replaced order's client order ID, if it had one. A
             /// new total quantity at or below the order's filled quantity ends the order
             /// with no successor (see ModifyBehavior), so no order takes this client
-            /// order ID. At most 36 ASCII characters using letters, digits, period,
+            /// order ID; OrderIntent.client_order_id says when you can use it again. At
+            /// most 36 ASCII characters using letters, digits, period,
             /// underscore, colon, slash, or hyphen. A new identifier starting with a
             /// reserved prefix, trg: or liq:, is refused with
             /// ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger placed may keep
@@ -55378,7 +55695,10 @@ pub mod __buffa {
             /// legs keep for their exit orders, which can be in the pair's other asset
             /// (a SELL order's buy-back legs keep the quote asset). Every asset the
             /// order or trigger and its legs hold is listed, with zero amounts when the
-            /// submit leaves it unchanged. Empty when `admissible` is false.
+            /// submit leaves it unchanged. Empty when `admissible` is false. Each dry
+            /// run evaluates one request alone: triggers that protect the same order or
+            /// belong to the same OCO share their funds, so the `release` amounts of
+            /// separate dry runs do not add up.
             ///
             /// Field 4: `holds`
             pub holds: ::buffa::RepeatedView<
@@ -56100,7 +56420,10 @@ pub mod __buffa {
             /// legs keep for their exit orders, which can be in the pair's other asset
             /// (a SELL order's buy-back legs keep the quote asset). Every asset the
             /// order or trigger and its legs hold is listed, with zero amounts when the
-            /// submit leaves it unchanged. Empty when `admissible` is false.
+            /// submit leaves it unchanged. Empty when `admissible` is false. Each dry
+            /// run evaluates one request alone: triggers that protect the same order or
+            /// belong to the same OCO share their funds, so the `release` amounts of
+            /// separate dry runs do not add up.
             ///
             /// Field 4: `holds`
             #[must_use]
@@ -56965,6 +57288,19 @@ pub mod __buffa {
             ///
             /// Field 6: `replaces_trigger_id`
             pub replaces_trigger_id: u64,
+            /// The trigger price the stop-loss or take-profit resumes with, in quote
+            /// units scaled by 1e9. Set only when `effect` is `RESUMED`. Omitted for a
+            /// trailing stop, whose trigger price follows the market.
+            ///
+            /// Field 7: `trigger_price_ticks`
+            pub trigger_price_ticks: ::core::option::Option<i64>,
+            /// The self-trade prevention mode of the order the trigger places. Set only
+            /// when `effect` is `RESUMED`; unspecified otherwise.
+            ///
+            /// Field 8: `self_trade_prevention_mode`
+            pub self_trade_prevention_mode: ::buffa::EnumValue<
+                super::super::SelfTradePreventionMode,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for DryRunTriggerEffectView<'a> {
@@ -57046,6 +57382,24 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.trigger_price_ticks = Some(
+                            ::buffa::types::decode_int64(&mut cur)?,
+                        );
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.self_trade_prevention_mode = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -57081,6 +57435,8 @@ pub mod __buffa {
                     if_unfilled: self.if_unfilled,
                     pause_kept: self.pause_kept,
                     replaces_trigger_id: self.replaces_trigger_id,
+                    trigger_price_ticks: self.trigger_price_ticks,
+                    self_trade_prevention_mode: self.self_trade_prevention_mode,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -57118,6 +57474,15 @@ pub mod __buffa {
                 }
                 if self.replaces_trigger_id != 0u64 {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if let Some(v) = self.trigger_price_ticks {
+                    size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
+                }
+                {
+                    let val = self.self_trade_prevention_mode.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -57157,6 +57522,15 @@ pub mod __buffa {
                         self.replaces_trigger_id,
                         buf,
                     );
+                }
+                if let Some(v) = self.trigger_price_ticks {
+                    ::buffa::types::put_int64_field(7u32, v, buf);
+                }
+                {
+                    let val = self.self_trade_prevention_mode.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(8u32, val, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -57205,6 +57579,22 @@ pub mod __buffa {
                         .serialize_entry(
                             "replacesTriggerId",
                             &::buffa::json_helpers::ProtoJson(&self.replaces_trigger_id),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.trigger_price_ticks {
+                    __map
+                        .serialize_entry(
+                            "triggerPriceTicks",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.self_trade_prevention_mode,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "selfTradePreventionMode",
+                            &self.self_trade_prevention_mode,
                         )?;
                 }
                 __map.end()
@@ -57353,6 +57743,25 @@ pub mod __buffa {
             #[must_use]
             pub fn replaces_trigger_id(&self) -> u64 {
                 self.0.reborrow().replaces_trigger_id
+            }
+            /// The trigger price the stop-loss or take-profit resumes with, in quote
+            /// units scaled by 1e9. Set only when `effect` is `RESUMED`. Omitted for a
+            /// trailing stop, whose trigger price follows the market.
+            ///
+            /// Field 7: `trigger_price_ticks`
+            #[must_use]
+            pub fn trigger_price_ticks(&self) -> ::core::option::Option<i64> {
+                self.0.reborrow().trigger_price_ticks
+            }
+            /// The self-trade prevention mode of the order the trigger places. Set only
+            /// when `effect` is `RESUMED`; unspecified otherwise.
+            ///
+            /// Field 8: `self_trade_prevention_mode`
+            #[must_use]
+            pub fn self_trade_prevention_mode(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::SelfTradePreventionMode> {
+                self.0.reborrow().self_trade_prevention_mode
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<DryRunTriggerEffectView<'static>>>
@@ -58158,7 +58567,8 @@ pub mod __buffa {
             /// successor carries this client order ID when one is sent, and otherwise
             /// keeps the order's client order ID, if it had one. A new total quantity at
             /// or below the order's filled quantity when the item applies ends the order
-            /// with no successor, so no order takes this client order ID. At most 36
+            /// with no successor, so no order takes this client order ID;
+            /// OrderIntent.client_order_id says when you can use it again. At most 36
             /// ASCII characters using letters, digits, period, underscore, colon, slash,
             /// or hyphen. A new identifier starting with a reserved prefix, trg: or
             /// liq:, is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a
@@ -58629,7 +59039,8 @@ pub mod __buffa {
             /// successor carries this client order ID when one is sent, and otherwise
             /// keeps the order's client order ID, if it had one. A new total quantity at
             /// or below the order's filled quantity when the item applies ends the order
-            /// with no successor, so no order takes this client order ID. At most 36
+            /// with no successor, so no order takes this client order ID;
+            /// OrderIntent.client_order_id says when you can use it again. At most 36
             /// ASCII characters using letters, digits, period, underscore, colon, slash,
             /// or hyphen. A new identifier starting with a reserved prefix, trg: or
             /// liq:, is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a
@@ -58707,7 +59118,8 @@ pub mod __buffa {
             pub old_order_id: u64,
             /// Assigned successor order ID, for a REPLACED item only. Unset for an AMENDED
             /// item, whose order keeps old_order_id, and for rejected items. If the item
-            /// is refused when it applies, this successor never exists as an order.
+            /// is refused when it applies, or ends the order at its filled quantity, this
+            /// successor never exists as an order.
             ///
             /// Field 4: `replacement_order_id`
             pub replacement_order_id: u64,
@@ -58734,7 +59146,10 @@ pub mod __buffa {
             /// order is amended in place and keeps its queue priority, or, when the new
             /// total quantity is at or below its filled quantity, ends at its filled
             /// quantity. Keep tracking old_order_id for an AMENDED item. Not set for
-            /// rejected items; JSON and REST responses then omit it.
+            /// rejected items; JSON and REST responses then omit it. This is the
+            /// admission's answer, and a retry repeats it: a fill can still end the order
+            /// of a REPLACED item with no successor. GetBatchReplaceStatus shows the final
+            /// outcome.
             ///
             /// Field 8: `action_taken`
             pub action_taken: ::buffa::EnumValue<super::super::ModifyActionTaken>,
@@ -59189,7 +59604,8 @@ pub mod __buffa {
             }
             /// Assigned successor order ID, for a REPLACED item only. Unset for an AMENDED
             /// item, whose order keeps old_order_id, and for rejected items. If the item
-            /// is refused when it applies, this successor never exists as an order.
+            /// is refused when it applies, or ends the order at its filled quantity, this
+            /// successor never exists as an order.
             ///
             /// Field 4: `replacement_order_id`
             #[must_use]
@@ -59230,7 +59646,10 @@ pub mod __buffa {
             /// order is amended in place and keeps its queue priority, or, when the new
             /// total quantity is at or below its filled quantity, ends at its filled
             /// quantity. Keep tracking old_order_id for an AMENDED item. Not set for
-            /// rejected items; JSON and REST responses then omit it.
+            /// rejected items; JSON and REST responses then omit it. This is the
+            /// admission's answer, and a retry repeats it: a fill can still end the order
+            /// of a REPLACED item with no successor. GetBatchReplaceStatus shows the final
+            /// outcome.
             ///
             /// Field 8: `action_taken`
             #[must_use]
@@ -59312,7 +59731,15 @@ pub mod __buffa {
         /// the item was never admitted. For 90 seconds from acceptance,
         /// GetBatchReplaceStatus reports a refused item as REJECTED, and GetOrder of a
         /// refused replacement's successor answers REJECTED with the same code, with no
-        /// order terms: you know them from the batch you sent. After
+        /// order terms: you know them from the batch you sent.
+        /// When an order ends CANCELED with CANCEL_REASON_QTY_AT_OR_BELOW_FILLED, there
+        /// is no replacement order, whatever this batch answered before: a fill had
+        /// brought the order to the item's new total before the item applied. That is
+        /// no refusal, and no BatchReplaceItemReject is sent. For the same 90 seconds,
+        /// GetBatchReplaceStatus reports the item as AMENDED with the order's own
+        /// status, and GetOrder of the successor answers REJECTED with
+        /// ERROR_CODE_QTY_AT_OR_BELOW_FILLED. A retry of the batch still returns the
+        /// admission's REPLACED: read GetBatchReplaceStatus for the final outcome. After
         /// that window, a successor that is not found while the order it would have
         /// replaced is not CANCELED with CANCEL_REASON_REPLACED never becomes an order:
         /// the item was refused, or it applied by ending that order at its filled
@@ -61081,7 +61508,14 @@ pub mod __buffa {
         /// invalid request_id or number of items, an item that sets both order_id and
         /// client_order_id or neither, or a failed authentication, permission or
         /// receive-window check. Once a request reaches admission, each item's
-        /// cancellation is accepted or rejected on its own.
+        /// cancellation is accepted or rejected on its own. An admitted request can
+        /// still be refused as a whole when an item cannot be decided yet, for example
+        /// with ERROR_CODE_PAIR_BACKLOGGED or ERROR_CODE_CELL_BACKLOGGED while the
+        /// service is busy: its other items may already be in effect, so orders may
+        /// have been canceled. Within 90 seconds of the first attempt, retry with the
+        /// same request_id and the same items to decide the rest and replay the
+        /// others; after that, read the orders back first. A new request_id, or the
+        /// same one after the 90 seconds, runs every item again.
         #[derive(Clone, Debug, Default)]
         pub struct BatchCancelOrdersRequestView<'a> {
             /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
@@ -61094,7 +61528,10 @@ pub mod __buffa {
             /// within 90 seconds of the first attempt returns each decided item's
             /// original result and retries the items still unresolved, never canceling
             /// an order twice. After 90 seconds the ID is free: a repeat is a new
-            /// request, evaluated again against the orders as they are then.
+            /// request, evaluated again against the orders as they are then. A refusal
+            /// of the whole request while an item is still undecided may leave other
+            /// items canceled: keep this request_id and the items to retry it within the
+            /// 90 seconds.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
             /// repeat of it is evaluated as a new request.
@@ -61411,7 +61848,10 @@ pub mod __buffa {
             /// within 90 seconds of the first attempt returns each decided item's
             /// original result and retries the items still unresolved, never canceling
             /// an order twice. After 90 seconds the ID is free: a repeat is a new
-            /// request, evaluated again against the orders as they are then.
+            /// request, evaluated again against the orders as they are then. A refusal
+            /// of the whole request while an item is still undecided may leave other
+            /// items canceled: keep this request_id and the items to retry it within the
+            /// 90 seconds.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
             /// repeat of it is evaluated as a new request.
@@ -69023,8 +69463,8 @@ pub mod __buffa {
             pub price_ticks: i64,
             /// Creation time of the order's replace lineage, in nanoseconds since epoch
             /// (UTC): when the lineage's first order was placed. Every successor of a
-            /// replace keeps it, so a replaced order keeps its place in order lists,
-            /// which sort by it. The time of a replace is the terminal_ts_ns of the
+            /// replace keeps it, so a replaced order keeps its place among the open
+            /// orders, which sort by it. The time of a replace is the terminal_ts_ns of the
             /// order it replaced: GetOrderHistory with lineage_id = lineage.id returns
             /// the lineage's ended generations.
             ///
@@ -70862,8 +71302,8 @@ pub mod __buffa {
             }
             /// Creation time of the order's replace lineage, in nanoseconds since epoch
             /// (UTC): when the lineage's first order was placed. Every successor of a
-            /// replace keeps it, so a replaced order keeps its place in order lists,
-            /// which sort by it. The time of a replace is the terminal_ts_ns of the
+            /// replace keeps it, so a replaced order keeps its place among the open
+            /// orders, which sort by it. The time of a replace is the terminal_ts_ns of the
             /// order it replaced: GetOrderHistory with lineage_id = lineage.id returns
             /// the lineage's ended generations.
             ///
@@ -74562,8 +75002,9 @@ pub mod __buffa {
         /// GetOrderHistoryResponse returns historical orders and an optional next-page cursor.
         #[derive(Clone, Debug, Default)]
         pub struct GetOrderHistoryResponseView<'a> {
-            /// Historical orders, newest created_ts_ns first, which a replace successor
-            /// keeps from its lineage; the time range filters terminal time.
+            /// Historical orders, newest terminal_ts_ns first: the order that ended last
+            /// comes first, however long it was open. The time range filters the same
+            /// time.
             ///
             /// Field 1: `orders`
             pub orders: ::buffa::RepeatedView<
@@ -74571,8 +75012,9 @@ pub mod __buffa {
                 super::super::__buffa::view::OrderView<'a>,
             >,
             /// Opaque cursor for the next page. A page may hold fewer orders than
-            /// requested, or none; continue while this token is non-empty. Empty when no
-            /// more results exist: only an empty token ends the list.
+            /// requested, or none, above all when a filter matches few orders; continue
+            /// while this token is non-empty. Empty when no more results exist: only an
+            /// empty token ends the list.
             ///
             /// Field 2: `next_page_token`
             pub next_page_token: &'a str,
@@ -74841,8 +75283,9 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Historical orders, newest created_ts_ns first, which a replace successor
-            /// keeps from its lineage; the time range filters terminal time.
+            /// Historical orders, newest terminal_ts_ns first: the order that ended last
+            /// comes first, however long it was open. The time range filters the same
+            /// time.
             ///
             /// Field 1: `orders`
             #[must_use]
@@ -74852,8 +75295,9 @@ pub mod __buffa {
                 &self.0.reborrow().orders
             }
             /// Opaque cursor for the next page. A page may hold fewer orders than
-            /// requested, or none; continue while this token is non-empty. Empty when no
-            /// more results exist: only an empty token ends the list.
+            /// requested, or none, above all when a filter matches few orders; continue
+            /// while this token is non-empty. Empty when no more results exist: only an
+            /// empty token ends the list.
             ///
             /// Field 2: `next_page_token`
             #[must_use]
@@ -78152,7 +78596,8 @@ pub mod __buffa {
             ///
             /// Field 3: `old_order_id`
             pub old_order_id: u64,
-            /// Assigned successor order ID. Zero for an amended item or rejection before assignment.
+            /// Assigned successor order ID. Zero for an amended item, for a rejected one,
+            /// and once the order ended at its filled quantity with no successor.
             ///
             /// Field 4: `replacement_order_id`
             pub replacement_order_id: u64,
@@ -78174,6 +78619,9 @@ pub mod __buffa {
             pub updated_ts_ns: u64,
             /// REPLACED admits a successor. AMENDED keeps the order under old_order_id with
             /// no successor, and order_status describes it. Unspecified for rejected items.
+            /// An item admitted as REPLACED becomes AMENDED when a fill had brought its
+            /// order to the item's new total before it applied: the order ends CANCELED
+            /// with CANCEL_REASON_QTY_AT_OR_BELOW_FILLED and has no successor.
             ///
             /// Field 8: `action_taken`
             pub action_taken: ::buffa::EnumValue<super::super::ModifyActionTaken>,
@@ -78595,7 +79043,8 @@ pub mod __buffa {
             pub fn old_order_id(&self) -> u64 {
                 self.0.reborrow().old_order_id
             }
-            /// Assigned successor order ID. Zero for an amended item or rejection before assignment.
+            /// Assigned successor order ID. Zero for an amended item, for a rejected one,
+            /// and once the order ended at its filled quantity with no successor.
             ///
             /// Field 4: `replacement_order_id`
             #[must_use]
@@ -78629,6 +79078,9 @@ pub mod __buffa {
             }
             /// REPLACED admits a successor. AMENDED keeps the order under old_order_id with
             /// no successor, and order_status describes it. Unspecified for rejected items.
+            /// An item admitted as REPLACED becomes AMENDED when a fill had brought its
+            /// order to the item's new total before it applied: the order ends CANCELED
+            /// with CANCEL_REASON_QTY_AT_OR_BELOW_FILLED and has no successor.
             ///
             /// Field 8: `action_taken`
             #[must_use]

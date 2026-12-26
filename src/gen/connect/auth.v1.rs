@@ -8004,7 +8004,10 @@ pub trait SubaccountService: Send + Sync + 'static {
     /// used); past it, ResourceExhausted with AUTH_SUBACCOUNT_LIMIT_REACHED is
     /// returned and nothing is created. Repeating a request that created a
     /// sub-account, under its idempotency_key, returns that sub-account at the
-    /// limit too. Unavailable means the limit could not be checked: retry.
+    /// limit too. ResourceExhausted with AUTH_ACCOUNT_CAPACITY_REACHED is not the
+    /// main account's limit: no new account can be created right now. Unavailable
+    /// means the request could not be completed now, for example because the limit
+    /// could not be checked: retry.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -13369,8 +13372,10 @@ pub trait AuthService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// Verify a signed EIP-4361 message and issue an access token. Login and account creation
-    /// do not accept terms; explicit consent is recorded only by AcceptTerms.
+    /// Verify a signed EIP-4361 message and issue an access token. When signup
+    /// requires an invitation, creating an account consumes a valid code or fails
+    /// with AUTH_INVITATION_CODE_REQUIRED (HTTP 403). Login and account creation
+    /// do not accept terms. Explicit consent is recorded only by AcceptTerms.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

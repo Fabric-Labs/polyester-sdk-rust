@@ -777,11 +777,13 @@ pub trait AssistantService: Send + Sync + 'static {
     /// IMAGE_TYPE_UNSUPPORTED or TOO_MANY_IMAGES for the attached images.
     /// Nothing is recorded.
     /// - NOT_FOUND: CONVERSATION_NOT_FOUND.
-    /// - FAILED_PRECONDITION: RUN_ACTIVE, or CONVERSATION_ADVANCED when
-    /// expected_latest_run_id is no longer the conversation's latest run;
-    /// nothing is recorded.
+    /// - FAILED_PRECONDITION: RUN_ACTIVE, CONVERSATION_ADVANCED when
+    /// expected_latest_run_id is no longer the conversation's latest run, or
+    /// CONVERSATION_SUBJECT_MISMATCH when subject is not the conversation's.
+    /// Nothing is recorded.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original run stands.
-    /// - RESOURCE_EXHAUSTED: USAGE_LIMIT_REACHED; retry later.
+    /// - RESOURCE_EXHAUSTED: too many requests, without a code of this API. Retry
+    /// after the Retry-After header's seconds.
     /// - UNAVAILABLE, DEADLINE_EXCEEDED: SERVICE_UNAVAILABLE or an unknown
     /// outcome; retry the same request.
     /// - UNAUTHENTICATED: missing or invalid credentials.
@@ -817,7 +819,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: RUN_NOT_FOUND.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; reconnect with the last seq.
+    /// - UNAVAILABLE: temporarily unavailable. Reconnect with the last seq.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `request` is borrowed from the request body and is valid for the
@@ -846,7 +848,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: RUN_NOT_FOUND.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
+    /// - UNAVAILABLE: temporarily unavailable. Retry the same request.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -875,7 +877,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// - NOT_FOUND: APPROVAL_NOT_FOUND.
     /// - FAILED_PRECONDITION: APPROVAL_ALREADY_DECIDED, APPROVAL_EXPIRED or
     /// APPROVAL_RUN_ENDED.
-    /// - UNAVAILABLE, DEADLINE_EXCEEDED: SERVICE_UNAVAILABLE or an unknown
+    /// - UNAVAILABLE, DEADLINE_EXCEEDED: temporarily unavailable or an unknown
     /// outcome; retry the same request.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
@@ -941,7 +943,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request; PAGE_TOKEN_INVALID for a page_token
     /// no previous page returned.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - UNAVAILABLE: temporarily unavailable. Retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -971,7 +973,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// - INVALID_ARGUMENT: malformed request; PAGE_TOKEN_INVALID for a page_token
     /// no previous page returned.
     /// - NOT_FOUND: CONVERSATION_NOT_FOUND.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - UNAVAILABLE: temporarily unavailable. Retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1000,7 +1002,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: IMAGE_NOT_FOUND.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - UNAVAILABLE: temporarily unavailable. Retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1030,7 +1032,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request; PAGE_TOKEN_INVALID for a page_token
     /// no previous page returned.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - UNAVAILABLE: temporarily unavailable. Retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1059,7 +1061,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: MEMORY_NOT_FOUND.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
+    /// - UNAVAILABLE: temporarily unavailable. Retry the same request.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1184,7 +1186,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// they may approve from Telegram, and the notional value approved from
     /// Telegram in the last 24 hours.
     /// Errors:
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - UNAVAILABLE: temporarily unavailable. Retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1221,7 +1223,8 @@ pub trait AssistantService: Send + Sync + 'static {
     /// complete an MFA challenge and retry with the elevated session it returns.
     /// - ABORTED: TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT. Read the current
     /// limits and review the change again, even if the values look the same.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE. Read the limits to check the outcome.
+    /// - UNAVAILABLE: temporarily unavailable. Read the limits to check the
+    /// outcome.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1260,11 +1263,16 @@ pub trait AssistantService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, including a value that is not an
     /// OpenAI secret API key.
-    /// - FAILED_PRECONDITION: MODEL_KEY_REJECTED, MODEL_KEY_NO_QUOTA or
-    /// MODEL_KEY_MODEL_UNAVAILABLE; nothing was saved.
-    /// - RESOURCE_EXHAUSTED: USAGE_LIMIT_REACHED; retry later.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE, including when OpenAI could not be
-    /// reached to check the key; nothing was saved. Retry the request.
+    /// - FAILED_PRECONDITION: MODEL_KEY_REJECTED, MODEL_KEY_NO_QUOTA,
+    /// MODEL_KEY_MODEL_UNAVAILABLE or MODEL_KEY_CHECK_REFUSED. Nothing was
+    /// saved.
+    /// - RESOURCE_EXHAUSTED: too many requests, without a code of this API. Retry
+    /// after the Retry-After header's seconds.
+    /// - UNAVAILABLE: MODEL_KEY_RATE_LIMITED or SERVICE_UNAVAILABLE, including
+    /// when OpenAI could not be reached to check the key. Nothing was saved.
+    /// Retry the request, after a minute for MODEL_KEY_RATE_LIMITED. Or
+    /// MODEL_KEY_SAVE_UNCONFIRMED: the key may or may not have been saved, and
+    /// retrying with the same key is safe.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     /// - PERMISSION_DENIED: the request was made with an API key.
     ///
@@ -1293,7 +1301,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// last four characters, when it was saved, and its last check. The key
     /// itself is never returned.
     /// Errors:
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - UNAVAILABLE: temporarily unavailable. Retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     /// - PERMISSION_DENIED: the request was made with an API key.
     ///
@@ -1324,7 +1332,7 @@ pub trait AssistantService: Send + Sync + 'static {
     /// deleted key or ends with MODEL_KEY_REFUSED. Deleting when there is no key
     /// succeeds.
     /// Errors:
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the request.
+    /// - UNAVAILABLE: temporarily unavailable. Retry the request.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     /// - PERMISSION_DENIED: the request was made with an API key.
     ///
@@ -1356,7 +1364,8 @@ pub trait AssistantService: Send + Sync + 'static {
     /// the caller's own OpenAI API key, which uses none. Only a signed-in
     /// session reads it.
     /// Errors:
-    /// - RESOURCE_EXHAUSTED: USAGE_LIMIT_REACHED; retry later.
+    /// - RESOURCE_EXHAUSTED: too many requests, without a code of this API. Retry
+    /// after the Retry-After header's seconds.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     /// - PERMISSION_DENIED: the request was made with an API key.

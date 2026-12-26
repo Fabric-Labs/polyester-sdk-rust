@@ -2,7 +2,7 @@
 
 use super::{CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset, LadderSizeDistribution};
 use crate::models::SubAccountScope;
-use crate::types::{Price, Quantity};
+use crate::types::{AssetAmount, Price, Quantity};
 use buffa_types::google::protobuf::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -624,9 +624,42 @@ pub struct Trigger {
     /// State version: 1 for the trigger's first state, higher for every later
     /// state change. Reads and realtime updates carry the same version for
     /// the same state; keep the copy with the highest version and ignore one
-    /// whose version is not higher than the one you hold. `None` from a
-    /// server that predates trigger versions.
+    /// whose version is not higher than the one you hold, but take `hold` from
+    /// the latest read, whatever its version. `None` from a server that
+    /// predates trigger versions.
     pub version: Option<u32>,
+    /// What the trigger itself holds of the trading balance at the time of the
+    /// read. `triggers.get` and `triggers.list` set it while the trigger is
+    /// live. `None` once the trigger ended, in realtime trigger updates (there
+    /// it means not reported, not zero), and from a server that predates it.
+    pub hold: Option<TriggerHold>,
+    /// Why the latest fire was refused while the trigger stays live, with the
+    /// `failure_reason` labels: for example `exit_price_out_of_bounds` or
+    /// `exit_margin_insufficient`, for which the trigger waits and tries again.
+    /// A ladder shows its last refused level's reason while its other levels
+    /// work. Empty after the next accepted fire and once the trigger ended:
+    /// read `status` to know whether it ended.
+    pub fire_refusal_reason: String,
+}
+
+/// The part of the account's reserved trading balance a trigger holds itself.
+///
+/// Triggers that protect one position share one hold: the two triggers of an
+/// OCO (the same [`Trigger::order_list_id`]) and the triggers attached to one
+/// order (the same [`Trigger::parent_order_id`]). Each shows the whole amount,
+/// so count it once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TriggerHold {
+    /// The held asset: the pair's base asset for a sell trigger, its quote
+    /// asset for a buy trigger.
+    pub asset_id: u32,
+    /// The amount held, exact at the 18-decimal ledger scale, fees included
+    /// where the hold covers them. It leaves out what the orders the trigger
+    /// placed hold. Zero for a TWAP, a ladder, and the sell triggers attached
+    /// to a buy order until its first fill settles; it can be zero while an
+    /// exit order the trigger or its pair placed is working.
+    pub amount: AssetAmount,
 }
 
 #[derive(Debug, Clone, PartialEq)]

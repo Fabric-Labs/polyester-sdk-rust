@@ -364,7 +364,9 @@ pub trait LedgerReadService: Send + Sync + 'static {
     /// root-account session, or a root-scoped API key whose policy grants
     /// READ_BALANCES. An API key covers the master account and only the
     /// subaccounts that master account owns, each within its subaccount policy;
-    /// the request fails when the key may not read one of them. A
+    /// the request fails when the key may not read one of them. When a
+    /// subaccount is created or deleted while the request runs, it can fail with
+    /// SUBACCOUNT_READ_FORBIDDEN or NOT_FOUND: send it again. A
     /// subaccount-scoped API key is refused with AUTH_API_KEY_ACCESS_DENIED: the
     /// history needs a key scoped to the main account.
     ///
@@ -393,7 +395,9 @@ pub trait LedgerReadService: Send + Sync + 'static {
     /// asset. Accepts a root-account session, or a root-scoped API key whose
     /// policy grants READ_BALANCES. An API key covers the master account and
     /// only the subaccounts that master account owns, each within its subaccount
-    /// policy; the request fails when the key may not read one of them. A
+    /// policy; the request fails when the key may not read one of them. When a
+    /// subaccount is created or deleted while the request runs, it can fail with
+    /// SUBACCOUNT_READ_FORBIDDEN or NOT_FOUND: send it again. A
     /// subaccount-scoped API key is refused with AUTH_API_KEY_ACCESS_DENIED: the
     /// snapshot needs a key scoped to the main account.
     ///
@@ -450,9 +454,10 @@ pub trait LedgerReadService: Send + Sync + 'static {
     /// The answer reflects every balance update published before the call
     /// began (across an ownership move, its earlier Trading transfers: see
     /// BalanceUpdate), and its Trading values are one atomic cut at the
-    /// position it returns. When it cannot answer so yet, the call fails with UNAVAILABLE
-    /// (503); retry it with a short backoff. Each call costs 1 unit of the
-    /// trading_read rate-limit class, whatever the number of assets.
+    /// position it returns. When it cannot answer so yet, the call fails with
+    /// UPSTREAM_ERROR (`unavailable`, HTTP 503); retry it with a short backoff.
+    /// Each call costs 1 unit of the trading_read rate-limit class, whatever the
+    /// number of assets.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -1642,8 +1647,9 @@ pub trait StatementExportService: Send + Sync + 'static {
     /// Create a statement export, or return the existing one for the same
     /// idempotency key.
     /// Errors:
-    /// - INVALID_ARGUMENT: the period, asset, type, format or idempotency key
-    /// is invalid, or PDF is asked for another type than ACCOUNT_STATEMENT.
+    /// - INVALID_ARGUMENT (BAD_REQUEST): the period, asset, type, format or
+    /// idempotency key is invalid, or PDF is asked for another type than
+    /// ACCOUNT_STATEMENT.
     /// - FAILED_PRECONDITION (IDEMPOTENCY_KEY_REUSED): the key was used for a
     /// request with other fields.
     /// - FAILED_PRECONDITION (STATEMENT_HISTORY_UNAVAILABLE): a BALANCES or
@@ -1679,8 +1685,10 @@ pub trait StatementExportService: Send + Sync + 'static {
     > + Send;
     /// Get one statement export.
     /// Errors:
-    /// - NOT_FOUND: no such export for the authenticated account.
-    /// - PERMISSION_DENIED: the export's account cannot be read.
+    /// - NOT_FOUND: no such export for the authenticated account, or the caller
+    /// cannot read the export's account.
+    /// - PERMISSION_DENIED: the caller may not read statements.
+    /// - UNAVAILABLE: retry the same request.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -1774,10 +1782,14 @@ pub trait StatementExportService: Send + Sync + 'static {
     > + Send;
     /// List one account's statement exports, newest first.
     /// Errors:
-    /// - INVALID_ARGUMENT: the limit is invalid, or PAGE_TOKEN_INVALID: the page
-    /// token cannot continue this request; request the first page again
-    /// without it.
-    /// - PERMISSION_DENIED, NOT_FOUND: the account cannot be read.
+    /// - INVALID_ARGUMENT (BAD_REQUEST over REST): the limit is invalid.
+    /// - INVALID_ARGUMENT (PAGE_TOKEN_INVALID): the page token cannot continue
+    /// this request; request the first page again without it.
+    /// - INVALID_ARGUMENT (INVALID_SUBACCOUNT_ID): REST only, the subaccountId
+    /// parameter is not a subaccount's ID.
+    /// - PERMISSION_DENIED: the caller may not read statements.
+    /// - NOT_FOUND: the caller cannot read the named subaccount.
+    /// - UNAVAILABLE: retry the same request.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

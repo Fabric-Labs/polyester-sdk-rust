@@ -1,5 +1,5 @@
 {
-  "source": "Fabric-Labs/polyester-proto 1e486d6b03b0cde80e2624dd8273d20590053075 descriptor/order-check-vectors.json (blob 7698502338ca15ceeea095c721ed7cdf66b9b354, the same on develop, devnet, testnet and mainnet): the API's order-check vectors, each a request and the code, field path and rule ID the API answers for it",
+  "source": "Fabric-Labs/polyester-proto descriptor/order-check-vectors.json, of the contract manifest.json pins: the API's order-check vectors, each a request and the code, field path and rule ID the API answers for it",
   "vectors": [
     {
       "name": "side_unknown",
@@ -387,6 +387,277 @@
       "code": "INVALID_CLIENT_ORDER_ID",
       "field_path": "items[1].client_order_id",
       "rule_id": "format"
+    },
+    {
+      "name": "client_order_id_reserved_for_triggers",
+      "method": "orders.v1.OrdersService/CreateOrder",
+      "request": {
+        "order": {
+          "symbolId": 1,
+          "side": "BUY",
+          "baseQtyScaled": "1000000",
+          "limitGtc": {
+            "priceTicks": "70000000000000"
+          },
+          "clientOrderId": "trg:9"
+        }
+      },
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "order.client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_for_triggers",
+      "method": "orders.v1.OrdersService/PreviewOrder",
+      "request": {
+        "order": {
+          "symbolId": 1,
+          "side": "BUY",
+          "baseQtyScaled": "1000000",
+          "limitGtc": {
+            "priceTicks": "70000000000000"
+          },
+          "clientOrderId": "trg:9"
+        }
+      },
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "order.client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_for_triggers",
+      "method": "orders.v1.OrdersService/BatchCreateOrders",
+      "request": {
+        "requestId": "vectors",
+        "items": [
+          {
+            "symbolId": 1,
+            "side": "BUY",
+            "baseQtyScaled": "1000000",
+            "limitGtc": {
+              "priceTicks": "70000000000000"
+            },
+            "clientOrderId": "companion-1"
+          },
+          {
+            "symbolId": 1,
+            "side": "BUY",
+            "baseQtyScaled": "1000000",
+            "limitGtc": {
+              "priceTicks": "70000000000000"
+            },
+            "clientOrderId": "trg:9"
+          }
+        ]
+      },
+      "item": 1,
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "items[1].client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_for_liquidations",
+      "method": "orders.v1.OrdersService/CreateOrder",
+      "request": {
+        "order": {
+          "symbolId": 1,
+          "side": "BUY",
+          "baseQtyScaled": "1000000",
+          "limitGtc": {
+            "priceTicks": "70000000000000"
+          },
+          "clientOrderId": "liq:9:1"
+        }
+      },
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "order.client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_for_liquidations",
+      "method": "orders.v1.OrdersService/PreviewOrder",
+      "request": {
+        "order": {
+          "symbolId": 1,
+          "side": "BUY",
+          "baseQtyScaled": "1000000",
+          "limitGtc": {
+            "priceTicks": "70000000000000"
+          },
+          "clientOrderId": "liq:9:1"
+        }
+      },
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "order.client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_for_liquidations",
+      "method": "orders.v1.OrdersService/BatchCreateOrders",
+      "request": {
+        "requestId": "vectors",
+        "items": [
+          {
+            "symbolId": 1,
+            "side": "BUY",
+            "baseQtyScaled": "1000000",
+            "limitGtc": {
+              "priceTicks": "70000000000000"
+            },
+            "clientOrderId": "companion-1"
+          },
+          {
+            "symbolId": 1,
+            "side": "BUY",
+            "baseQtyScaled": "1000000",
+            "limitGtc": {
+              "priceTicks": "70000000000000"
+            },
+            "clientOrderId": "liq:9:1"
+          }
+        ]
+      },
+      "item": 1,
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "items[1].client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_before_fee",
+      "method": "orders.v1.OrdersService/CreateOrder",
+      "request": {
+        "order": {
+          "symbolId": 1,
+          "side": "SELL",
+          "baseQtyScaled": "1000000",
+          "limitGtc": {
+            "priceTicks": "70000000000000"
+          },
+          "clientOrderId": "trg:9",
+          "feeAsset": "BASE"
+        }
+      },
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "order.client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_before_fee",
+      "method": "orders.v1.OrdersService/PreviewOrder",
+      "request": {
+        "order": {
+          "symbolId": 1,
+          "side": "SELL",
+          "baseQtyScaled": "1000000",
+          "limitGtc": {
+            "priceTicks": "70000000000000"
+          },
+          "clientOrderId": "trg:9",
+          "feeAsset": "BASE"
+        }
+      },
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "order.client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_before_fee",
+      "method": "orders.v1.OrdersService/BatchCreateOrders",
+      "request": {
+        "requestId": "vectors",
+        "items": [
+          {
+            "symbolId": 1,
+            "side": "BUY",
+            "baseQtyScaled": "1000000",
+            "limitGtc": {
+              "priceTicks": "70000000000000"
+            },
+            "clientOrderId": "companion-1"
+          },
+          {
+            "symbolId": 1,
+            "side": "SELL",
+            "baseQtyScaled": "1000000",
+            "limitGtc": {
+              "priceTicks": "70000000000000"
+            },
+            "clientOrderId": "trg:9",
+            "feeAsset": "BASE"
+          }
+        ]
+      },
+      "item": 1,
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "items[1].client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_before_price",
+      "method": "orders.v1.OrdersService/CreateOrder",
+      "request": {
+        "order": {
+          "symbolId": 1,
+          "side": "BUY",
+          "baseQtyScaled": "1000000",
+          "limitGtc": {
+            "priceTicks": "0"
+          },
+          "clientOrderId": "trg:9"
+        }
+      },
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "order.client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_before_price",
+      "method": "orders.v1.OrdersService/PreviewOrder",
+      "request": {
+        "order": {
+          "symbolId": 1,
+          "side": "BUY",
+          "baseQtyScaled": "1000000",
+          "limitGtc": {
+            "priceTicks": "0"
+          },
+          "clientOrderId": "trg:9"
+        }
+      },
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "order.client_order_id",
+      "rule_id": "reserved_prefix"
+    },
+    {
+      "name": "client_order_id_reserved_before_price",
+      "method": "orders.v1.OrdersService/BatchCreateOrders",
+      "request": {
+        "requestId": "vectors",
+        "items": [
+          {
+            "symbolId": 1,
+            "side": "BUY",
+            "baseQtyScaled": "1000000",
+            "limitGtc": {
+              "priceTicks": "70000000000000"
+            },
+            "clientOrderId": "companion-1"
+          },
+          {
+            "symbolId": 1,
+            "side": "BUY",
+            "baseQtyScaled": "1000000",
+            "limitGtc": {
+              "priceTicks": "0"
+            },
+            "clientOrderId": "trg:9"
+          }
+        ]
+      },
+      "item": 1,
+      "code": "INVALID_CLIENT_ORDER_ID",
+      "field_path": "items[1].client_order_id",
+      "rule_id": "reserved_prefix"
     },
     {
       "name": "fee_asset_unknown",

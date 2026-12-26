@@ -3605,7 +3605,8 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     // A mistake the API checks after the order check (the trading engine's)
     // answers last: a sell's slippage cap of 10000, an attached trailing
     // stop's cap of 10000 or maximum below its activation price, a mark
-    // price source, the reserved `trg:` prefix.
+    // price source. The reserved `trg:` prefix answers where the client order
+    // ID's format does.
     let mut p = market(Sell);
     p.market_max_slippage = Some(MaxSlippage::Bps(10_000));
     p.attached_risk = Some(AttachedRisk {
@@ -3671,10 +3672,10 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "a trg: client_order_id and a limit price of 0",
         p,
         want_at(
-            "BAD_PRICE",
-            "price must be positive for a limit order",
-            "order.limit_gtc.price_ticks",
-            "positive",
+            "INVALID_CLIENT_ORDER_ID",
+            "client_order_id \"trg:mine\" starts with \"trg:\", which the API reserves for the orders a trigger places",
+            "order.client_order_id",
+            "reserved_prefix",
         ),
     );
     let mut p = limit(Buy, None);
@@ -3683,7 +3684,12 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "a trg: client_order_id and no size",
         p,
-        rule(sizing_message, "order.sizing", "required"),
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            "client_order_id \"trg:mine\" starts with \"trg:\", which the API reserves for the orders a trigger places",
+            "order.client_order_id",
+            "reserved_prefix",
+        ),
     );
     let mut p = market(Sell);
     p.client_order_id = Some("trg:mine".into());
@@ -3692,10 +3698,10 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "a trg: client_order_id and a sell's base fee",
         p,
         want_at(
-            "FEE_ASSET_NOT_ALLOWED",
-            "fee_asset=base is only valid for BUY orders",
-            "order.fee_asset",
-            "sell_quote_only",
+            "INVALID_CLIENT_ORDER_ID",
+            "client_order_id \"trg:mine\" starts with \"trg:\", which the API reserves for the orders a trigger places",
+            "order.client_order_id",
+            "reserved_prefix",
         ),
     );
 

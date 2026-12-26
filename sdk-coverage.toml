@@ -334,3 +334,7 @@ reason = "new in this contract release; wrapper to follow"
 [[allowlist]]
 procedure = "/marketdata.v1.MarketDataService/GetAuction"
 reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+service = "partner.v1.PartnerService"
+reason = "Not wrapped: the broker and ambassador application forms take no account or API key, so they are outside the API-key SDK surface."

@@ -1909,8 +1909,13 @@ pub struct DryRunTriggerEffect {
     /// which does not exist yet.
     pub trigger_id: String,
     /// `ends`, `moves_to_replacement`, `replaced`, `kept`, `changed`,
-    /// `paused`, `resumed`, `installed`, or `""` when unset or for an effect
-    /// this SDK does not know.
+    /// `paused`, `resumed`, `installed` or `ends_below_minimum`; `""` when
+    /// unset, and `UNKNOWN(<number>)` for an effect this SDK does not know,
+    /// to read as "cannot preview", never as "no effect".
+    ///
+    /// `ends_below_minimum`: the order's filled quantity is too small for
+    /// this exit to place an order. Once the fill has settled the exit ends
+    /// failed, and what was filled is left without it.
     pub effect: String,
     /// The attached leg's kind: `take_profit`, `stop_loss` or
     /// `trailing_stop`; `""` for a standalone trigger or a kind this SDK does
@@ -1925,6 +1930,14 @@ pub struct DryRunTriggerEffect {
     /// For an `installed` leg, the public ID of the leg it replaces; empty
     /// otherwise.
     pub replaces_trigger_id: String,
+    /// The trigger price a `resumed` stop-loss or take-profit resumes with.
+    /// `None` for any other effect, and for a trailing stop, whose trigger
+    /// price follows the market.
+    pub trigger_price: Option<Price>,
+    /// The self-trade prevention mode of the order a `resumed` trigger
+    /// places: `expire_taker`, `expire_maker`, `expire_both` or `decrement`;
+    /// `""` for any other effect.
+    pub self_trade_prevention_mode: String,
 }
 
 /// An attached leg the request declares that a submit would never place.
@@ -2056,6 +2069,13 @@ pub struct InternalTransferResult {
     /// `LifecycleService::get_flow`; its ledger settlement step names
     /// `transfer_id`. Empty when the server sent none.
     pub flow_id: String,
+    /// The destination the server resolved for the transfer, as a batch leg's
+    /// is; `None` when the server sent none.
+    pub destination: Option<ResolvedDestination>,
+    /// When the service accepted the transfer, in nanoseconds since the Unix
+    /// epoch (server time): the contract's `accepted_at_ts_ns`; 0 when the
+    /// server sent no time.
+    pub accepted_ts_ns: u64,
 }
 
 /// The outcome of a batch of internal transfers, from
@@ -2100,9 +2120,10 @@ pub struct InternalTransferBatchResult {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResolvedDestination {
     /// Public ID of the destination's main account.
-    pub root_account_public_id: String,
-    /// Public ID of the destination sub-account, when the destination is one.
-    pub subaccount_public_id: String,
+    pub root_account_id: String,
+    /// Public ID of the account that receives the transfer: a sub-account, or
+    /// the main account itself, and then it equals `root_account_id`.
+    pub account_id: String,
     /// The destination's smart account address.
     pub smart_account_address: String,
 }

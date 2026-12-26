@@ -532,13 +532,6 @@ pub enum ErrorCode {
     ERROR_CODE_UNAUTHENTICATED = 2i32,
     ERROR_CODE_PERMISSION_DENIED = 3i32,
     ERROR_CODE_NOT_FOUND = 4i32,
-    /// Missing or invalid account identifier (legacy; used by older endpoints).
-    ERROR_CODE_MISSING_ACCOUNT_ID = 5i32,
-    ERROR_CODE_INVALID_ACCOUNT_ID = 6i32,
-    /// Wallet-specific errors for balance lookups by wallet.
-    ERROR_CODE_MISSING_WALLET = 7i32,
-    ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE = 8i32,
-    ERROR_CODE_WALLET_NOT_FOUND = 9i32,
     /// Ledger data needed to answer the request is temporarily unavailable.
     /// Retry later.
     ERROR_CODE_UPSTREAM_ERROR = 10i32,
@@ -589,21 +582,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_NOT_FOUND`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const NotFound: Self = Self::ERROR_CODE_NOT_FOUND;
-    ///Idiomatic alias for [`Self::ERROR_CODE_MISSING_ACCOUNT_ID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MissingAccountId: Self = Self::ERROR_CODE_MISSING_ACCOUNT_ID;
-    ///Idiomatic alias for [`Self::ERROR_CODE_INVALID_ACCOUNT_ID`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const InvalidAccountId: Self = Self::ERROR_CODE_INVALID_ACCOUNT_ID;
-    ///Idiomatic alias for [`Self::ERROR_CODE_MISSING_WALLET`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const MissingWallet: Self = Self::ERROR_CODE_MISSING_WALLET;
-    ///Idiomatic alias for [`Self::ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const WalletResolutionUnavailable: Self = Self::ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE;
-    ///Idiomatic alias for [`Self::ERROR_CODE_WALLET_NOT_FOUND`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const WalletNotFound: Self = Self::ERROR_CODE_WALLET_NOT_FOUND;
     ///Idiomatic alias for [`Self::ERROR_CODE_UPSTREAM_ERROR`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const UpstreamError: Self = Self::ERROR_CODE_UPSTREAM_ERROR;
@@ -740,15 +718,6 @@ impl ::buffa::Enumeration for ErrorCode {
             2i32 => ::core::option::Option::Some(Self::ERROR_CODE_UNAUTHENTICATED),
             3i32 => ::core::option::Option::Some(Self::ERROR_CODE_PERMISSION_DENIED),
             4i32 => ::core::option::Option::Some(Self::ERROR_CODE_NOT_FOUND),
-            5i32 => ::core::option::Option::Some(Self::ERROR_CODE_MISSING_ACCOUNT_ID),
-            6i32 => ::core::option::Option::Some(Self::ERROR_CODE_INVALID_ACCOUNT_ID),
-            7i32 => ::core::option::Option::Some(Self::ERROR_CODE_MISSING_WALLET),
-            8i32 => {
-                ::core::option::Option::Some(
-                    Self::ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE,
-                )
-            }
-            9i32 => ::core::option::Option::Some(Self::ERROR_CODE_WALLET_NOT_FOUND),
             10i32 => ::core::option::Option::Some(Self::ERROR_CODE_UPSTREAM_ERROR),
             11i32 => ::core::option::Option::Some(Self::ERROR_CODE_INVALID_SUBACCOUNT_ID),
             12i32 => {
@@ -796,13 +765,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_UNAUTHENTICATED => "ERROR_CODE_UNAUTHENTICATED",
             Self::ERROR_CODE_PERMISSION_DENIED => "ERROR_CODE_PERMISSION_DENIED",
             Self::ERROR_CODE_NOT_FOUND => "ERROR_CODE_NOT_FOUND",
-            Self::ERROR_CODE_MISSING_ACCOUNT_ID => "ERROR_CODE_MISSING_ACCOUNT_ID",
-            Self::ERROR_CODE_INVALID_ACCOUNT_ID => "ERROR_CODE_INVALID_ACCOUNT_ID",
-            Self::ERROR_CODE_MISSING_WALLET => "ERROR_CODE_MISSING_WALLET",
-            Self::ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE => {
-                "ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE"
-            }
-            Self::ERROR_CODE_WALLET_NOT_FOUND => "ERROR_CODE_WALLET_NOT_FOUND",
             Self::ERROR_CODE_UPSTREAM_ERROR => "ERROR_CODE_UPSTREAM_ERROR",
             Self::ERROR_CODE_INVALID_SUBACCOUNT_ID => "ERROR_CODE_INVALID_SUBACCOUNT_ID",
             Self::ERROR_CODE_IDEMPOTENCY_KEY_REUSED => {
@@ -849,23 +811,6 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             "ERROR_CODE_NOT_FOUND" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_NOT_FOUND)
-            }
-            "ERROR_CODE_MISSING_ACCOUNT_ID" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_MISSING_ACCOUNT_ID)
-            }
-            "ERROR_CODE_INVALID_ACCOUNT_ID" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_INVALID_ACCOUNT_ID)
-            }
-            "ERROR_CODE_MISSING_WALLET" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_MISSING_WALLET)
-            }
-            "ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE" => {
-                ::core::option::Option::Some(
-                    Self::ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE,
-                )
-            }
-            "ERROR_CODE_WALLET_NOT_FOUND" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_WALLET_NOT_FOUND)
             }
             "ERROR_CODE_UPSTREAM_ERROR" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_UPSTREAM_ERROR)
@@ -919,11 +864,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_UNAUTHENTICATED,
             Self::ERROR_CODE_PERMISSION_DENIED,
             Self::ERROR_CODE_NOT_FOUND,
-            Self::ERROR_CODE_MISSING_ACCOUNT_ID,
-            Self::ERROR_CODE_INVALID_ACCOUNT_ID,
-            Self::ERROR_CODE_MISSING_WALLET,
-            Self::ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE,
-            Self::ERROR_CODE_WALLET_NOT_FOUND,
             Self::ERROR_CODE_UPSTREAM_ERROR,
             Self::ERROR_CODE_INVALID_SUBACCOUNT_ID,
             Self::ERROR_CODE_IDEMPOTENCY_KEY_REUSED,
@@ -6632,7 +6572,9 @@ pub const __TRANSFER_ROW_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
 /// stream: every transfer leg queued for the stream when it was sent, at most
 /// 256 and at most 64 KiB. Legs arrive in the order the account's transfers
 /// settled, except that a leg of a deposit or withdrawal still waiting for its
-/// lifecycle details arrives once they are known.
+/// lifecycle details arrives once they are known. If they take longer than a
+/// few minutes, the leg is published without them, so its flow_id, chain_id or
+/// external address can be empty, and usually again once they are known.
 ///
 /// (transfer_id, account_code, is_debit) identifies a leg. Apply legs in array
 /// order and in publication order; a leg whose identity was already received
@@ -7910,7 +7852,9 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// generation, status, side, type, time_in_force, price, quantity,
 /// filled_quantity, average_price, fee, fee_asset, fee_is_rebate,
 /// fee_covered_quantity. Each row is a terminal order as in GetOrderHistory,
-/// selected by terminal_time. Filled quantity, average price and net fee
+/// selected by terminal_time. An order with a filled_quantity of zero is
+/// available for at least 90 days after its terminal_time; an export created
+/// later can still include it, or leave it out. Filled quantity, average price and net fee
 /// include earlier generations through this order. The fee covers the
 /// indicated quantity. A missing limit or average price is empty.
 ///
@@ -20810,7 +20754,9 @@ pub mod __buffa {
         /// stream: every transfer leg queued for the stream when it was sent, at most
         /// 256 and at most 64 KiB. Legs arrive in the order the account's transfers
         /// settled, except that a leg of a deposit or withdrawal still waiting for its
-        /// lifecycle details arrives once they are known.
+        /// lifecycle details arrives once they are known. If they take longer than a
+        /// few minutes, the leg is published without them, so its flow_id, chain_id or
+        /// external address can be empty, and usually again once they are known.
         ///
         /// (transfer_id, account_code, is_debit) identifies a leg. Apply legs in array
         /// order and in publication order; a leg whose identity was already received
@@ -21827,7 +21773,9 @@ pub mod __buffa {
         /// generation, status, side, type, time_in_force, price, quantity,
         /// filled_quantity, average_price, fee, fee_asset, fee_is_rebate,
         /// fee_covered_quantity. Each row is a terminal order as in GetOrderHistory,
-        /// selected by terminal_time. Filled quantity, average price and net fee
+        /// selected by terminal_time. An order with a filled_quantity of zero is
+        /// available for at least 90 days after its terminal_time; an export created
+        /// later can still include it, or leave it out. Filled quantity, average price and net fee
         /// include earlier generations through this order. The fee covers the
         /// indicated quantity. A missing limit or average price is empty.
         ///

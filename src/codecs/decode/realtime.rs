@@ -97,7 +97,9 @@ pub fn balance_update_from_bytes(payload: &[u8]) -> Result<BalanceUpdate> {
     Ok(update)
 }
 
-/// Decode a `TransferRowBatch` publication: every transfer leg in order.
+/// Decode a `TransferRowBatch` publication: every transfer leg in order. A
+/// later leg with the same `(transfer_id, account_code, is_debit)` replaces the
+/// earlier one.
 pub fn ledger_transfer_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<LedgerTransfer>>> {
     let msg = decode_proto::<TransferRowBatch>(payload)?;
     Ok(msg
